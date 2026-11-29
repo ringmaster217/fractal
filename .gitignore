@@ -1,0 +1,17 @@
+/bin/
+/data/
+
+# Angular build output embedded into the server (keep the placeholder)
+/server/internal/webui/dist/*
+!/server/internal/webui/dist/.gitkeep
+
+node_modules/
+.angular/
+
+# Editor / OS
+.idea/
+.DS_Store
+
+# Claude Code personal settings and worktrees
+.claude/settings.local.json
+.claude/worktrees/

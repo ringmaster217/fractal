@@ -1,0 +1,28 @@
+version: v2
+# Plugins are pinned in tools/go.mod and run via `go tool`, so generation is
+# reproducible without installing anything globally. Run with `make proto`.
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: github.com/ringmaster217/fractal/server/gen
+  disable:
+    - module: buf.build/googleapis/googleapis
+    - module: buf.build/grpc-ecosystem/grpc-gateway
+plugins:
+  - local: ["go", "-C", "tools", "tool", "protoc-gen-go"]
+    out: server/gen
+    opt: paths=source_relative
+  - local: ["go", "-C", "tools", "tool", "protoc-gen-go-grpc"]
+    out: server/gen
+    opt: paths=source_relative
+  - local: ["go", "-C", "tools", "tool", "protoc-gen-grpc-gateway"]
+    out: server/gen
+    opt: paths=source_relative
+  - local: ["go", "-C", "tools", "tool", "protoc-gen-openapiv2"]
+    out: api/openapi
+    strategy: all
+    opt:
+      - allow_merge=true
+      - merge_file_name=fractal_v1
+      - output_format=yaml

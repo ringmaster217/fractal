@@ -1,0 +1,6 @@
+# Generated code: collapsed in GitHub diffs, excluded from language stats.
+# Never edit by hand; run `make proto`.
+server/gen/**          linguist-generated=true
+api/openapi/**         linguist-generated=true
+web/src/app/api/**     linguist-generated=true
+buf.lock               linguist-generated=true

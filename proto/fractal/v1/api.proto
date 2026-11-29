@@ -1,0 +1,40 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "google/api/annotations.proto";
+import "google/api/field_behavior.proto";
+import "protoc-gen-openapiv2/options/annotations.proto";
+
+option (grpc.gateway.protoc_gen_openapiv2.options.openapiv2_swagger) = {
+  info: {
+    title: "Fractal API"
+    version: "v1"
+    description: "REST API for the Fractal media server. Media manifests and segments are served separately under /media and are not part of this API."
+  }
+  schemes: [
+    HTTP,
+    HTTPS
+  ]
+  consumes: "application/json"
+  produces: "application/json"
+};
+
+// SystemService exposes information about the running server.
+service SystemService {
+  // Returns version and build information about the server.
+  rpc GetSystemInfo(GetSystemInfoRequest) returns (SystemInfo) {
+    option (google.api.http) = {get: "/api/v1/system/info"};
+  }
+}
+
+// Request message for SystemService.GetSystemInfo.
+message GetSystemInfoRequest {}
+
+// Version and build information about the server.
+message SystemInfo {
+  // Semantic version of the server, or "dev" for local builds.
+  string version = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // VCS commit the server was built from, if known.
+  string commit = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}

@@ -1,0 +1,11 @@
+<header>
+  <h1>Fractal</h1>
+  @if (info(); as info) {
+    <p class="version">Server {{ info.version }}</p>
+  } @else if (info() === null) {
+    <p class="version">Server unreachable</p>
+  }
+</header>
+<main>
+  <router-outlet />
+</main>

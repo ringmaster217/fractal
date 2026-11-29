@@ -1,0 +1,64 @@
+swagger: "2.0"
+info:
+  title: Fractal API
+  description: REST API for the Fractal media server. Media manifests and segments
+    are served separately under /media and are not part of this API.
+  version: v1
+tags:
+  - name: SystemService
+    description: SystemService exposes information about the running server.
+schemes:
+  - http
+  - https
+consumes:
+  - application/json
+produces:
+  - application/json
+paths:
+  /api/v1/system/info:
+    get:
+      summary: Returns version and build information about the server.
+      operationId: SystemService_GetSystemInfo
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1SystemInfo'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      tags:
+        - SystemService
+definitions:
+  protobufAny:
+    type: object
+    properties:
+      '@type':
+        type: string
+    additionalProperties: true
+  rpcStatus:
+    type: object
+    properties:
+      code:
+        type: integer
+        format: int32
+      message:
+        type: string
+      details:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/protobufAny'
+  v1SystemInfo:
+    type: object
+    properties:
+      version:
+        type: string
+        description: Semantic version of the server, or "dev" for local builds.
+        readOnly: true
+      commit:
+        type: string
+        description: VCS commit the server was built from, if known.
+        readOnly: true
+    description: Version and build information about the server.
