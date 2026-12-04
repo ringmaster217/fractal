@@ -34,3 +34,16 @@ Open-source media server that **pre-transcodes** media into CMAF segments and se
 - **Editing generated code.** `server/gen/`, `api/openapi/`, and `web/src/app/api/` are generated, and a hook blocks edits to them. Change `proto/` and run `make proto` instead.
 - **gRPC interceptors.** They don't run, because the gateway uses `Register*HandlerServer`. Put auth, logging and similar concerns in HTTP middleware.
 - **Platform-specific code.** Don't add HLS output or references to Apple platforms or clients. CMAF keeps that path open, but it's out of scope.
+
+## Software factory
+
+`/factory run` builds every open Linear issue labeled `factory` and
+`repo › fractal` through intake → spec → build → gate → review → approve,
+one PR per issue. State is in `.factory/jobs/` (gitignored); `factory-job` is
+its only writer. Checks: `.factory/checks.sh`. Dashboard: `factory-dashboard`.
+
+Each job works in its own git worktree at `.worktrees/<job-id>` (gitignored).
+A tool run from the repo root that doesn't read `.gitignore` sees those copies
+too; exclude `.worktrees/` in its config.
+
+Fresh checkout: `npm --prefix web ci`, then `make build`. Validation commands are in `.factory/checks.sh`.

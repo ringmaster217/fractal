@@ -1,0 +1,8 @@
+{
+  "base_branch": "main",
+  "merge_method": "merge",
+  "linear": {
+    "teams": ["AI"],
+    "default_team": "AI"
+  }
+}

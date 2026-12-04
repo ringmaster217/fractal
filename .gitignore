@@ -15,3 +15,7 @@ node_modules/
 # Claude Code personal settings and worktrees
 .claude/settings.local.json
 .claude/worktrees/
+
+# Software factory
+/.factory/jobs/
+/.worktrees/
