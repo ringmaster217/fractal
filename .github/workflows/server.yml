@@ -26,4 +26,7 @@ jobs:
         run: test -z "$(gofmt -l cmd internal)" || (gofmt -l cmd internal; exit 1)
       - run: go vet ./...
       - run: go test -race ./...
+      # CGO_ENABLED=0: the binary must build as pure Go.
       - run: go build ./cmd/fractal
+        env:
+          CGO_ENABLED: "0"

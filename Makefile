@@ -26,7 +26,7 @@ web: ## Build the Angular UI into server/internal/webui/dist
 	npm --prefix web run build
 
 server: ## Build the server binary (embeds whatever web build exists)
-	cd server && go build -ldflags "$(LDFLAGS)" -o ../bin/fractal ./cmd/fractal
+	cd server && CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o ../bin/fractal ./cmd/fractal
 
 build: web server ## Build the UI and the server binary
 
