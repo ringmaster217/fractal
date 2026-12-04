@@ -7,6 +7,7 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 
 	"github.com/ringmaster217/fractal/server/internal/api"
@@ -19,6 +20,9 @@ import (
 type Config struct {
 	MediaDir string
 	Build    api.BuildInfo
+	// DB is the application database for future services. It may be nil;
+	// no existing route uses it.
+	DB *sql.DB
 }
 
 // New returns the root http.Handler.
