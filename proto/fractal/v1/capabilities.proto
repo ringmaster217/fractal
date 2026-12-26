@@ -1,0 +1,51 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "fractal/v1/encoding.proto";
+import "google/protobuf/timestamp.proto";
+
+// A derived singleton (§7.5).
+message TranscodeCapabilities {
+  enum Availability {
+    AVAILABILITY_UNSPECIFIED = 0;
+    ONLINE = 1;
+    STALE = 2;
+  }
+
+  message Accelerator {
+    HardwareAccelerationSettings.Backend backend = 1;
+    string name = 2;
+    Availability availability = 3;
+    repeated string online_worker_ids = 4;
+    repeated string offline_worker_ids = 5;
+    repeated string source_pool_ids = 6;
+    google.protobuf.Timestamp last_seen_time = 7; // STALE only
+    repeated string encode_codecs = 8;
+    repeated string decode_codecs = 9;
+    int32 max_sessions = 10;
+  }
+
+  // An encoder or a whisper model.
+  message Capability {
+    string name = 1;
+    Availability availability = 2;
+    google.protobuf.Timestamp last_seen_time = 3; // STALE only
+  }
+
+  int32 online_worker_count = 1;
+  int32 offline_worker_count = 2;
+  repeated Accelerator accelerators = 3;
+  repeated Capability video_encoders = 4;
+  repeated Capability audio_encoders = 5;
+  repeated Capability whisper_models = 6;
+  bool supports_trickplay = 7;
+  bool supports_marker_detection = 8;
+  int32 online_task_capacity = 9;
+  int32 total_task_capacity = 10;
+}
+
+// GetTranscodeCapabilities (#24): GET /v1/transcodeCapabilities.
+message GetTranscodeCapabilitiesRequest {
+  TranscodeCapabilities.Availability availability = 1; // ONLINE = strict union
+}

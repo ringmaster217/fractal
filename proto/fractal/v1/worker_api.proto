@@ -1,0 +1,140 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "fractal/v1/marker.proto";
+import "fractal/v1/media.proto";
+import "fractal/v1/transcode_task.proto";
+import "fractal/v1/trickplay.proto";
+import "fractal/v1/worker.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "google/rpc/status.proto";
+
+// Worker-plane messages (§9.5).
+
+message TaskLease {
+  message Input {
+    string url = 1;
+    int64 size_bytes = 2;
+    string source_path = 3; // informational only; never open it
+  }
+  message Output {
+    string upload_url_prefix = 1;
+    string expected_layout = 2;
+  }
+  string id = 1; // l_
+  string worker_id = 2;
+  string job_id = 3;
+  string task_id = 4;
+  TranscodeTask.DispatchTier dispatch_tier = 5;
+  TranscodeTask task = 6;
+  Input input = 7;
+  Output output = 8;
+  google.protobuf.Timestamp lease_expire_time = 9;
+  google.protobuf.Duration heartbeat_interval = 10;
+}
+
+// ListWorkerLeases (#178): GET /v1/workers/{worker}/leases ("-" wildcard).
+message ListWorkerLeasesRequest {
+  string worker_id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListWorkerLeasesResponse {
+  repeated TaskLease leases = 1;
+  string next_page_token = 2;
+  optional int32 total_size = 3;
+}
+
+// RegisterWorker (#179): POST /v1/workers:register.
+message RegisterWorkerRequest {
+  string token = 1; // registration or enrollment token
+  Worker.Class worker_class = 2;
+  string display_name = 3;
+  string hostname = 4;
+  WorkerCapabilities capabilities = 5;
+  int32 max_concurrent_tasks = 6;
+  bool takeover = 7;
+  string request_id = 8;
+}
+
+message RegisterWorkerResponse {
+  Worker worker = 1;
+  string worker_token = 2;
+  google.protobuf.Duration worker_token_expires_in = 3;
+  google.protobuf.Duration heartbeat_interval = 4;
+  google.protobuf.Duration lease_duration = 5;
+  google.protobuf.Duration lease_poll_timeout = 6;
+}
+
+// Heartbeat (#180): POST /v1/workers/{worker}:heartbeat.
+message HeartbeatRequest {
+  string worker_id = 1;
+  Worker.State state = 2;
+  repeated string lease_ids = 3;
+  WorkerCapabilities capabilities = 4; // absent = unchanged
+}
+
+message HeartbeatResponse {
+  string worker_token = 1; // empty = not rotated
+  google.protobuf.Duration worker_token_expires_in = 2;
+  google.protobuf.Duration heartbeat_interval = 3;
+  google.protobuf.Duration lease_duration = 4;
+  google.protobuf.Duration lease_poll_timeout = 5;
+  bool drain_requested = 6;
+}
+
+// LeaseTask (#181): POST /v1/workers/{worker}:leaseTask.
+message LeaseTaskRequest {
+  string worker_id = 1;
+  int32 max_tasks = 2;
+  google.protobuf.Duration wait = 3;
+  repeated TranscodeTask.Type accept_types = 4; // empty = all
+}
+
+message LeaseTaskResponse {
+  repeated TaskLease leases = 1;
+}
+
+// ExtendLease (#182): POST /v1/workers/{worker}/leases/{lease}:extend. Returns TaskLease.
+message ExtendLeaseRequest {
+  string worker_id = 1;
+  string lease_id = 2;
+  Progress progress = 3;
+}
+
+// CompleteLease (#183): POST .../leases/{lease}:complete. Returns TranscodeTask.
+message CompleteLeaseRequest {
+  string worker_id = 1;
+  string lease_id = 2;
+  oneof output {
+    VideoRendition rendition_output = 3;
+    AudioRendition audio_rendition_output = 4;
+    TranscriptSummary transcript_output = 5;
+    TrickplaySet trickplay_output = 6;
+    MarkerDetectionSummary marker_output = 7;
+  }
+  repeated google.protobuf.Duration segment_durations = 8; // renditions only, in order
+  repeated Marker markers = 9; // MARKER_DETECTION only
+}
+
+// FailLease (#183): POST .../leases/{lease}:fail. Returns TranscodeTask.
+message FailLeaseRequest {
+  string worker_id = 1;
+  string lease_id = 2;
+  google.rpc.Status error = 3;
+  bool retryable = 4;
+}
+
+// ReleaseLease (#183): POST .../leases/{lease}:release. Returns TranscodeTask.
+message ReleaseLeaseRequest {
+  string worker_id = 1;
+  string lease_id = 2;
+}
+
+// Deregister (#184): POST /v1/workers/{worker}:deregister. Returns google.protobuf.Empty.
+message DeregisterRequest {
+  string worker_id = 1;
+}

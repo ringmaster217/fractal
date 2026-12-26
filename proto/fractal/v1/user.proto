@@ -1,0 +1,206 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "fractal/v1/image.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+message User {
+  string id = 1 [(google.api.field_behavior) = IDENTIFIER];
+  string username = 2 [(google.api.field_behavior) = REQUIRED];
+  string display_name = 3;
+  string email = 4;
+  string password = 5 [(google.api.field_behavior) = INPUT_ONLY];
+
+  Role role = 6;
+  repeated Permission permissions = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  repeated string permission_overrides = 8; // "+METADATA_EDIT", "-TRANSCODE_MANAGE"
+  repeated string library_ids = 9; // empty = all libraries
+
+  bool enabled = 10;
+  Image avatar = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+  UserPreferences preferences = 12;
+
+  google.protobuf.Timestamp last_sign_in_time = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp password_update_time = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int32 active_session_count = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Overrides Settings.playback.max_concurrent_streams_per_user.
+  // 0 = inherit the server default; -1 = unlimited for this user.
+  int32 max_concurrent_streams = 19;
+
+  google.protobuf.Timestamp create_time = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp update_time = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string etag = 18 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+message UserPreferences {
+  string interface_language = 1; // BCP-47
+  string preferred_audio_language = 2;
+  string preferred_subtitle_language = 3;
+  bool subtitles_enabled_by_default = 4;
+  bool prefer_hearing_impaired_subtitles = 5;
+  bool prefer_forced_subtitles = 6;
+  int64 max_streaming_bitrate_bps = 7; // client hint; 0 = unlimited
+
+  // Playback/resume behaviour (§5.2)
+  int32 resume_threshold_percent = 8; // below this, no resume point is kept (default 2)
+  int32 played_threshold_percent = 9; // at/above this, auto-mark played (default 90)
+  bool auto_play_next_episode = 10;
+}
+
+enum Role {
+  ROLE_UNSPECIFIED = 0;
+  OWNER = 1;
+  ADMIN = 2;
+  MEMBER = 3;
+  GUEST = 4;
+}
+
+enum Permission {
+  PERMISSION_UNSPECIFIED = 0;
+  LIBRARY_READ = 1;
+  TRANSCODE_MANAGE = 2;
+  MEDIA_DELETE = 3;
+  METADATA_EDIT = 4;
+  SERVER_MANAGE = 5;
+}
+
+// One refresh-token family (§3.5).
+message Session {
+  string id = 1 [(google.api.field_behavior) = IDENTIFIER]; // s_
+  string user_id = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string device_name = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string device_id = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string ip_address = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string user_agent = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  bool is_current = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp create_time = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp last_active_time = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp expire_time = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A long-lived user-plane credential (§3.6).
+message ApiKey {
+  string id = 1 [(google.api.field_behavior) = IDENTIFIER]; // ak_
+  string user_id = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string display_name = 3 [(google.api.field_behavior) = REQUIRED];
+  // Empty = all of the owner's. Effective permissions are always these
+  // intersected with the owner's current set.
+  repeated Permission permissions = 4 [(google.api.field_behavior) = IMMUTABLE];
+  // Returned by CreateApiKey only.
+  string secret = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string prefix = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp expire_time = 7 [(google.api.field_behavior) = IMMUTABLE]; // absent = never
+  google.protobuf.Timestamp last_used_time = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp create_time = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// CreateUser (#7): POST /v1/users, body: user. Returns User.
+message CreateUserRequest {
+  User user = 1;
+  string request_id = 2;
+}
+
+// GetUser (#8): GET /v1/users/{user}. Returns User.
+// GetCurrentUser (#9): GET /v1/users/me. No request message; returns User.
+message GetUserRequest {
+  string id = 1;
+}
+
+// ListUsers (#10): GET /v1/users.
+message ListUsersRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  string filter = 3;
+  string order_by = 4;
+}
+
+message ListUsersResponse {
+  repeated User users = 1;
+  string next_page_token = 2;
+  optional int32 total_size = 3;
+}
+
+// UpdateUser (#11): PATCH /v1/users/{user}, body: user. Returns User.
+message UpdateUserRequest {
+  User user = 1;
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+// DeleteUser (#12): DELETE /v1/users/{user}. Returns google.protobuf.Empty.
+message DeleteUserRequest {
+  string id = 1;
+  string etag = 2;
+}
+
+// ChangePassword (#13): POST /v1/users/{user}:changePassword. Returns User.
+message ChangePasswordRequest {
+  string id = 1;
+  string current_password = 2; // required when changing your own
+  string new_password = 3;
+}
+
+// SetUserAvatar (#14): POST /v1/users/{user}:setAvatar. Returns User.
+message SetUserAvatarRequest {
+  string id = 1;
+  bytes content = 2; // image file; empty removes the avatar
+}
+
+// ListSessions (#15): GET /v1/users/{user}/sessions.
+message ListSessionsRequest {
+  string user_id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListSessionsResponse {
+  repeated Session sessions = 1;
+  string next_page_token = 2;
+  optional int32 total_size = 3;
+}
+
+// GetSession (#16): GET /v1/users/{user}/sessions/{session}. Returns Session.
+message GetSessionRequest {
+  string user_id = 1;
+  string id = 2;
+}
+
+// DeleteSession (#17): DELETE /v1/users/{user}/sessions/{session}. Returns google.protobuf.Empty.
+message DeleteSessionRequest {
+  string user_id = 1;
+  string id = 2;
+}
+
+// CreateApiKey (#18): POST /v1/users/{user}/apiKeys, body: api_key. Returns ApiKey with secret.
+message CreateApiKeyRequest {
+  string user_id = 1;
+  ApiKey api_key = 2;
+}
+
+// ListApiKeys (#19): GET /v1/users/{user}/apiKeys.
+message ListApiKeysRequest {
+  string user_id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListApiKeysResponse {
+  repeated ApiKey api_keys = 1;
+  string next_page_token = 2;
+  optional int32 total_size = 3;
+}
+
+// GetApiKey (#20): GET /v1/users/{user}/apiKeys/{apiKey}. Returns ApiKey.
+message GetApiKeyRequest {
+  string user_id = 1;
+  string id = 2;
+}
+
+// DeleteApiKey (#21): DELETE /v1/users/{user}/apiKeys/{apiKey}. Returns google.protobuf.Empty.
+message DeleteApiKeyRequest {
+  string user_id = 1;
+  string id = 2;
+}

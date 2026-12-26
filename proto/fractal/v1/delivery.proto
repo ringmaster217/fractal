@@ -1,0 +1,21 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+// §10 delivery and worker task I/O. These paths serve bytes under bare HTTP
+// statuses, so they have no request messages: path and query parameters are
+// parsed by hand. Methods #192-198 are #185-191 under /v1/episodes.
+//
+//   #185 #192  manifest.mpd                  DASH XML
+//   #186 #193  dash/{path=**}                media bytes
+//   #187 #194  dash/subtitles/{id}.vtt       WebVTT
+//   #188 #195  subtitles/{id}/content        ?format=WEBVTT|SRT|ORIGINAL&applyTiming=
+//   #189 #196  transcript/content            ?format=JSON|VTT|SRT|TEXT (JSON: TranscriptContent)
+//   #190 #197  trickplay/{width}/index.json  TrickplayIndex
+//   #191 #198  trickplay/{width}/{sheet}     image bytes
+//   #199       images/{image}                ?size=w92..w1280|original
+//   #200       exports/{export}/content      zstd archive
+//   #201       tasks/{task}/log              text
+//   #202       tasks/{task}/input            source bytes
+//   #203       tasks/{task}/output/{path=**} request body is the file; empty response
+//   #204       tasks/{task}/output:finalize  no request body; returns google.protobuf.Empty

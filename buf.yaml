@@ -1,0 +1,12 @@
+version: v2
+modules:
+  - path: proto
+deps:
+  - buf.build/googleapis/googleapis
+lint:
+  use:
+    - STANDARD
+  except:
+    # The spec nests enums with bare value names (QUEUED, FAILED, ...), which are
+    # also the JSON strings. Prefixing them would change the wire format.
+    - ENUM_VALUE_PREFIX

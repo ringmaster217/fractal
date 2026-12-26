@@ -1,0 +1,227 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "fractal/v1/encoding.proto";
+import "fractal/v1/image.proto";
+import "fractal/v1/marker.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+message Settings {
+  string server_name = 1;
+  string metadata_language = 2;
+  string metadata_region = 3;
+
+  string tmdb_api_key = 4 [(google.api.field_behavior) = INPUT_ONLY];
+  bool tmdb_api_key_set = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string tmdb_api_key_hint = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  TranscodingSettings transcoding = 7;
+  TranscriptionSettings transcription = 8;
+  SubtitleSettings subtitles = 9;
+  ScanSettings scanning = 10;
+  ImageCacheSettings image_cache = 11;
+  AuthSettings auth = 12;
+  WorkerSettings workers = 13;
+  PlaybackSettings playback = 16;
+  TrickplaySettings trickplay = 17;
+  MarkerSettings markers = 18;
+  SearchSettings search = 19;
+
+  google.protobuf.Timestamp update_time = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string etag = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+message TranscodingSettings {
+  // Caps on jobs with a live lease, and on live leases, across all workers.
+  // The server grants no lease that would exceed either. 0 = unlimited.
+  int32 max_concurrent_jobs = 1;
+  int32 max_concurrent_tasks = 2;
+
+  enum StoragePlacementPolicy {
+    STORAGE_PLACEMENT_POLICY_UNSPECIFIED = 0;
+    // Default. Place each job on the enabled, healthy location with the most
+    // effective_available_bytes at the moment the job is created (§7.2.2).
+    MOST_AVAILABLE_BYTES = 1;
+    // Always use default_storage_location_id; a job may still override it.
+    FIXED = 2;
+  }
+  StoragePlacementPolicy storage_placement_policy = 13; // default MOST_AVAILABLE_BYTES
+
+  // Used only when storage_placement_policy = FIXED, and as the tie-break
+  // location when two candidates are equally free under MOST_AVAILABLE_BYTES.
+  string default_storage_location_id = 3;
+
+  repeated string default_profile_ids = 4; // seeded video profiles (§7.8)
+  int32 default_task_max_attempts = 5;
+  google.protobuf.Duration segment_duration = 6;
+  // Applies when an item's source file goes missing (§7.7).
+  bool delete_renditions_on_source_removal = 7;
+
+  HardwareAccelerationSettings hardware_acceleration = 8;
+
+  // Task types included in every job created without an explicit choice.
+  bool include_transcription_by_default = 9;
+  bool include_trickplay_by_default = 10;
+  bool include_marker_detection_by_default = 11;
+
+  // Audio profiles applied to every job. Separate from default_profile_ids
+  // because a ladder change and an audio-encoding change are different
+  // decisions with different blast radii (§7.8).
+  repeated string default_audio_profile_ids = 12; // seeded: ["aac-stereo"]
+}
+
+message PlaybackSettings {
+  // 0 = unlimited. Overridable per user by User.max_concurrent_streams.
+  int32 max_concurrent_streams_per_user = 1;
+  int32 max_concurrent_streams_total = 2;
+
+  // On hitting a per-user limit: terminate the least recently active session
+  // instead of rejecting the new one (§5.6.3).
+  bool terminate_oldest_on_limit = 3;
+
+  google.protobuf.Duration session_idle_timeout = 4; // → IDLE,  default 60s
+  google.protobuf.Duration session_end_timeout = 5; // → ENDED, default 5m
+  google.protobuf.Duration session_retention = 6; // keep terminal sessions, default 24h
+}
+
+message TrickplaySettings {
+  bool enabled = 1;
+  google.protobuf.Duration interval = 2; // default 10s
+  repeated int32 widths = 3; // default [320]
+  string image_format = 4; // "jpeg" (default) | "webp"
+  int32 jpeg_quality = 5; // default 80
+  int32 tile_columns = 6; // default 10
+  int32 tile_rows = 7; // default 10
+}
+
+message MarkerSettings {
+  bool enabled = 1;
+  repeated Marker.Type detect_types = 2; // default [INTRO, CREDITS]
+  double min_confidence = 3; // below this, no marker is written; default 0.7
+  // Shortest and longest an INTRO may plausibly be; a 4-second or 9-minute
+  // "intro" is a correlation artifact, not an intro.
+  google.protobuf.Duration min_intro_duration = 4; // default 10s
+  google.protobuf.Duration max_intro_duration = 5; // default 300s
+  bool derive_from_chapters = 6; // trust chapters titled "Intro"/"Credits"
+  bool auto_detect_on_scan = 7;
+}
+
+message SearchSettings {
+  bool fuzzy_enabled = 1;
+  int32 max_edit_distance = 2; // hard cap, default 2
+  bool index_file_paths = 3; // default true
+  bool index_overviews = 4; // default true; largest index contributor
+  int32 suggest_limit = 5; // default 10
+}
+
+message TranscriptionSettings {
+  bool enabled = 1;
+
+  enum WhisperModel {
+    WHISPER_MODEL_UNSPECIFIED = 0;
+    TINY = 1;
+    TINY_EN = 2;
+    BASE = 3;
+    BASE_EN = 4;
+    SMALL = 5;
+    SMALL_EN = 6;
+    MEDIUM = 7;
+    MEDIUM_EN = 8;
+    LARGE_V2 = 9;
+    LARGE_V3 = 10;
+    LARGE_V3_TURBO = 11;
+    DISTIL_LARGE_V3 = 12;
+    CUSTOM = 13; // use custom_model_id
+  }
+  WhisperModel model = 2;
+  string custom_model_id = 3; // model name or path when model = CUSTOM
+
+  // "" = auto-detect. Forcing a language is faster and avoids misdetection on
+  // films that open with foreign-language dialogue.
+  string language_code = 4;
+
+  // Required for high-quality alignment; costs runtime and output size.
+  bool word_timestamps = 5;
+
+  enum Device {
+    DEVICE_UNSPECIFIED = 0;
+    AUTO = 1;
+    CPU = 2;
+    CUDA = 3;
+  }
+  Device device = 6;
+  enum ComputeType {
+    COMPUTE_TYPE_UNSPECIFIED = 0;
+    FLOAT32 = 1;
+    FLOAT16 = 2;
+    INT8_FLOAT16 = 3;
+    INT8 = 4;
+  }
+  ComputeType compute_type = 7;
+
+  bool vad_filter = 8; // voice-activity detection; skips silence
+  int32 beam_size = 9;
+  google.protobuf.Duration max_source_duration = 10; // guard against runaway inputs
+}
+
+message SubtitleSettings {
+  bool extract_embedded_on_scan = 1;
+  bool import_sidecar_files = 2;
+  repeated string sidecar_extensions = 3; // default ".srt", ".ass", ".vtt"
+  repeated string preferred_language_codes = 4; // which embedded streams to extract
+
+  bool auto_align_on_import = 5;
+  bool auto_align_on_transcription_complete = 6;
+  double min_alignment_confidence = 7; // default 0.75
+  google.protobuf.Duration max_auto_offset = 8; // default 300s
+  bool allow_rate_adjustment_by_default = 9;
+}
+
+message WorkerSettings {
+  bool enable_builtin_worker = 1; // run a worker in the server process
+  int32 builtin_worker_max_tasks = 2;
+  google.protobuf.Duration lease_duration = 3; // default 60s
+  google.protobuf.Duration heartbeat_interval = 4; // default 15s
+  google.protobuf.Duration ephemeral_registration_ttl = 5; // default 120s
+  google.protobuf.Duration lease_poll_timeout = 6; // long-poll cap, default 30s
+  int32 max_lease_extensions = 7; // 0 = unlimited
+}
+
+message ScanSettings {
+  bool scan_on_startup = 1;
+  google.protobuf.Duration scan_interval = 2;
+  bool watch_filesystem = 3;
+  repeated string ignored_patterns = 4;
+}
+
+message ImageCacheSettings {
+  string path = 1;
+  int64 max_size_bytes = 2;
+  bool download_on_scan = 3;
+  repeated Image.Type cached_types = 4;
+  bool allow_anonymous_images = 5; // default true (§10.4)
+}
+
+message AuthSettings {
+  google.protobuf.Duration access_token_lifetime = 1;
+  google.protobuf.Duration refresh_token_lifetime = 2;
+  google.protobuf.Duration delivery_token_lifetime = 3;
+  google.protobuf.Duration worker_token_lifetime = 4;
+  int32 min_password_length = 5;
+  int32 max_failed_sign_in_attempts = 6;
+  google.protobuf.Duration sign_in_lockout_duration = 7;
+  bool allow_api_keys = 8;
+}
+
+// GetSettings (#22): GET /v1/settings. No request message (no parameters).
+
+// UpdateSettings (#23): PATCH /v1/settings, body: settings. Returns Settings.
+message UpdateSettingsRequest {
+  Settings settings = 1;
+  google.protobuf.FieldMask update_mask = 2;
+  bool validate_only = 3;
+}

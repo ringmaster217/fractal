@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "fractal/v1/movie.proto";
+import "fractal/v1/tv.proto";
+
+// ListPersonCredits (#89): GET /v1/people/{person}/credits.
+message ListPersonCreditsRequest {
+  string id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message PersonCredit {
+  enum CreditType {
+    CREDIT_TYPE_UNSPECIFIED = 0;
+    CAST = 1;
+    CREW = 2;
+  }
+  CreditType credit_type = 1;
+  string character = 2; // CAST
+  string job = 3; // CREW
+  string department = 4; // CREW
+  string credit_id = 5;
+  oneof item {
+    Movie movie = 6;
+    TvShow tv_show = 7;
+    Episode episode = 8;
+  }
+}
+
+message ListPersonCreditsResponse {
+  repeated PersonCredit credits = 1;
+  string next_page_token = 2;
+  optional int32 total_size = 3;
+}

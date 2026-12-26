@@ -1,0 +1,59 @@
+# CLAUDE.md
+
+Fractal is a self-hosted media server. This repo will hold the server and its clients:
+
+- **Backend API server**, written in Go (module `github.com/ringmaster217/fractal`)
+- **Angular web frontend**, embedded into the backend server binary
+- **Android client**
+- Possibly other clients later
+
+`plan.md` breaks the server and web UI into numbered tasks.
+
+## Commands
+
+- `make check`: lint, test and build. CI runs this; run it before finishing.
+- `make build` (or just `make`): builds the web app, embeds it and writes `bin/fractal`. Plain `go build ./cmd/fractal` also works, giving a binary with no web UI until the web app has been built once.
+- `make test`, `make lint`
+- `make dev`: Go server on 127.0.0.1:8080 and Angular dev server on http://localhost:4200, which proxies the API. Data goes in `./.data`. Restart to pick up Go changes.
+- `make gen`: regenerate Go (`internal/gen`) and TypeScript (`web/src/gen`) from `proto/`. Commit the output; never edit it, and keep no hand-written files in either directory (generation empties them). `make lint` fails if it is stale, and checks the `.proto` files with `buf lint` and `buf format`.
+- One Go test: `go test ./internal/config -run TestName`. Web commands run in `web/` (`npm test`, `npm run format`).
+
+`make build` copies the web build over `internal/webui/dist` without clearing it first, so old hashed bundles stay there (and get embedded) until removed by hand. Clean checkouts and CI are not affected.
+
+## Layout
+
+- `cmd/fractal`: the binary, with subcommands `serve`, `worker` and `version`.
+- `internal/`: `api`, `config`, `webui`, `store`, `filter`, `auth`, `catalog`, `transcode`, `worker`, `delivery`, `events` and `gen` (generated Go). Section E of `plan.md` describes them; `config` reads the start-up flags.
+- `internal/api`: router, `Unary` adapter, middleware and shared helpers (pagination, etags, `requestId` replay); the package comment shows how an endpoint is written. Register endpoints under `/v1` with `Router.Handle`, never `http.ServeMux`. `api.Readiness` serves `/readyz`; add component checks with `Register`. `internal/api/apierr` (errors) and `internal/api/codec` (JSON mapping, update masks) are leaf packages that other packages may import.
+- `internal/store`: SQLite. Schema changes are new `migrations/NNNN_name.sql` files (never edit an applied one); column conventions are in the package doc; tests use `store/storetest`.
+- `internal/filter`: each list method declares a `filter.Schema` and pages with `store.Page`. Filter examples in the design doc are collected by `filter/filtertest`: a new one has to be added to its table, and tasks that build a list method compile `filtertest.SpecExamples` against the real schema.
+- `proto/fractal/v1`: the API contract. Resource messages also appear in the design doc: change both together.
+- `internal/api/contract_test.go` round-trips the design doc's JSON examples through the generated types. Adding, removing or reordering an example means updating its table.
+- `web/`: the Angular app; generated TypeScript goes in `web/src/gen`.
+- `internal/webui/dist` is filled by `make build` and is not committed, except `.gitkeep`.
+
+Server configuration is by flag or `FRACTAL_*` environment variable; `fractal serve -h` lists them.
+
+## API design
+
+[docs/media-server-api-design.md](docs/media-server-api-design.md) is the source of truth for the API. It is over 3,000 lines, so search its headings and read the relevant sections rather than the whole file. §12 indexes every method, §14 lists deviations from the Google AIPs and §15 lists what is out of scope for v1.
+
+- Read the relevant sections before implementing or consuming an endpoint. The server and all clients follow the same contract.
+- If an implementation needs to differ from the design, or the design is unclear or contradicts itself, raise it rather than silently diverging. Update the doc in the same change as any agreed deviation.
+
+Decisions that are easy to get wrong by habit:
+
+- Resources are identified by a bare `id`, not an AIP-122 `name`.
+- No on-demand transcoding. Renditions are pre-transcoded (§1.1.1).
+- The server is self-contained: it serves JSON, media bytes and images itself, with no required reverse proxy or external search service.
+- Remote workers never share a filesystem with the server. All task input and output goes over HTTP.
+- `PUT` is never used (worker output upload is `POST`, §10.5), and no cookies are used for auth.
+
+## Web design
+
+`docs/design/` is a Figma Make prototype of the web UI, built with React and Tailwind. It is a **visual reference only**: the real frontend is Angular, so don't build on this code or copy its React structure.
+
+- `docs/design/src/App.tsx` holds the screens.
+- `docs/design/guidelines/Guidelines.md` describes the palette, typography and layout. The accent is `#6366F1`; some leftover blue `rgba(...)` values in `App.tsx` don't match it and are wrong.
+- The `CLAUDE.md` and `AGENTS.md` inside that folder are about the Figma Make environment, not this repo.
+- `docs/design/src/imports/` has a copy of the API design doc. Use and edit the one in `docs/`.

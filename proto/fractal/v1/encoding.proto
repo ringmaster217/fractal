@@ -1,0 +1,84 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+message HardwareAccelerationSettings {
+  enum Mode {
+    MODE_UNSPECIFIED = 0;
+    DISABLED = 1; // software only
+    PREFERRED = 2; // use hardware when available, fall back to software
+    REQUIRED = 3; // only schedule to workers with a matching accelerator
+  }
+  Mode mode = 1;
+
+  enum Backend {
+    BACKEND_UNSPECIFIED = 0;
+    NVENC = 1;
+    QSV = 2;
+    VAAPI = 3;
+    VIDEOTOOLBOX = 4;
+    AMF = 5;
+    V4L2M2M = 6;
+    RKMPP = 7;
+  }
+  // Empty = any backend the worker reports.
+  repeated Backend allowed_backends = 2;
+
+  // Device selector, interpreted per backend: "/dev/dri/renderD128" for VAAPI,
+  // a CUDA ordinal for NVENC. Only meaningful for the built-in worker; remote
+  // workers configure their own device locally.
+  string device = 3;
+
+  bool hardware_decode = 4;
+  bool hardware_encode = 5;
+  bool allow_software_fallback = 6; // ignored when mode = REQUIRED
+
+  // Restrict hardware use to specific output codecs. Hardware AV1 is scarce and
+  // hardware H.264 at low bitrates is often visibly worse than x264, so operators
+  // routinely want hardware for some codecs and software for others.
+  repeated VideoEncodeSpec.Codec hardware_codecs = 7;
+
+  bool tonemap_on_gpu = 8; // HDR→SDR on the GPU
+  int32 max_concurrent_sessions = 9; // consumer NVENC caps concurrent sessions
+}
+
+// Snapshot-able encoding parameters of a VIDEO profile (§7.8).
+message VideoEncodeSpec {
+  enum Codec {
+    CODEC_UNSPECIFIED = 0;
+    H264 = 1;
+    HEVC = 2;
+    AV1 = 3;
+  }
+  Codec codec = 1;
+  string encoder = 2; // ffmpeg encoder, e.g. "libx264"; empty = server chooses
+  // The box the output must fit in. Aspect ratio is kept and nothing is upscaled.
+  int32 width = 3;
+  int32 height = 4;
+  int64 bitrate_bps = 5; // target; also the basis of estimated_output_bytes
+  int64 max_bitrate_bps = 6; // 0 = no cap
+  optional int32 crf = 7; // set = constant quality instead of average bitrate
+  string preset = 8; // "fast", "medium", "slow"; empty = encoder default
+  string pixel_format = 9; // "yuv420p", "yuv420p10le"; empty = chosen from the source
+  string profile = 10; // codec profile, e.g. "high"; empty = encoder default
+  string level = 11; // e.g. "4.1"; empty = encoder default
+  double max_frame_rate = 12; // 0 = keep the source rate
+}
+
+message AudioEncodeSpec {
+  enum Codec {
+    CODEC_UNSPECIFIED = 0;
+    AAC = 1;
+    OPUS = 2;
+  }
+  Codec codec = 1;
+  string encoder = 2; // ffmpeg encoder, e.g. "libopus"; empty = server chooses
+  int64 bitrate_bps = 3; // per output track
+  int32 channels = 4; // 0 = keep the source layout
+  int32 sample_rate_hz = 5; // 0 = keep the source rate
+}
+
+message PackagingSpec {
+  // One fragmented MP4 per rendition addressed by byte range, instead of one file per segment.
+  bool single_file_segments = 1;
+}

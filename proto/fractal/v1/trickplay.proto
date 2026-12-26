@@ -1,0 +1,58 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+message TrickplayInfo {
+  repeated TrickplaySet sets = 1; // one per configured width
+  google.protobuf.Timestamp create_time = 2;
+  string produced_by_task_id = 3;
+}
+
+message TrickplaySet {
+  int32 width = 1; // thumbnail width in px; the set's identity
+  int32 height = 2; // derived from source aspect ratio
+  google.protobuf.Duration interval = 3; // seconds between thumbnails
+  int32 columns = 4;
+  int32 rows = 5; // grid per sheet
+  int32 thumbnail_count = 6;
+  int32 sheet_count = 7;
+  string image_format = 8; // "jpeg" | "webp"
+  int64 size_bytes = 9;
+
+  // "/v1/movies/m_7f3kq9/trickplay/320/index.json"
+  string index_path = 10;
+  // "/v1/movies/m_7f3kq9/trickplay/320/sheet-{index}.jpg?v=2"  (revision, §10.1)
+  string sheet_path_template = 11;
+}
+
+// The body of .../trickplay/{width}/index.json (#190, a §10 path).
+message TrickplayIndex {
+  int32 width = 1;
+  int32 height = 2;
+  google.protobuf.Duration interval = 3;
+  int32 columns = 4;
+  int32 rows = 5;
+  int32 thumbnail_count = 6;
+  int32 sheet_count = 7;
+  string format = 8; // "jpeg" | "webp"
+  repeated string sheets = 9; // relative URLs, in order
+}
+
+// GetTrickplay (#124, episodes #145): GET .../{item}/trickplay. Returns TrickplayInfo.
+message GetTrickplayRequest {
+  string item_id = 1;
+}
+
+// GenerateTrickplay (#125, episodes #146): POST .../{item}:generateTrickplay. Returns TranscodeJob.
+message GenerateTrickplayRequest {
+  string item_id = 1;
+  int32 priority = 2;
+}
+
+// DeleteTrickplay (#126, episodes #147): DELETE .../{item}/trickplay. Returns google.protobuf.Empty.
+message DeleteTrickplayRequest {
+  string item_id = 1;
+}

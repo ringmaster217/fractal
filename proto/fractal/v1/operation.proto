@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "google/protobuf/any.proto";
+import "google/rpc/status.proto";
+
+// Shaped as google.longrunning.Operation, with `id` in place of `name` (§2.15).
+message Operation {
+  string id = 1; // op_
+  google.protobuf.Any metadata = 2; // one of the *Metadata messages
+  bool done = 3;
+  oneof result {
+    google.rpc.Status error = 4;
+    google.protobuf.Any response = 5; // set when done without error
+  }
+}
+
+// GetOperation (#207): GET /v1/operations/{operation}. Returns Operation.
+message GetOperationRequest {
+  string id = 1;
+}
+
+// ListOperations (#208): GET /v1/operations.
+message ListOperationsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  string filter = 3;
+}
+
+message ListOperationsResponse {
+  repeated Operation operations = 1;
+  string next_page_token = 2;
+  optional int32 total_size = 3;
+}
+
+// CancelOperation (#209): POST /v1/operations/{operation}:cancel. Returns google.protobuf.Empty.
+message CancelOperationRequest {
+  string id = 1;
+}
+
+// DeleteOperation (#210): DELETE /v1/operations/{operation}. Returns google.protobuf.Empty.
+message DeleteOperationRequest {
+  string id = 1;
+}

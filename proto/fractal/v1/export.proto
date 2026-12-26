@@ -1,0 +1,157 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "google/api/field_behavior.proto";
+import "google/protobuf/timestamp.proto";
+import "google/rpc/status.proto";
+
+message Export {
+  string id = 1 [(google.api.field_behavior) = IDENTIFIER]; // ex_
+
+  enum Scope {
+    SCOPE_UNSPECIFIED = 0;
+    SETTINGS = 1;
+    LIBRARIES = 2;
+    STORAGE_LOCATIONS = 3;
+    TRANSCODE_PROFILES = 4;
+    WORKER_CONFIG = 5;
+    USERS = 6;
+    WATCH_STATES = 7;
+    SUBTITLES = 8;
+    MARKERS = 9;
+    CATALOG_METADATA = 10;
+    TRANSCODE_HISTORY = 11;
+  }
+  repeated Scope scopes = 2 [(google.api.field_behavior) = REQUIRED];
+  repeated string user_ids = 3; // empty = all users, for USERS / WATCH_STATES
+
+  // Include password hashes and API key hashes. SERVER_MANAGE only, defaults
+  // false, and recorded on the resource so an archive's sensitivity is
+  // knowable without opening it.
+  bool include_credentials = 4;
+
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    RUNNING = 1;
+    SUCCEEDED = 2;
+    FAILED = 3;
+    EXPIRED = 4;
+  }
+  State state = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  string format_version = 6 [(google.api.field_behavior) = OUTPUT_ONLY]; // "mediaserver-export-1"
+  string content_path = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int64 size_bytes = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string sha256 = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+  map<string, int64> record_counts = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.rpc.Status error = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  string created_by_user_id = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp create_time = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp complete_time = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp expire_time = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// One run of CreateImport (§7.10). Also the request body.
+message Import {
+  enum Mode {
+    MODE_UNSPECIFIED = 0;
+    MERGE = 1;
+    REPLACE = 2;
+  }
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    RUNNING = 1;
+    SUCCEEDED = 2;
+    FAILED = 3;
+  }
+  string id = 1 [(google.api.field_behavior) = IDENTIFIER]; // im_
+  string source_uri = 2 [(google.api.field_behavior) = REQUIRED];
+  Mode mode = 3 [(google.api.field_behavior) = REQUIRED];
+  repeated Export.Scope scopes = 4; // empty = everything in the archive
+  map<string, string> user_id_mapping = 5; // archive user ID -> local user ID
+  bool validate_only = 6;
+  State state = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string format_version = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int32 matched_count = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int32 unmatched_count = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+  repeated string unmatched_samples = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+  map<string, int64> record_counts = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.rpc.Status error = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string created_by_user_id = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp create_time = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp complete_time = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// CreateExport (#51): POST /v1/exports, body: export.
+// Returns Operation (metadata ExportMetadata, response Export).
+message CreateExportRequest {
+  Export export = 1;
+  bool validate_only = 2;
+}
+
+message ExportMetadata {
+  string export_id = 1;
+}
+
+// GetExport (#52): GET /v1/exports/{export}. Returns Export.
+message GetExportRequest {
+  string id = 1;
+}
+
+// ListExports (#53): GET /v1/exports.
+message ListExportsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  string filter = 3;
+  string order_by = 4;
+}
+
+message ListExportsResponse {
+  repeated Export exports = 1;
+  string next_page_token = 2;
+  optional int32 total_size = 3;
+}
+
+// DeleteExport (#54): DELETE /v1/exports/{export}. Returns google.protobuf.Empty.
+message DeleteExportRequest {
+  string id = 1;
+}
+
+// ExportUserData (#55): POST /v1/users/{user}:exportData. Returns Operation, as CreateExport.
+message ExportUserDataRequest {
+  string id = 1;
+}
+
+// CreateImport (#56): POST /v1/imports, body: import_record.
+// Returns Operation (metadata ImportMetadata, response Import).
+message CreateImportRequest {
+  Import import_record = 1;
+}
+
+message ImportMetadata {
+  string import_id = 1;
+  int32 matched = 2;
+  int32 unmatched = 3;
+  repeated string unmatched_samples = 4;
+}
+
+// GetImport (#57): GET /v1/imports/{import}. Returns Import.
+message GetImportRequest {
+  string id = 1;
+}
+
+// ListImports (#58): GET /v1/imports.
+message ListImportsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  string filter = 3;
+  string order_by = 4;
+}
+
+message ListImportsResponse {
+  repeated Import imports = 1;
+  string next_page_token = 2;
+  optional int32 total_size = 3;
+}

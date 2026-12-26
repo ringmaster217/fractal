@@ -1,0 +1,173 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "fractal/v1/image.proto";
+import "fractal/v1/item.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+message WatchState {
+  // The ID *is* the watched item's ID. A client holding an episode already
+  // knows the address of its watch state.
+  string id = 1 [(google.api.field_behavior) = IDENTIFIER];
+  string user_id = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  oneof item {
+    string movie_id = 3 [(google.api.field_behavior) = IMMUTABLE];
+    string episode_id = 4 [(google.api.field_behavior) = IMMUTABLE];
+    string tv_show_id = 22 [(google.api.field_behavior) = IMMUTABLE]; // favorite only (§5.3)
+  }
+  ItemSummary item_summary = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The resume point.
+  google.protobuf.Duration position = 6;
+  google.protobuf.Duration duration = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int32 percent_complete = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  bool played = 9;
+  int32 play_count = 10;
+  bool favorite = 11;
+
+  // Restored on resume, so a rewatch does not reset the user's track choices.
+  string audio_language_code = 12;
+  string subtitle_track_id = 13;
+  bool subtitles_enabled = 14;
+  string last_profile_id = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  string last_device_id = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string last_device_name = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  google.protobuf.Timestamp first_played_time = 18 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp last_played_time = 19 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp played_time = 20 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp update_time = 21 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // UpdateWatchState only: also record position on this session (§5.6.2).
+  string playback_session_id = 23 [(google.api.field_behavior) = INPUT_ONLY];
+}
+
+message SeriesUserState {
+  int32 unwatched_episode_count = 1;
+  int32 watched_episode_count = 2;
+  string next_up_episode_id = 3; // resolved next episode to play
+  int32 next_up_season_number = 4;
+  int32 next_up_episode_number = 5;
+  bool favorite = 6; // from the show's watch state (§5.3); always false on a season
+  google.protobuf.Timestamp last_played_time = 7;
+}
+
+// GetWatchState (#90): GET /v1/users/{user}/watchStates/{item}. Returns WatchState.
+message GetWatchStateRequest {
+  string user_id = 1;
+  string id = 2;
+}
+
+// ListWatchStates (#91): GET /v1/users/{user}/watchStates.
+message ListWatchStatesRequest {
+  string user_id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+  string filter = 4;
+  string order_by = 5;
+}
+
+message ListWatchStatesResponse {
+  repeated WatchState watch_states = 1;
+  string next_page_token = 2;
+  optional int32 total_size = 3;
+}
+
+// UpdateWatchState (#92): PATCH /v1/users/{user}/watchStates/{item}, body: watch_state.
+// Returns WatchState.
+message UpdateWatchStateRequest {
+  string user_id = 1;
+  WatchState watch_state = 2;
+  google.protobuf.FieldMask update_mask = 3;
+  bool allow_missing = 4;
+}
+
+// BatchUpdateWatchStates (#93): POST /v1/users/{user}/watchStates:batchUpdate.
+message BatchUpdateWatchStatesRequest {
+  string user_id = 1;
+  repeated UpdateWatchStateRequest requests = 2;
+}
+
+message BatchUpdateWatchStatesResponse {
+  repeated WatchState watch_states = 1;
+}
+
+// DeleteWatchState (#94): DELETE /v1/users/{user}/watchStates/{item}. Returns google.protobuf.Empty.
+message DeleteWatchStateRequest {
+  string user_id = 1;
+  string id = 2;
+}
+
+// MarkPlayed (#95): POST .../watchStates/{item}:markPlayed. Returns WatchState.
+message MarkPlayedRequest {
+  string user_id = 1;
+  string id = 2;
+}
+
+// MarkUnplayed (#96): POST .../watchStates/{item}:markUnplayed. Returns WatchState.
+message MarkUnplayedRequest {
+  string user_id = 1;
+  string id = 2;
+}
+
+// BatchMarkPlayed (#97): POST /v1/users/{user}/watchStates:markPlayed, and
+// BatchMarkUnplayed (#98): ...:markUnplayed. Exactly one scope: tv_show_id (with
+// optional season_number), item_ids or filter. Above 5000 items returns an
+// Operation (metadata BatchMarkPlayedMetadata, response BatchMarkPlayedResponse).
+message BatchMarkPlayedRequest {
+  string user_id = 1;
+  string tv_show_id = 2;
+  optional int32 season_number = 3; // 0 = specials
+  repeated string item_ids = 4;
+  string filter = 5;
+}
+
+message BatchMarkPlayedResponse {
+  int32 marked_count = 1;
+  int32 unchanged_count = 2;
+  repeated string item_ids = 3; // at most 100
+}
+
+message BatchMarkPlayedMetadata {
+  int32 total_count = 1;
+  int32 processed_count = 2;
+}
+
+// ListContinueWatching (#99): GET /v1/users/{user}/continueWatching.
+message ListContinueWatchingRequest {
+  string user_id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ContinueWatchingItem {
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    IN_PROGRESS = 1;
+    NEXT_UP = 2;
+  }
+  Reason reason = 1;
+  ItemSummary.ItemType item_type = 2;
+  oneof item {
+    string movie_id = 3;
+    string episode_id = 4;
+  }
+  string tv_show_id = 5;
+  string title = 6;
+  string subtitle = 7;
+  ImageSet images = 8;
+  WatchState watch_state = 9;
+}
+
+message ListContinueWatchingResponse {
+  repeated ContinueWatchingItem items = 1;
+  string next_page_token = 2;
+  optional int32 total_size = 3;
+}

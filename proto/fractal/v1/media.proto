@@ -1,0 +1,163 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "fractal/v1/trickplay.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+message MediaSource {
+  string library_id = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string file_path = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int64 size_bytes = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string container = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Duration duration = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  VideoStream video = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  repeated AudioStream audio = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  repeated SubtitleStream subtitles = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  repeated Chapter chapters = 11 [(google.api.field_behavior) = OUTPUT_ONLY]; // FULL view (§6.6)
+  google.protobuf.Timestamp probe_time = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp file_mtime = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+message VideoStream {
+  string codec = 1;
+  int32 width = 2;
+  int32 height = 3;
+  double frame_rate = 4;
+  int64 bitrate_bps = 5;
+  string pixel_format = 6;
+
+  enum DynamicRange {
+    DYNAMIC_RANGE_UNSPECIFIED = 0;
+    SDR = 1;
+    HDR10 = 2;
+    HDR10_PLUS = 3;
+    DOLBY_VISION = 4;
+    HLG = 5;
+  }
+  DynamicRange dynamic_range = 7;
+}
+
+message AudioStream {
+  string codec = 1;
+  int32 channels = 2;
+  int64 bitrate_bps = 3;
+  int32 sample_rate_hz = 4;
+  string language_code = 5;
+  string title = 6;
+  bool is_default = 7;
+  int32 stream_index = 8; // index in the source container, as SubtitleStream.stream_index
+}
+
+// Describes a subtitle stream *inside the source container*. Distinct from
+// SubtitleTrack (§6.1), which is the servable, offsettable API resource.
+message SubtitleStream {
+  int32 stream_index = 1;
+  string codec = 2;
+  string language_code = 3;
+  string title = 4;
+  bool is_forced = 5;
+  bool is_default = 6;
+  bool is_hearing_impaired = 7;
+
+  enum ExtractionState {
+    EXTRACTION_STATE_UNSPECIFIED = 0;
+    EXTRACTABLE = 1; // text-based; no SubtitleTrack made yet
+    EXTRACTED = 2; // a SubtitleTrack exists for this stream
+    NOT_EXTRACTABLE = 3; // will never produce a track; see the reason
+  }
+  ExtractionState extraction_state = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Set iff NOT_EXTRACTABLE. One of IMAGE_BASED_FORMAT, UNSUPPORTED_CODEC,
+  // UNDECODABLE_STREAM. Stable identifiers, not prose — a UI localises them.
+  string not_extractable_reason = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  string extracted_track_id = 10 [(google.api.field_behavior) = OUTPUT_ONLY]; // iff EXTRACTED
+}
+
+message Chapter {
+  int32 index = 1; // 0-based, in file order
+  string title = 2; // "" when the container names none
+  google.protobuf.Duration start_time = 3;
+  google.protobuf.Duration end_time = 4; // = next start, or item duration
+}
+
+message PlaybackInfo {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    NOT_TRANSCODED = 1;
+    TRANSCODING = 2;
+    PARTIAL = 3;
+    READY = 4;
+    STALE = 5;
+  }
+  State state = 1;
+  string manifest_path = 2; // "/v1/movies/m_7f3kq9/dash/manifest.mpd"
+  google.protobuf.Duration duration = 3;
+  string storage_location_id = 4; // that of the newest rendition; see VideoRendition
+  int64 total_size_bytes = 5;
+
+  repeated VideoRendition video_renditions = 6;
+  repeated AudioRendition audio_renditions = 7;
+  // Distinct language codes across audio_renditions, in manifest order.
+  // A client picks a track from this without walking every rendition.
+  repeated string audio_language_codes = 8;
+  // Distinct dynamic ranges across video_renditions. A UI can badge an item
+  // "HDR10" only when a rung actually preserves it.
+  repeated VideoStream.DynamicRange dynamic_ranges = 9;
+
+  int32 subtitle_track_count = 10;
+  bool has_transcript = 11;
+  bool has_chapters = 12;
+  int32 marker_count = 13;
+  TrickplayInfo trickplay = 14; // §6.8; absent when none has been produced
+
+  google.protobuf.Timestamp last_transcode_time = 15;
+}
+
+message VideoRendition {
+  string profile_id = 1;
+  string video_codec = 2;
+  int32 width = 3;
+  int32 height = 4;
+  int64 bitrate_bps = 5; // measured
+  double frame_rate = 6;
+
+  // What this rung actually is, not what the source was.
+  VideoStream.DynamicRange dynamic_range = 7;
+  // What it was derived from, retained so a client can tell an SDR rung
+  // encoded from an SDR source apart from one tonemapped down from HDR10 —
+  // they look different and users have opinions about which they want.
+  VideoStream.DynamicRange source_dynamic_range = 8;
+  bool tonemapped = 9;
+  string color_primaries = 10; // "bt2020", "bt709"
+  string transfer_characteristics = 11; // "smpte2084", "arib-std-b67", "bt709"
+
+  int64 size_bytes = 12;
+  string produced_by_worker_id = 13;
+  google.protobuf.Timestamp create_time = 14;
+  // Where this rendition's files are. An item's renditions may span locations.
+  string storage_location_id = 15;
+}
+
+message AudioRendition {
+  string profile_id = 1;
+  string codec = 2;
+  int32 channels = 3;
+  int64 bitrate_bps = 4;
+  int32 sample_rate_hz = 5;
+
+  string language_code = 6; // BCP-47, carried from the source stream
+  string display_label = 7; // "Japanese 5.1", "English (Commentary)"
+  bool is_default = 8;
+  bool is_original = 9; // was the source container's default track
+  bool is_downmix = 10; // derived from a higher channel count
+  int32 source_stream_index = 11; // MediaSource.audio.stream_index it came from
+
+  int64 size_bytes = 12;
+  string produced_by_worker_id = 13;
+  google.protobuf.Timestamp create_time = 14;
+  string storage_location_id = 15; // as VideoRendition.storage_location_id
+}

@@ -1,0 +1,104 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "google/api/field_behavior.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+message Marker {
+  string id = 1 [(google.api.field_behavior) = IDENTIFIER]; // mk_
+  oneof item {
+    string movie_id = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+    string episode_id = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  }
+
+  enum Type {
+    TYPE_UNSPECIFIED = 0;
+    INTRO = 1;
+    RECAP = 2;
+    CREDITS = 3;
+    PREVIEW = 4;
+    COMMERCIAL = 5;
+  }
+  Type type = 4 [(google.api.field_behavior) = REQUIRED];
+
+  google.protobuf.Duration start_time = 5 [(google.api.field_behavior) = REQUIRED];
+  google.protobuf.Duration end_time = 6 [(google.api.field_behavior) = REQUIRED];
+  // Where a skip lands. Defaults to end_time; settable so a credits marker can
+  // skip to the next episode rather than to a black frame.
+  google.protobuf.Duration skip_to_time = 7;
+
+  enum Source {
+    SOURCE_UNSPECIFIED = 0;
+    DETECTED = 1;
+    MANUAL = 2;
+    CHAPTER_DERIVED = 3;
+    PROVIDER = 4;
+  }
+  Source source = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  double confidence = 9 [(google.api.field_behavior) = OUTPUT_ONLY]; // DETECTED only
+  string produced_by_task_id = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  bool enabled = 11; // false = retained but not offered to players
+
+  google.protobuf.Timestamp create_time = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp update_time = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string etag = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// #118-123 are under /v1/movies/{movie}; #139-144 the same under /v1/episodes/{episode}.
+
+// CreateMarker (#118): POST .../markers, body: marker. Returns Marker.
+message CreateMarkerRequest {
+  string item_id = 1;
+  Marker marker = 2;
+}
+
+// GetMarker (#119): GET .../markers/{marker}. Returns Marker.
+message GetMarkerRequest {
+  string item_id = 1;
+  string id = 2;
+}
+
+// ListMarkers (#120): GET .../markers.
+message ListMarkersRequest {
+  string item_id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListMarkersResponse {
+  repeated Marker markers = 1;
+  string next_page_token = 2;
+  optional int32 total_size = 3;
+}
+
+// UpdateMarker (#121): PATCH .../markers/{marker}, body: marker. Returns Marker.
+message UpdateMarkerRequest {
+  string item_id = 1;
+  Marker marker = 2;
+  google.protobuf.FieldMask update_mask = 3;
+}
+
+// DeleteMarker (#122): DELETE .../markers/{marker}. Returns google.protobuf.Empty.
+message DeleteMarkerRequest {
+  string item_id = 1;
+  string id = 2;
+  string etag = 3;
+}
+
+// DetectMarkers (#123): POST .../{item}:detectMarkers. Returns TranscodeJob.
+message DetectMarkersRequest {
+  string item_id = 1;
+  int32 priority = 2;
+}
+
+// DetectSeasonMarkers (#148): POST /v1/tvShows/{tvShow}/seasons/{season}:detectMarkers.
+// Returns TranscodeFanOutResponse.
+message DetectSeasonMarkersRequest {
+  string tv_show_id = 1;
+  string season_id = 2;
+  int32 priority = 3;
+}

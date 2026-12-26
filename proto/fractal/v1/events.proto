@@ -1,0 +1,93 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "fractal/v1/playback_session.proto";
+import "fractal/v1/transcode_task.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "google/rpc/status.proto";
+
+// CreateEventTicket (#205): POST /v1/events:createTicket. No request message.
+message CreateEventTicketResponse {
+  string ticket = 1;
+  google.protobuf.Timestamp expire_time = 2;
+}
+
+// SubscribeEvents (#206): GET /v1/events:subscribe (WebSocket). Query parameters
+// (ticket, topics, lastSequence) have no message; the frames are below.
+
+// A server frame (§11.3).
+message Event {
+  enum Type {
+    TYPE_UNSPECIFIED = 0;
+    RESOURCE_CREATED = 1;
+    RESOURCE_UPDATED = 2;
+    RESOURCE_DELETED = 3;
+    PROGRESS = 4;
+    SCAN_PROGRESS = 5;
+    PLAYBACK_PROGRESS = 6;
+    PLAYBACK_TERMINATED = 7;
+    ACK = 8;
+    ERROR = 9;
+    HEARTBEAT = 10;
+    EVENTS_DROPPED = 11;
+    SERVER_SHUTDOWN = 12;
+  }
+  int64 sequence = 1;
+  google.protobuf.Timestamp time = 2;
+  string topic = 3;
+  Type type = 4;
+  string resource_type = 5;
+  string resource_id = 6;
+  // The JSON form of a resource (RESOURCE_CREATED/UPDATED, PLAYBACK_PROGRESS) or
+  // of one of the *Payload messages below.
+  google.protobuf.Struct payload = 7;
+}
+
+// A client frame (§11.3).
+message ClientFrame {
+  string action = 1; // "subscribe" | "unsubscribe" | "ping"
+  string request_id = 2;
+  repeated string topics = 3;
+}
+
+message AckPayload {
+  string request_id = 1;
+  repeated string topics = 2;
+}
+
+message ErrorPayload {
+  string request_id = 1;
+  repeated string topics = 2;
+  google.rpc.Status error = 3;
+}
+
+// RESOURCE_DELETED.
+message ResourceDeletedPayload {
+  string id = 1;
+}
+
+// PROGRESS.
+message TaskProgressPayload {
+  string job_id = 1;
+  string task_id = 2;
+  TranscodeTask.Type task_type = 3;
+  TranscodeTask.State state = 4;
+  string worker_id = 5;
+  Progress progress = 6;
+  int32 job_progress_percent = 7;
+}
+
+// SCAN_PROGRESS carries ScanLibraryMetadata.
+
+// PLAYBACK_TERMINATED.
+message PlaybackTerminatedPayload {
+  PlaybackSession.TerminationReason termination_reason = 1;
+  string termination_message = 2;
+}
+
+// EVENTS_DROPPED.
+message EventsDroppedPayload {
+  string reason = 1; // "SEQUENCE_EXPIRED" or "BACKPRESSURE"
+}

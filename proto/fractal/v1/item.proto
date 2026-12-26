@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "fractal/v1/image.proto";
+import "google/protobuf/duration.proto";
+
+message ItemSummary {
+  enum ItemType {
+    ITEM_TYPE_UNSPECIFIED = 0;
+    MOVIE = 1;
+    EPISODE = 2;
+    TV_SHOW = 3;
+  } // TV_SHOW: watch states only
+  ItemType item_type = 1;
+  string title = 2; // "Arrival" / "Breaking Bad"
+  string subtitle = 3; // "" / "S01E05 · Gray Matter"
+  string tv_show_id = 4;
+  int32 season_number = 5;
+  int32 episode_number = 6;
+  Image poster = 7; // queue UIs render artwork without a catalog lookup
+  google.protobuf.Duration duration = 8;
+  int64 source_size_bytes = 9;
+}

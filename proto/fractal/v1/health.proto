@@ -1,0 +1,47 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "fractal/v1/transcode_task.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/duration.proto";
+
+// GetLiveness (#26, GET /healthz) has no messages: the body is the text "ok".
+
+message HealthCheck {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    OK = 1;
+    DEGRADED = 2;
+    FAILED = 3;
+    RUNNING = 4; // e.g. a migration in progress
+  }
+  string name = 1; // "database", "migrations", "storage:{id}", "imageCache"
+  Status status = 2;
+  string detail = 3;
+  optional int64 available_bytes = 4;
+}
+
+// GetReadiness (#27): GET /readyz, 200 or 503. No request message (no parameters).
+message Readiness {
+  bool ready = 1;
+  repeated HealthCheck checks = 2;
+}
+
+message QueueDepth {
+  TranscodeTask.Type type = 1;
+  string scheduling_reason = 2;
+  int32 task_count = 3;
+}
+
+// GetHealth (#25): GET /v1/health. No request message (no parameters).
+message Health {
+  HealthCheck.Status status = 1 [(google.api.field_behavior) = OUTPUT_ONLY]; // worst of checks
+  repeated HealthCheck checks = 2 [(google.api.field_behavior) = OUTPUT_ONLY]; // includes one per storage location
+  google.protobuf.Duration database_latency = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int32 online_worker_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int32 offline_worker_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  repeated QueueDepth queue_depths = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int32 active_playback_session_count = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int32 event_connection_count = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+}

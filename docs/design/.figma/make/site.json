@@ -1,0 +1,10 @@
+{
+  "description": "Effortlessly manage and stream your media collection with a self-hosted server, designed for users seeking control and flexibility in their media experience.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

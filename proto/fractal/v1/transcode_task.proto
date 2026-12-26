@@ -1,0 +1,203 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "fractal/v1/encoding.proto";
+import "fractal/v1/marker.proto";
+import "fractal/v1/media.proto";
+import "fractal/v1/settings.proto";
+import "fractal/v1/transcode_profile.proto";
+import "fractal/v1/trickplay.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "google/rpc/status.proto";
+
+message TranscodeTask {
+  string id = 1;
+  string job_id = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  enum Type {
+    TYPE_UNSPECIFIED = 0;
+    RENDITION = 1; // encode one video profile
+    TRANSCRIPTION = 2; // Whisper transcription
+    AUDIO_RENDITION = 3; // encode one audio profile against one source stream
+    TRICKPLAY = 4; // thumbnail sheets
+    MARKER_DETECTION = 5; // credits analysis and intro fingerprinting
+  }
+  Type type = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // RENDITION and AUDIO_RENDITION.
+  string profile_id = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string profile_display_name = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  ProfileSpec profile_spec = 6 [(google.api.field_behavior) = OUTPUT_ONLY]; // immutable snapshot
+
+  // AUDIO_RENDITION only: the MediaSource.audio.stream_index this task encodes.
+  // One task per (profile × selected stream), so a failed Japanese track does
+  // not fail the English one.
+  int32 source_audio_stream_index = 27 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // TRANSCRIPTION only. Also an immutable snapshot, so changing the server's
+  // model setting mid-queue does not retroactively rewrite what a task will do.
+  TranscriptionSpec transcription_spec = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // TRICKPLAY / MARKER_DETECTION. Snapshots, for the same reason.
+  TrickplaySpec trickplay_spec = 28 [(google.api.field_behavior) = OUTPUT_ONLY];
+  MarkerDetectionSpec marker_detection_spec = 29 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    QUEUED = 1;
+    LEASED = 2;
+    RUNNING = 3;
+    SUCCEEDED = 4;
+    FAILED = 5;
+    CANCELLED = 6;
+    SKIPPED = 7;
+  }
+  State state = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string skip_reason = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Why a QUEUED task is not running: NO_MATCHING_WORKER, WORKERS_BUSY,
+  // MODEL_UNAVAILABLE, STORAGE_UNAVAILABLE, WAITING_IN_QUEUE.
+  string scheduling_reason = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  Progress progress = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  VideoRendition rendition_output = 12 [(google.api.field_behavior) = OUTPUT_ONLY]; // RENDITION
+  TranscriptSummary transcript_output = 13 [(google.api.field_behavior) = OUTPUT_ONLY]; // TRANSCRIPTION
+  AudioRendition audio_rendition_output = 30 [(google.api.field_behavior) = OUTPUT_ONLY]; // AUDIO_RENDITION
+  TrickplaySet trickplay_output = 31 [(google.api.field_behavior) = OUTPUT_ONLY]; // TRICKPLAY
+  MarkerDetectionSummary marker_output = 32 [(google.api.field_behavior) = OUTPUT_ONLY]; // MARKER_DETECTION
+  string output_path = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  string assigned_worker_id = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string lease_id = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp lease_expire_time = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Which tier of §9.6.2 the current or most recent lease was dispatched
+  // under. Retained after the lease ends, so "was this job's pin actually
+  // doing anything?" is answerable without pulling lease history.
+  enum DispatchTier {
+    DISPATCH_TIER_UNSPECIFIED = 0;
+    PINNED_OWN = 1; // leased by the job's own pinned worker
+    UNPINNED = 2; // job has no pin; any eligible worker
+    ASSISTED = 3; // leased by a worker other than the job's pin, helping out
+  }
+  DispatchTier dispatch_tier = 18 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  int32 attempt_count = 19 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int32 max_attempts = 20;
+  google.rpc.Status error = 21 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string log_path = 22 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  google.protobuf.Timestamp create_time = 23 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp start_time = 24 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp end_time = 25 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp update_time = 26 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+message TranscriptionSpec {
+  TranscriptionSettings.WhisperModel model = 1;
+  string custom_model_id = 2;
+  string language_code = 3;
+  bool word_timestamps = 4;
+  TranscriptionSettings.ComputeType compute_type = 5;
+  bool vad_filter = 6;
+  int32 beam_size = 7;
+}
+
+message TrickplaySpec {
+  google.protobuf.Duration interval = 1;
+  repeated int32 widths = 2;
+  string image_format = 3;
+  int32 jpeg_quality = 4;
+  int32 tile_columns = 5;
+  int32 tile_rows = 6;
+}
+
+message MarkerDetectionSpec {
+  repeated Marker.Type detect_types = 1;
+  double min_confidence = 2;
+  google.protobuf.Duration min_intro_duration = 3;
+  google.protobuf.Duration max_intro_duration = 4;
+  // Compute and upload an audio fingerprint for cross-episode intro
+  // correlation (§6.7.1). Meaningless for movies, so false there.
+  bool emit_fingerprint = 5;
+}
+
+message MarkerDetectionSummary {
+  int32 markers_created = 1;
+  int32 markers_skipped_manual = 2; // a MANUAL marker of that type already existed
+  bool fingerprint_emitted = 3;
+  bool intro_detection_pending = 4; // fingerprint stored, no sibling to correlate yet
+}
+
+message Progress {
+  int32 percent = 1;
+  google.protobuf.Duration processed_duration = 2;
+  google.protobuf.Duration total_duration = 3;
+  double speed_factor = 4; // 1.0 == realtime; meaningful for both task types
+  double frames_per_second = 5; // RENDITION only
+  int64 output_size_bytes = 6;
+  google.protobuf.Timestamp estimated_end_time = 7;
+}
+
+// The profile as it was when the task was created (§7.8).
+message ProfileSpec {
+  TranscodeProfile.Kind kind = 1;
+  VideoEncodeSpec video = 2; // VIDEO only
+  AudioEncodeSpec audio = 3; // AUDIO only
+  AudioTrackSelection audio_tracks = 4; // AUDIO only
+  PackagingSpec packaging = 5;
+  bool skip_if_source_smaller = 6;
+  TranscodeProfile.DynamicRangeHandling dynamic_range_handling = 7; // VIDEO only
+  HardwareAccelerationSettings hardware_acceleration = 8; // override, else server setting
+  map<string, string> worker_selector = 9;
+  google.protobuf.Duration segment_duration = 10;
+}
+
+message TranscriptSummary {
+  string language_code = 1;
+  double language_confidence = 2;
+  string model = 3;
+  string engine_version = 4;
+  google.protobuf.Duration duration = 5;
+  int32 segment_count = 6;
+  int32 word_count = 7;
+  bool has_word_timestamps = 8;
+  int64 size_bytes = 9;
+}
+
+// GetTranscodeTask (#158): GET /v1/transcodeJobs/{job}/tasks/{task}. Returns TranscodeTask.
+message GetTranscodeTaskRequest {
+  string job_id = 1;
+  string id = 2;
+}
+
+// ListTranscodeTasks (#159): GET /v1/transcodeJobs/{job}/tasks ("-" wildcard).
+message ListTranscodeTasksRequest {
+  string job_id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+  string filter = 4;
+  string order_by = 5;
+}
+
+message ListTranscodeTasksResponse {
+  repeated TranscodeTask tasks = 1;
+  string next_page_token = 2;
+  optional int32 total_size = 3;
+}
+
+// CancelTranscodeTask (#160): POST .../tasks/{task}:cancel. Returns TranscodeTask.
+message CancelTranscodeTaskRequest {
+  string job_id = 1;
+  string id = 2;
+}
+
+// RetryTranscodeTask (#161): POST .../tasks/{task}:retry. Returns TranscodeTask.
+message RetryTranscodeTaskRequest {
+  string job_id = 1;
+  string id = 2;
+}

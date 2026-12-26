@@ -1,0 +1,91 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "google/protobuf/timestamp.proto";
+
+message FilesystemEntry {
+  enum Type {
+    TYPE_UNSPECIFIED = 0;
+    DIRECTORY = 1;
+    FILE = 2;
+    OTHER = 3;
+  }
+  string name = 1;
+  string path = 2;
+  Type type = 3; // of the target, when the entry is a symlink
+  bool is_symlink = 4;
+  bool readable = 5;
+  bool writable = 6;
+  bool hidden = 7;
+  int64 size_bytes = 8;
+  google.protobuf.Timestamp modify_time = 9;
+  int32 child_directory_count = 10; // -1 = not computed
+}
+
+// BrowseFilesystem (#44): GET /v1/filesystem:browse.
+message BrowseFilesystemRequest {
+  string path = 1;
+  bool include_files = 2;
+  bool include_hidden = 3;
+  int32 page_size = 4;
+  string page_token = 5;
+}
+
+message BrowseFilesystemResponse {
+  string path = 1; // canonical
+  string parent_path = 2; // "" at a root
+  repeated FilesystemEntry entries = 3;
+  string next_page_token = 4;
+  optional int32 total_size = 5;
+}
+
+// CompleteFilesystemPath (#45): GET /v1/filesystem:complete.
+message CompleteFilesystemPathRequest {
+  string prefix = 1;
+  int32 limit = 2;
+}
+
+message CompleteFilesystemPathResponse {
+  repeated FilesystemEntry candidates = 1;
+  string common_prefix = 2;
+}
+
+// ValidateFilesystemPath (#46): GET /v1/filesystem:validate.
+message ValidateFilesystemPathRequest {
+  enum Purpose {
+    PURPOSE_UNSPECIFIED = 0;
+    LIBRARY = 1;
+    STORAGE_LOCATION = 2;
+    IMAGE_CACHE = 3;
+  }
+  string path = 1;
+  Purpose purpose = 2;
+}
+
+message ValidateFilesystemPathResponse {
+  enum Suitability {
+    SUITABILITY_UNSPECIFIED = 0;
+    OK = 1;
+    WARNING = 2;
+    ERROR = 3;
+  }
+  message Issue {
+    string code = 1; // stable identifier, e.g. "NESTED_UNDER_LIBRARY"
+    Suitability severity = 2;
+    string message = 3;
+  }
+  bool exists = 1;
+  bool is_directory = 2;
+  bool readable = 3;
+  bool writable = 4;
+  int64 total_bytes = 5;
+  int64 available_bytes = 6;
+  Suitability suitability = 7;
+  repeated Issue issues = 8;
+}
+
+// ListFilesystemRoots (#47): GET /v1/filesystem:listRoots. No request message.
+message ListFilesystemRootsResponse {
+  repeated FilesystemEntry roots = 1;
+}

@@ -1,0 +1,246 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "fractal/v1/item.proto";
+import "fractal/v1/settings.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "google/rpc/status.proto";
+
+message TranscodeJob {
+  string id = 1;
+  oneof source {
+    string movie_id = 2 [(google.api.field_behavior) = IMMUTABLE];
+    string episode_id = 3 [(google.api.field_behavior) = IMMUTABLE];
+  }
+  ItemSummary source_summary = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // May mix VIDEO and AUDIO profiles (§7.8); each expands to its own tasks.
+  repeated string profile_ids = 5 [(google.api.field_behavior) = IMMUTABLE];
+  bool include_transcription = 6 [(google.api.field_behavior) = IMMUTABLE];
+  bool include_trickplay = 24 [(google.api.field_behavior) = IMMUTABLE];
+  bool include_marker_detection = 25 [(google.api.field_behavior) = IMMUTABLE];
+  // Optional at creation. If set, used as-is (still subject to the same
+  // enabled + state=OK check applied during automatic placement — an
+  // explicit choice can still fail with FAILED_PRECONDITION if the named
+  // location isn't usable). If unset, resolved synchronously by the
+  // placement policy (§7.2.2) and returned already populated in the create
+  // response — never left empty and never resolved later, unlike
+  // pinned_worker_id below. Immutable once set, by either path.
+  string storage_location_id = 7 [(google.api.field_behavior) = IMMUTABLE];
+
+  // A rough estimate of total rendition size, computed at creation from each
+  // included profile's target bitrate × source duration, plus a small
+  // constant for trickplay and transcript output. Used to rank storage
+  // locations during placement (§7.2.2) and contributes to that location's
+  // pending_bytes until the job leaves QUEUED/RUNNING. Not a guarantee —
+  // PlaybackInfo.total_size_bytes (§4.1) is the measured figure afterward.
+  int64 estimated_output_bytes = 26 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Assigned automatically by the scheduler the first time a task of this
+  // job is leased by a worker (§9.6.2) — an optimization, not a client
+  // input. Empty until the job has been claimed once; never accepted in a
+  // request body (§2.17).
+  string pinned_worker_id = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Convenience: true iff the pinned worker is currently enabled and
+  // heartbeating (IDLE or BUSY). Meaningless while pinned_worker_id is empty.
+  bool pinned_worker_online = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    QUEUED = 1;
+    RUNNING = 2;
+    SUCCEEDED = 3;
+    FAILED = 4;
+    CANCELLED = 5;
+  }
+  State state = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int32 priority = 11; // -100..100, mutable while QUEUED
+
+  int32 progress_percent = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int32 task_count = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int32 succeeded_task_count = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int32 failed_task_count = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int32 skipped_task_count = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  google.rpc.Status error = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string batch_id = 18 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string creator_id = 19 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  google.protobuf.Timestamp create_time = 20 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp start_time = 21 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp end_time = 22 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp update_time = 23 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Overrides parts of the server's TranscriptionSettings for one job's transcription task.
+message TranscriptionOverride {
+  optional TranscriptionSettings.WhisperModel model = 1;
+  optional string custom_model_id = 2;
+  optional string language_code = 3;
+  optional bool word_timestamps = 4;
+  optional TranscriptionSettings.ComputeType compute_type = 5;
+  optional bool vad_filter = 6;
+  optional int32 beam_size = 7;
+}
+
+// CreateTranscodeJob (#149): POST /v1/transcodeJobs. Returns TranscodeJob.
+message CreateTranscodeJobRequest {
+  oneof source {
+    string movie_id = 1;
+    string episode_id = 2;
+  }
+  repeated string profile_ids = 3; // empty = the default profiles
+  optional bool include_transcription = 4; // unset = the Settings default
+  optional bool include_trickplay = 5;
+  optional bool include_marker_detection = 6;
+  string storage_location_id = 7; // empty = automatic placement
+  int32 priority = 8;
+  TranscriptionOverride transcription_override = 9;
+  string request_id = 10;
+  bool validate_only = 11;
+}
+
+// BatchCreateTranscodeJobs (#150): POST /v1/transcodeJobs:batchCreate.
+message BatchCreateTranscodeJobsRequest {
+  repeated CreateTranscodeJobRequest requests = 1;
+  string request_id = 2;
+  bool validate_only = 3;
+}
+
+message BatchCreateTranscodeJobsResponse {
+  repeated TranscodeJob transcode_jobs = 1;
+}
+
+// GetTranscodeJob (#151): GET /v1/transcodeJobs/{transcodeJob}. Returns TranscodeJob.
+message GetTranscodeJobRequest {
+  string id = 1;
+}
+
+// ListTranscodeJobs (#152): GET /v1/transcodeJobs.
+message ListTranscodeJobsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  string filter = 3;
+  string order_by = 4;
+}
+
+message ListTranscodeJobsResponse {
+  repeated TranscodeJob transcode_jobs = 1;
+  string next_page_token = 2;
+  optional int32 total_size = 3;
+}
+
+// UpdateTranscodeJob (#153): PATCH /v1/transcodeJobs/{transcodeJob}, body: transcode_job.
+message UpdateTranscodeJobRequest {
+  TranscodeJob transcode_job = 1;
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+// DeleteTranscodeJob (#154): DELETE /v1/transcodeJobs/{transcodeJob}. Returns google.protobuf.Empty.
+message DeleteTranscodeJobRequest {
+  string id = 1;
+}
+
+// CancelTranscodeJob (#155): POST /v1/transcodeJobs/{transcodeJob}:cancel. Returns TranscodeJob.
+message CancelTranscodeJobRequest {
+  string id = 1;
+}
+
+// RetryTranscodeJob (#156): POST /v1/transcodeJobs/{transcodeJob}:retry. Returns TranscodeJob.
+message RetryTranscodeJobRequest {
+  string id = 1;
+}
+
+// PurgeTranscodeJobs (#157): POST /v1/transcodeJobs:purge. Removes finished jobs.
+message PurgeTranscodeJobsRequest {
+  string filter = 1;
+  bool validate_only = 2;
+}
+
+message PurgeTranscodeJobsResponse {
+  int32 purged_count = 1;
+}
+
+// TranscodeMovie (#162), TranscodeEpisode (#163): POST /v1/{movies|episodes}/{item}:transcode.
+// Returns TranscodeJob.
+message TranscodeItemRequest {
+  string item_id = 1;
+  repeated string profile_ids = 2;
+  optional bool include_transcription = 3;
+  optional bool include_trickplay = 4;
+  optional bool include_marker_detection = 5;
+  string storage_location_id = 6;
+  int32 priority = 7;
+  TranscriptionOverride transcription_override = 8;
+  string request_id = 9;
+  bool validate_only = 10;
+}
+
+// Transcribe (#163): POST /v1/{movies|episodes}/{item}:transcribe. Returns TranscodeJob.
+message TranscribeRequest {
+  string item_id = 1;
+  string storage_location_id = 2;
+  int32 priority = 3;
+  TranscriptionOverride transcription_override = 4;
+  string request_id = 5;
+  bool validate_only = 6;
+}
+
+// TranscodeMovies (#162): POST /v1/movies:transcode. Returns TranscodeFanOutResponse.
+message TranscodeMoviesRequest {
+  string filter = 1;
+  bool skip_existing = 2;
+  repeated string profile_ids = 3;
+  optional bool include_transcription = 4;
+  optional bool include_trickplay = 5;
+  optional bool include_marker_detection = 6;
+  string storage_location_id = 7;
+  int32 priority = 8;
+  TranscriptionOverride transcription_override = 9;
+  string request_id = 10;
+  bool validate_only = 11;
+}
+
+// TranscodeTvShow (#163): POST /v1/tvShows/{tvShow}:transcode. Returns TranscodeFanOutResponse.
+message TranscodeTvShowRequest {
+  string id = 1;
+  repeated int32 season_numbers = 2; // empty = all
+  string filter = 3;
+  bool skip_existing = 4;
+  repeated string profile_ids = 5;
+  optional bool include_transcription = 6;
+  optional bool include_trickplay = 7;
+  optional bool include_marker_detection = 8;
+  string storage_location_id = 9;
+  int32 priority = 10;
+  TranscriptionOverride transcription_override = 11;
+  string request_id = 12;
+  bool validate_only = 13;
+}
+
+// TranscodeSeason (#163): POST /v1/tvShows/{tvShow}/seasons/{season}:transcode.
+// Returns TranscodeFanOutResponse.
+message TranscodeSeasonRequest {
+  string tv_show_id = 1;
+  string season_id = 2;
+  string filter = 3;
+  bool skip_existing = 4;
+  repeated string profile_ids = 5;
+  optional bool include_transcription = 6;
+  optional bool include_trickplay = 7;
+  optional bool include_marker_detection = 8;
+  string storage_location_id = 9;
+  int32 priority = 10;
+  TranscriptionOverride transcription_override = 11;
+  string request_id = 12;
+  bool validate_only = 13;
+}
+
+message TranscodeFanOutResponse {
+  string batch_id = 1;
+  int32 jobs_created = 2; // with validate_only, the number that would be
+  repeated TranscodeJob transcode_jobs = 3; // at most 100
+}

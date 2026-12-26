@@ -1,0 +1,239 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "fractal/v1/encoding.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+message WorkerPool {
+  string id = 1;
+  string display_name = 2 [(google.api.field_behavior) = REQUIRED];
+  bool enabled = 3;
+
+  // Returned in full exactly once, at create and at :rotateEnrollmentToken.
+  string enrollment_token = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string enrollment_token_prefix = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp enrollment_token_expire_time = 6;
+
+  int32 max_workers = 7; // 0 = unlimited
+  google.protobuf.Duration registration_ttl = 8;
+  map<string, string> default_labels = 9; // applied to workers enrolling here
+  int32 default_max_concurrent_tasks = 10;
+
+  int32 active_worker_count = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int32 lifetime_worker_count = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+  WorkerStats aggregate_stats = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Capabilities reported by the most recent worker to enroll here, retained
+  // after every replica is gone. A pool scaled to zero overnight would
+  // otherwise erase its accelerators from /v1/transcodeCapabilities (§7.5).
+  WorkerCapabilities last_known_capabilities = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp last_enrollment_time = 18 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  google.protobuf.Timestamp create_time = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp update_time = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string etag = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+message Worker {
+  string id = 1 [(google.api.field_behavior) = IDENTIFIER];
+  string display_name = 2;
+
+  enum Class {
+    CLASS_UNSPECIFIED = 0;
+    PERSISTENT = 1;
+    EPHEMERAL = 2;
+  }
+  Class worker_class = 3 [(google.api.field_behavior) = IMMUTABLE];
+  string pool_id = 4 [(google.api.field_behavior) = IMMUTABLE]; // EPHEMERAL only
+
+  // True only for the server's own in-process worker (§9.7). It uses direct
+  // disk I/O internally, but is otherwise an ordinary worker: it registers,
+  // leases, and completes tasks through the same worker-plane methods.
+  bool is_builtin_worker = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    REGISTERING = 1; // registered, no heartbeat yet
+    IDLE = 2; // connected, no leases
+    BUSY = 3; // holding at least one lease
+    DRAINING = 4; // finishing current leases, accepting no new ones
+    OFFLINE = 5; // heartbeat lapsed (PERSISTENT only; EPHEMERAL is deleted)
+    DISABLED = 6; // administratively excluded from scheduling
+  }
+  State state = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  bool enabled = 7;
+
+  WorkerCapabilities capabilities = 8 [(google.api.field_behavior) = OUTPUT_ONLY]; // self-reported
+  map<string, string> labels = 9;
+  int32 max_concurrent_tasks = 10;
+  int32 active_task_count = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+  repeated string active_lease_ids = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Jobs currently pinned to this worker (§9.6.2), regardless of state.
+  int32 pinned_job_count = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  string version = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string hostname = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string ip_address = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  google.protobuf.Timestamp register_time = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp last_heartbeat_time = 18 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp expire_time = 19 [(google.api.field_behavior) = OUTPUT_ONLY]; // EPHEMERAL
+  WorkerStats stats = 20 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  google.protobuf.Timestamp create_time = 21 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp update_time = 22 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string etag = 23 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+message WorkerCapabilities {
+  repeated Accelerator accelerators = 1;
+  repeated string video_encoders = 2; // "libx264", "h264_nvenc", "libsvtav1"
+  repeated string audio_encoders = 3;
+  repeated string whisper_models = 4; // locally present: "base", "large-v3"
+  bool supports_rendition = 5;
+  bool supports_transcription = 6;
+  bool supports_audio_rendition = 12;
+  bool supports_trickplay = 13;
+  bool supports_marker_detection = 14;
+  int32 cpu_count = 7;
+  int64 memory_bytes = 8;
+  string platform = 9; // "linux/amd64"
+  string ffmpeg_version = 10;
+  string worker_version = 11;
+}
+
+message Accelerator {
+  HardwareAccelerationSettings.Backend backend = 1;
+  string device = 2;
+  string name = 3; // "NVIDIA GeForce RTX 4070"
+  repeated string encode_codecs = 4;
+  repeated string decode_codecs = 5;
+  int32 max_sessions = 6;
+}
+
+message WorkerStats {
+  int64 tasks_succeeded = 1;
+  int64 tasks_failed = 2;
+  int64 leases_expired = 3;
+  google.protobuf.Duration total_processing_time = 4;
+  google.protobuf.Duration total_media_duration = 5; // source seconds processed
+  double average_speed_factor = 6;
+  int64 bytes_written = 7;
+}
+
+// CreateWorkerPool (#164): POST /v1/workerPools?id=, body: worker_pool. Returns WorkerPool.
+message CreateWorkerPoolRequest {
+  string id = 1;
+  WorkerPool worker_pool = 2;
+  bool validate_only = 3;
+}
+
+// GetWorkerPool (#165): GET /v1/workerPools/{workerPool}.
+message GetWorkerPoolRequest {
+  string id = 1;
+}
+
+// ListWorkerPools (#166): GET /v1/workerPools.
+message ListWorkerPoolsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  string filter = 3;
+  string order_by = 4;
+}
+
+message ListWorkerPoolsResponse {
+  repeated WorkerPool worker_pools = 1;
+  string next_page_token = 2;
+  optional int32 total_size = 3;
+}
+
+// UpdateWorkerPool (#167): PATCH /v1/workerPools/{workerPool}, body: worker_pool.
+message UpdateWorkerPoolRequest {
+  WorkerPool worker_pool = 1;
+  google.protobuf.FieldMask update_mask = 2;
+  bool validate_only = 3;
+}
+
+// DeleteWorkerPool (#168): DELETE /v1/workerPools/{workerPool}?force=. Returns google.protobuf.Empty.
+message DeleteWorkerPoolRequest {
+  string id = 1;
+  bool force = 2;
+  string etag = 3;
+}
+
+// RotateEnrollmentToken (#169): POST /v1/workerPools/{workerPool}:rotateEnrollmentToken.
+// Returns WorkerPool with enrollment_token set.
+message RotateEnrollmentTokenRequest {
+  string id = 1;
+  int32 grace_seconds = 2;
+}
+
+// CreatePersistentWorker (#170): POST /v1/workers?id=, body: worker.
+message CreatePersistentWorkerRequest {
+  string id = 1;
+  Worker worker = 2;
+  bool validate_only = 3;
+}
+
+message CreatePersistentWorkerResponse {
+  Worker worker = 1;
+  string registration_token = 2; // shown once
+}
+
+// GetWorker (#171): GET /v1/workers/{worker}.
+message GetWorkerRequest {
+  string id = 1;
+}
+
+// ListWorkers (#172): GET /v1/workers.
+message ListWorkersRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  string filter = 3;
+  string order_by = 4;
+}
+
+message ListWorkersResponse {
+  repeated Worker workers = 1;
+  string next_page_token = 2;
+  optional int32 total_size = 3;
+}
+
+// UpdateWorker (#173): PATCH /v1/workers/{worker}, body: worker.
+message UpdateWorkerRequest {
+  Worker worker = 1;
+  google.protobuf.FieldMask update_mask = 2;
+  bool validate_only = 3;
+}
+
+// DeleteWorker (#174): DELETE /v1/workers/{worker}?force=. Returns google.protobuf.Empty.
+message DeleteWorkerRequest {
+  string id = 1;
+  bool force = 2;
+  string etag = 3;
+}
+
+// RotateWorkerToken (#175): POST /v1/workers/{worker}:rotateRegistrationToken.
+message RotateWorkerTokenRequest {
+  string id = 1;
+  int32 grace_seconds = 2;
+}
+
+message RotateWorkerTokenResponse {
+  Worker worker = 1;
+  string registration_token = 2; // shown once
+}
+
+// DrainWorker (#176): POST /v1/workers/{worker}:drain. Returns Worker.
+message DrainWorkerRequest {
+  string id = 1;
+}
+
+// ResumeWorker (#177): POST /v1/workers/{worker}:resume. Returns Worker.
+message ResumeWorkerRequest {
+  string id = 1;
+}

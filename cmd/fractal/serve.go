@@ -1,0 +1,148 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/ringmaster217/fractal/internal/api"
+	"github.com/ringmaster217/fractal/internal/config"
+	"github.com/ringmaster217/fractal/internal/store"
+	"github.com/ringmaster217/fractal/internal/webui"
+)
+
+// shutdownGrace is how long requests in flight may take to finish on shutdown.
+const shutdownGrace = 15 * time.Second
+
+// serve runs the server until ctx is cancelled. If ready is not nil, it is
+// called with the address once the server is listening.
+func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(net.Addr)) error {
+	if err := prepareDataDir(cfg.DataDir); err != nil {
+		return fmt.Errorf("data directory %s: %w", cfg.DataDir, err)
+	}
+	db, err := store.Open(ctx, filepath.Join(cfg.DataDir, "fractal.db"))
+	if err != nil {
+		return fmt.Errorf("opening database: %w", err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			log.Warn("closing database", "error", err)
+		}
+	}()
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.Listen)
+	if err != nil {
+		return err
+	}
+
+	log.Info("server started",
+		"version", version,
+		"address", ln.Addr().String(),
+		"data_dir", cfg.DataDir,
+		"browse_roots", cfg.BrowseRoots,
+		"cors_origins", cfg.CORSOrigins,
+		"trusted_proxies", cfg.TrustedProxies,
+		"web_ui", webui.Built(),
+	)
+	logTools(log, cfg)
+
+	// No read or write timeout: media uploads and downloads can take a long
+	// time.
+	srv := &http.Server{
+		Handler: api.NewHandler(api.Options{
+			Log:            log,
+			CORSOrigins:    cfg.CORSOrigins,
+			TrustedProxies: cfg.TrustedProxies,
+			UI:             webui.Handler(),
+			Readiness:      api.NewReadiness(db, log),
+		}),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
+	if ready != nil {
+		ready(ln.Addr())
+	}
+
+	// The server listens while it migrates, so that probes see a 503 rather
+	// than a refused connection. A failed migration shuts it down.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var migrateErr error
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		if err := db.Migrate(ctx); err != nil && ctx.Err() == nil {
+			migrateErr = fmt.Errorf("migrating database: %w", err)
+			cancel()
+		}
+	})
+	err = serveUntil(ctx, srv, ln, shutdownGrace, log)
+	cancel()
+	wg.Wait()
+	return errors.Join(migrateErr, err)
+}
+
+// prepareDataDir creates dir if needed and checks that it can be written to.
+func prepareDataDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".write-check-*")
+	if err != nil {
+		return err
+	}
+	return errors.Join(f.Close(), os.Remove(f.Name()))
+}
+
+// logTools reports where the external media tools are. A missing tool is not an
+// error: only the features that need it are unavailable.
+func logTools(log *slog.Logger, cfg config.Config) {
+	for _, tool := range []struct{ name, program string }{
+		{"ffmpeg", cfg.FFmpegPath},
+		{"ffprobe", cfg.FFprobePath},
+		{"whisper-cli", cfg.WhisperCLIPath},
+		{"fpcalc", cfg.FpcalcPath},
+	} {
+		path, err := exec.LookPath(tool.program)
+		if err != nil {
+			log.Info("media tool not found", "tool", tool.name, "program", tool.program)
+			continue
+		}
+		log.Info("media tool found", "tool", tool.name, "path", path)
+	}
+}
+
+// serveUntil serves on ln until ctx is cancelled, then shuts down, giving
+// requests in flight up to grace to finish.
+func serveUntil(ctx context.Context, srv *http.Server, ln net.Listener, grace time.Duration, log *slog.Logger) error {
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(ln) }()
+
+	select {
+	case err := <-served:
+		return err
+	case <-ctx.Done():
+	}
+
+	log.Info("shutting down")
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), grace)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		log.Warn("closing connections still in use", "error", err)
+		if err := srv.Close(); err != nil {
+			log.Warn("closing server", "error", err)
+		}
+	}
+	if err := <-served; !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	log.Info("stopped")
+	return nil
+}

@@ -1,0 +1,99 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "fractal/v1/catalog.proto";
+import "fractal/v1/movie.proto";
+import "fractal/v1/person.proto";
+import "fractal/v1/tv.proto";
+
+// Search (#59): GET /v1:search. `orderBy` is rejected, so there is no field for it.
+message SearchRequest {
+  string query = 1;
+  repeated SearchResult.ResultType types = 2; // empty = all
+  int32 max_per_type = 3; // 0 = default
+  string filter = 4;
+  CatalogView view = 5;
+  optional bool include_user_state = 6;
+  int32 page_size = 7;
+  string page_token = 8;
+}
+
+message QueryInterpretation {
+  string normalized_query = 1;
+  bool corrected = 2;
+  int32 fuzzy_term_count = 3;
+  bool degraded = 4; // the index was cold; substring matching was used
+}
+
+message SearchResponse {
+  repeated SearchResult results = 1;
+  map<string, int32> group_counts = 2; // keyed by SearchResult.ResultType name
+  QueryInterpretation query_interpretation = 3;
+  optional int32 total_size = 4;
+  string next_page_token = 5;
+}
+
+message SearchResult {
+  enum ResultType {
+    RESULT_TYPE_UNSPECIFIED = 0;
+    MOVIE = 1;
+    TV_SHOW = 2;
+    SEASON = 3;
+    EPISODE = 4;
+    PERSON = 5;
+  }
+  ResultType type = 1;
+
+  oneof resource {
+    Movie movie = 2;
+    TvShow tv_show = 3;
+    Season season = 4;
+    Episode episode = 5;
+    Person person = 6;
+  }
+
+  // 0..1, comparable only within one response. Deliberately not documented as
+  // stable across queries or versions — clients that threshold on an absolute
+  // score break every time the ranker is tuned.
+  double score = 7;
+
+  enum MatchReason {
+    MATCH_REASON_UNSPECIFIED = 0;
+    TITLE = 1;
+    ORIGINAL_TITLE = 2;
+    ALTERNATE_TITLE = 3;
+    SORT_TITLE = 4;
+    PERSON_NAME = 5;
+    CAST_CREDIT = 6;
+    CREW_CREDIT = 7;
+    EPISODE_TITLE = 8;
+    OVERVIEW = 9;
+    TAGLINE = 10;
+    FILE_PATH = 11;
+  }
+  repeated MatchReason match_reasons = 8;
+
+  // field → snippet with matched spans wrapped in <em>. Escaped; the only
+  // markup a client must handle is <em>.
+  map<string, string> highlights = 9;
+}
+
+// SearchSuggest (#60): GET /v1:searchSuggest.
+message SearchSuggestRequest {
+  string query = 1;
+  int32 limit = 2;
+}
+
+message SearchSuggestion {
+  SearchResult.ResultType type = 1;
+  string id = 2;
+  string text = 3;
+  string subtitle = 4;
+  string image_path = 5;
+  string tv_show_id = 6; // set for SEASON, whose id is only unique within its show
+}
+
+message SearchSuggestResponse {
+  repeated SearchSuggestion suggestions = 1;
+}

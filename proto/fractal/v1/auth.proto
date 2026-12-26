@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "fractal/v1/user.proto";
+import "google/protobuf/duration.proto";
+
+// Setup (#2): POST /v1/auth:setup. Returns SignInResponse.
+message SetupRequest {
+  string username = 1;
+  string password = 2;
+  string display_name = 3;
+  string email = 4;
+  string server_name = 5;
+  string device_name = 6;
+  string device_id = 7;
+}
+
+// SignIn (#3): POST /v1/auth:signIn. Returns SignInResponse.
+message SignInRequest {
+  string username = 1;
+  string password = 2;
+  string device_name = 3;
+  string device_id = 4;
+}
+
+// Refresh (#4): POST /v1/auth:refresh. Returns SignInResponse.
+message RefreshRequest {
+  string refresh_token = 1;
+}
+
+// SignOut (#5): POST /v1/auth:signOut and SignOutAll (#6): POST /v1/auth:signOutAll
+// have no request message (the bearer token says everything) and return
+// google.protobuf.Empty.
+
+message SignInResponse {
+  string token_type = 1; // "Bearer"
+  string access_token = 2;
+  google.protobuf.Duration expires_in = 3;
+  string refresh_token = 4;
+  google.protobuf.Duration refresh_token_expires_in = 5;
+  string session_id = 6;
+  User user = 7;
+}

@@ -1,0 +1,69 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "fractal/v1/image.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "google/type/date.proto";
+
+message Person {
+  string id = 1;
+  string name = 2 [(google.api.field_behavior) = REQUIRED];
+  string sort_name = 3;
+  string biography = 4;
+  google.type.Date birth_date = 5;
+  google.type.Date death_date = 6;
+  string birth_place = 7;
+  string known_for_department = 8;
+  Image profile_image = 9;
+  int64 tmdb_id = 10;
+  string imdb_id = 11;
+  int32 credit_count = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp create_time = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp update_time = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+message CastMember {
+  string person_id = 1;
+  string name = 2;
+  string character = 3;
+  int32 order = 4;
+  Image profile_image = 5;
+  string credit_id = 6;
+}
+
+message CrewMember {
+  string person_id = 1;
+  string name = 2;
+  string job = 3;
+  string department = 4;
+  Image profile_image = 5;
+  string credit_id = 6;
+}
+
+// GetPerson (#86): GET /v1/people/{person}. Returns Person.
+message GetPersonRequest {
+  string id = 1;
+}
+
+// ListPeople (#87): GET /v1/people.
+message ListPeopleRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  string filter = 3;
+  string order_by = 4;
+}
+
+message ListPeopleResponse {
+  repeated Person people = 1;
+  string next_page_token = 2;
+  optional int32 total_size = 3;
+}
+
+// UpdatePerson (#88): PATCH /v1/people/{person}, body: person. Returns Person.
+message UpdatePersonRequest {
+  Person person = 1;
+  google.protobuf.FieldMask update_mask = 2;
+}

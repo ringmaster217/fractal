@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+// How a client may authenticate (§3.1). OIDC and LDAP would be added here (§15).
+enum AuthMethod {
+  AUTH_METHOD_UNSPECIFIED = 0;
+  PASSWORD = 1;
+  API_KEY = 2; // listed while AuthSettings.allow_api_keys is on
+}
+
+// GetServerInfo (#1): GET /v1/serverInfo. No request message (no parameters).
+message ServerInfo {
+  string server_name = 1; // "" until setup completes
+  string version = 2; // implementation version, e.g. "0.41.2". Display only.
+  string api_version = 3; // the URL prefix served: "v1"
+  bool setup_required = 4; // true iff zero users exist
+  repeated AuthMethod supported_auth_methods = 5;
+  string server_id = 6;
+}

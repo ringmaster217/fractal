@@ -1,0 +1,97 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "google/api/field_behavior.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "google/rpc/status.proto";
+
+message Library {
+  string id = 1;
+  string display_name = 2 [(google.api.field_behavior) = REQUIRED];
+  enum ContentType {
+    CONTENT_TYPE_UNSPECIFIED = 0;
+    MOVIES = 1;
+    TV_SHOWS = 2;
+  }
+  ContentType content_type = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_behavior) = IMMUTABLE
+  ];
+  repeated string directories = 4 [(google.api.field_behavior) = REQUIRED];
+  bool enabled = 5;
+  string metadata_language = 6;
+  enum ScanState {
+    SCAN_STATE_UNSPECIFIED = 0;
+    IDLE = 1;
+    SCANNING = 2;
+    FAILED = 3;
+  }
+  ScanState scan_state = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp last_scan_time = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string last_scan_operation_id = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.rpc.Status last_scan_error = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int32 item_count = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp create_time = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp update_time = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string etag = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// CreateLibrary (#28): POST /v1/libraries?id=, body: library. Returns Library.
+message CreateLibraryRequest {
+  string id = 1;
+  Library library = 2;
+  bool validate_only = 3;
+}
+
+// GetLibrary (#29): GET /v1/libraries/{library}. Returns Library.
+message GetLibraryRequest {
+  string id = 1;
+}
+
+// ListLibraries (#30): GET /v1/libraries.
+message ListLibrariesRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  string filter = 3;
+  string order_by = 4;
+}
+
+message ListLibrariesResponse {
+  repeated Library libraries = 1;
+  string next_page_token = 2;
+  optional int32 total_size = 3;
+}
+
+// UpdateLibrary (#31): PATCH /v1/libraries/{library}, body: library. Returns Library.
+message UpdateLibraryRequest {
+  Library library = 1;
+  google.protobuf.FieldMask update_mask = 2;
+  bool validate_only = 3;
+}
+
+// DeleteLibrary (#32): DELETE /v1/libraries/{library}. Returns google.protobuf.Empty.
+message DeleteLibraryRequest {
+  string id = 1;
+  string etag = 2;
+  bool validate_only = 3;
+}
+
+// ScanLibrary (#33): POST /v1/libraries/{library}:scan.
+// Returns Operation (metadata and response ScanLibraryMetadata).
+message ScanLibraryRequest {
+  string id = 1;
+}
+
+// Also the payload of SCAN_PROGRESS events.
+message ScanLibraryMetadata {
+  string library_id = 1;
+  int32 files_discovered = 2;
+  int32 files_processed = 3;
+  int32 items_added = 4;
+  int32 items_updated = 5;
+  int32 items_removed = 6;
+  int32 subtitles_imported = 7;
+  int32 subtitles_extracted = 8;
+}

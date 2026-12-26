@@ -1,0 +1,97 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "google/api/field_behavior.proto";
+import "google/rpc/status.proto";
+
+message Image {
+  string id = 1; // content-addressed hash of the stored bytes
+  enum Type {
+    TYPE_UNSPECIFIED = 0;
+    POSTER = 1;
+    BACKDROP = 2;
+    LOGO = 3;
+    STILL = 4;
+    BANNER = 5;
+    PROFILE = 6;
+    AVATAR = 7;
+  }
+  Type type = 2;
+  string path = 3; // "/v1/images/img_9f2a7c1e"
+  int32 width = 4;
+  int32 height = 5;
+  double aspect_ratio = 6;
+  string blurhash = 7; // layout-stable placeholders
+  string dominant_color = 8;
+  string language_code = 9;
+  enum CacheState {
+    CACHE_STATE_UNSPECIFIED = 0;
+    PENDING = 1;
+    CACHED = 2;
+    FAILED = 3;
+  }
+  CacheState cache_state = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.rpc.Status cache_error = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int64 size_bytes = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string source_uri = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+message ImageSet {
+  Image poster = 1;
+  Image backdrop = 2;
+  Image logo = 3;
+  Image still = 4;
+  Image banner = 5;
+  repeated Image alternates = 6; // FULL view only
+}
+
+// GetImageCacheStats (#48): GET /v1/imageCache. No request message (no parameters).
+message ImageCacheStats {
+  int64 total_size_bytes = 1;
+  int64 max_size_bytes = 2; // 0 = unlimited
+  int32 cached_count = 3;
+  int32 pending_count = 4;
+  int32 failed_count = 5;
+}
+
+// WarmImageCache (#49): POST /v1/imageCache:warm. Returns Operation
+// (metadata WarmImageCacheMetadata, response WarmImageCacheResponse).
+message WarmImageCacheRequest {
+  repeated string library_ids = 1; // empty = all
+  repeated Image.Type types = 2; // empty = ImageCacheSettings.cached_types
+}
+
+message WarmImageCacheMetadata {
+  int32 total_count = 1;
+  int32 cached_count = 2;
+  int32 failed_count = 3;
+}
+
+message WarmImageCacheResponse {
+  int32 cached_count = 1;
+  int32 failed_count = 2;
+}
+
+// PurgeImageCache (#50): POST /v1/imageCache:purge.
+message PurgeImageCacheRequest {
+  repeated Image.Type types = 1; // empty = all
+  bool failed_only = 2;
+}
+
+message PurgeImageCacheResponse {
+  int32 purged_count = 1;
+  int64 freed_bytes = 2;
+}
+
+// SetMovieImage (#67), SetTvShowImage (#74), SetSeasonImage (#78), SetEpisodeImage (#84):
+// POST .../{item}:setImage. Returns the updated item.
+message SetImageRequest {
+  string id = 1; // item ID, or season number
+  string tv_show_id = 2; // seasons only
+  Image.Type type = 3;
+  oneof source { // neither = remove the image of this type
+    string image_id = 4; // one of ImageSet.alternates
+    bytes content = 5; // uploaded image file
+  }
+}

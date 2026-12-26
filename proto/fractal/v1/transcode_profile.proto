@@ -1,0 +1,111 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "fractal/v1/encoding.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+message TranscodeProfile {
+  string id = 1;
+  string display_name = 2;
+  string description = 3;
+  bool enabled = 4;
+
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    VIDEO = 1;
+    AUDIO = 2;
+  }
+  Kind kind = 15 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_behavior) = IMMUTABLE
+  ];
+
+  VideoEncodeSpec video = 5; // VIDEO only
+  AudioEncodeSpec audio = 6; // AUDIO only
+  AudioTrackSelection audio_tracks = 16; // AUDIO only
+  PackagingSpec packaging = 7;
+  bool skip_if_source_smaller = 8;
+
+  // VIDEO only. What to do when the source is HDR and this rung is not.
+  enum DynamicRangeHandling {
+    DYNAMIC_RANGE_HANDLING_UNSPECIFIED = 0;
+    PRESERVE = 1; // keep HDR10/HLG/DV; fails if the codec can't carry it
+    TONEMAP = 2; // HDR → SDR, honouring tonemap_on_gpu
+    PASSTHROUGH_OR_TONEMAP = 3; // preserve when possible, else tonemap
+  }
+  DynamicRangeHandling dynamic_range_handling = 17;
+
+  // Overrides Settings.transcoding.hardware_acceleration for this rung.
+  HardwareAccelerationSettings hardware_acceleration_override = 9;
+
+  // Matched against Worker.labels. Empty = any worker.
+  map<string, string> worker_selector = 10;
+
+  int32 rendition_count = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp create_time = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp update_time = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string etag = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+message AudioTrackSelection {
+  enum Mode {
+    MODE_UNSPECIFIED = 0;
+    ALL = 1; // every audio stream in the source
+    DEFAULT_ONLY = 2; // the container's default track only
+    BY_LANGUAGE = 3; // language_codes, in preference order
+    ORIGINAL_PLUS_PREFERRED = 4; // the original language plus language_codes
+  }
+  Mode mode = 1;
+  repeated string language_codes = 2; // BY_LANGUAGE / ORIGINAL_PLUS_PREFERRED
+  int32 max_tracks = 3; // 0 = unbounded
+
+  // Include commentary and descriptive tracks. Default false: a source with
+  // four commentary tracks should not quadruple the audio encode by default.
+  bool include_commentary = 4;
+
+  // Downmix anything above this to stereo instead of preserving it. 0 = never.
+  int32 max_channels = 5;
+}
+
+// CreateTranscodeProfile (#39): POST /v1/transcodeProfiles?id=, body: transcode_profile.
+message CreateTranscodeProfileRequest {
+  string id = 1;
+  TranscodeProfile transcode_profile = 2;
+  bool validate_only = 3;
+}
+
+// GetTranscodeProfile (#40): GET /v1/transcodeProfiles/{transcodeProfile}.
+message GetTranscodeProfileRequest {
+  string id = 1;
+}
+
+// ListTranscodeProfiles (#41): GET /v1/transcodeProfiles.
+message ListTranscodeProfilesRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  string filter = 3;
+  string order_by = 4;
+}
+
+message ListTranscodeProfilesResponse {
+  repeated TranscodeProfile transcode_profiles = 1;
+  string next_page_token = 2;
+  optional int32 total_size = 3;
+}
+
+// UpdateTranscodeProfile (#42): PATCH /v1/transcodeProfiles/{transcodeProfile}, body: transcode_profile.
+message UpdateTranscodeProfileRequest {
+  TranscodeProfile transcode_profile = 1;
+  google.protobuf.FieldMask update_mask = 2;
+  bool validate_only = 3;
+}
+
+// DeleteTranscodeProfile (#43): DELETE /v1/transcodeProfiles/{transcodeProfile}. Returns google.protobuf.Empty.
+message DeleteTranscodeProfileRequest {
+  string id = 1;
+  string etag = 2;
+  bool validate_only = 3;
+}

@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+// AIP-157 view of a catalog resource (§2.9). Unspecified = BASIC for lists, FULL for gets.
+enum CatalogView {
+  CATALOG_VIEW_UNSPECIFIED = 0;
+  BASIC = 1;
+  FULL = 2;
+}
+
+enum MetadataState {
+  METADATA_STATE_UNSPECIFIED = 0;
+  PENDING = 1; // not looked up yet
+  MATCHED = 2;
+  UNMATCHED = 3; // no confident match, or no provider key
+  FAILED = 4; // the provider lookup failed
+}
+
+// RefreshMovieMetadata (#66), RefreshTvShowMetadata (#73): POST .../{item}:refreshMetadata.
+// Returns Operation (metadata RefreshMetadataMetadata, response the item).
+message RefreshMetadataRequest {
+  string id = 1;
+}
+
+message RefreshMetadataMetadata {
+  string item_id = 1;
+}
+
+// DeleteMovieRenditions (#68), DeleteEpisodeRenditions (#85): POST .../{item}:deleteRenditions.
+message DeleteRenditionsRequest {
+  string id = 1;
+  repeated string profile_ids = 2; // empty = all
+}
+
+message DeleteRenditionsResponse {
+  int32 deleted_count = 1;
+  int64 freed_bytes = 2;
+}

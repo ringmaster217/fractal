@@ -1,0 +1,141 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "fractal/v1/item.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+message PlaybackSession {
+  string id = 1 [(google.api.field_behavior) = IDENTIFIER]; // ps_7a1f9c
+  string user_id = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The auth session (§3.5) that created it, so revoking a device's sign-in
+  // also stops whatever that device is streaming.
+  string auth_session_id = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  oneof item {
+    string movie_id = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+    string episode_id = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  }
+  ItemSummary item_summary = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    STARTING = 1; // token issued, no segment fetched yet
+    PLAYING = 2; // segments arriving
+    PAUSED = 3; // client-reported pause
+    IDLE = 4; // no segment for `session_idle_timeout`, token still valid
+    ENDED = 5; // client stopped, or idle past `session_end_timeout`
+    TERMINATED = 6; // killed by a user or admin, or by a limit
+    EXPIRED = 7; // delivery token lifetime elapsed
+  }
+  State state = 7; // server-managed; a client may PATCH it to PLAYING, PAUSED or ENDED (§5.6.2)
+
+  enum Origin {
+    ORIGIN_UNSPECIFIED = 0;
+    EXPLICIT = 1; // created by :createPlaybackSession
+    IMPLICIT = 2; // synthesised for a bearer-authenticated media request
+  }
+  Origin origin = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  string device_name = 9;
+  string device_id = 10;
+  string client_name = 11;
+  string client_version = 12;
+  string ip_address = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string user_agent = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Reported by the client; mirrors, and is mirrored by, WatchState.
+  google.protobuf.Duration position = 15;
+  google.protobuf.Duration duration = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string audio_language_code = 17;
+  string subtitle_track_id = 18;
+  bool subtitles_enabled = 19;
+
+  // Observed server-side from which rendition directory the segments came out
+  // of — not client-reported, so it is true even for a client that lies.
+  string current_video_profile_id = 20 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int64 current_bitrate_bps = 21 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  int64 bytes_delivered = 22 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int64 segment_count = 23 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int64 average_bitrate_bps = 24 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  string delivery_token_prefix = 25 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  enum TerminationReason {
+    TERMINATION_REASON_UNSPECIFIED = 0;
+    CLIENT_STOPPED = 1;
+    IDLE_TIMEOUT = 2;
+    TOKEN_EXPIRED = 3;
+    ADMIN_TERMINATED = 4;
+    USER_TERMINATED = 5;
+    CONCURRENT_STREAM_LIMIT = 6;
+    PERMISSION_REVOKED = 7;
+    SIGNED_OUT = 8;
+    ITEM_DELETED = 9;
+    SERVER_SHUTDOWN = 10;
+  }
+  TerminationReason termination_reason = 26 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string terminated_by_user_id = 27 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string termination_message = 28 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  google.protobuf.Timestamp start_time = 29 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp last_activity_time = 30 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp expire_time = 31 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp end_time = 32 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp update_time = 33 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// CreateMoviePlaybackSession (#100), CreateEpisodePlaybackSession (#101):
+// POST /v1/{movies|episodes}/{item}:createPlaybackSession.
+message CreatePlaybackSessionRequest {
+  string item_id = 1;
+  string device_name = 2;
+  string device_id = 3;
+  string client_name = 4;
+  string client_version = 5;
+}
+
+message CreatePlaybackSessionResponse {
+  PlaybackSession session = 1;
+  string manifest_url = 2;
+  string token = 3;
+  google.protobuf.Timestamp expire_time = 4;
+}
+
+// GetPlaybackSession (#102): GET /v1/playbackSessions/{playbackSession}. Returns PlaybackSession.
+message GetPlaybackSessionRequest {
+  string id = 1;
+}
+
+// ListPlaybackSessions (#103): GET /v1/playbackSessions.
+message ListPlaybackSessionsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  string filter = 3;
+  string order_by = 4;
+}
+
+message ListPlaybackSessionsResponse {
+  repeated PlaybackSession playback_sessions = 1;
+  string next_page_token = 2;
+  optional int32 total_size = 3;
+}
+
+// UpdatePlaybackSession (#104): PATCH /v1/playbackSessions/{playbackSession},
+// body: playback_session. Returns PlaybackSession.
+message UpdatePlaybackSessionRequest {
+  PlaybackSession playback_session = 1;
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+// TerminatePlaybackSession (#105): POST /v1/playbackSessions/{playbackSession}:terminate.
+// Returns PlaybackSession.
+message TerminatePlaybackSessionRequest {
+  string id = 1;
+  PlaybackSession.TerminationReason reason = 2;
+  string message = 3;
+}

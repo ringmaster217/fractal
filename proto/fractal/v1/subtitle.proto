@@ -1,0 +1,222 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "google/api/field_behavior.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "google/rpc/status.proto";
+
+// Methods #106-115 are under /v1/movies/{movie}; #127-136 are the same under
+// /v1/episodes/{episode}. item_id is the movie or episode ID from the path.
+
+message SubtitleTrack {
+  string id = 1 [(google.api.field_behavior) = IDENTIFIER];
+  oneof item {
+    string movie_id = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+    string episode_id = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  }
+
+  string language_code = 4 [(google.api.field_behavior) = REQUIRED]; // BCP-47
+  string display_label = 5; // "English (SDH)"; defaults from language + flags
+
+  enum Format {
+    FORMAT_UNSPECIFIED = 0;
+    SRT = 1;
+    WEBVTT = 2;
+    ASS = 3;
+    SSA = 4;
+    TTML = 5;
+  }
+  Format format = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  enum Origin {
+    ORIGIN_UNSPECIFIED = 0;
+    EMBEDDED = 1; // extracted from the source container
+    SIDECAR = 2; // a .srt next to the video, found by the scanner
+    UPLOADED = 3; // pushed through this API
+    GENERATED = 4; // produced from a Whisper transcript
+  }
+  Origin origin = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int32 source_stream_index = 8 [(google.api.field_behavior) = OUTPUT_ONLY]; // EMBEDDED
+  string source_file_path = 9 [(google.api.field_behavior) = OUTPUT_ONLY]; // SIDECAR
+  string uploaded_by_user_id = 10 [(google.api.field_behavior) = OUTPUT_ONLY]; // UPLOADED
+
+  bool is_forced = 11;
+  bool is_hearing_impaired = 12;
+  bool is_default = 13;
+  bool enabled = 14; // false = retained but excluded from the manifest
+
+  TimingAdjustment timing = 15;
+
+  enum SyncState {
+    SYNC_STATE_UNSPECIFIED = 0;
+    UNADJUSTED = 1; // timing is identity
+    MANUAL = 2; // a human set the offset
+    AUTO_ALIGNED = 3; // set by :autoAlign
+    ALIGNMENT_PENDING = 4;
+    ALIGNMENT_FAILED = 5;
+  }
+  SyncState sync_state = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
+  AlignmentResult last_alignment = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  string content_path = 18 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int32 cue_count = 19 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int64 size_bytes = 20 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string character_encoding = 21 [(google.api.field_behavior) = OUTPUT_ONLY]; // as detected on ingest
+  google.protobuf.Duration first_cue_time = 22 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Duration last_cue_time = 23 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  google.protobuf.Timestamp create_time = 24 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp update_time = 25 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string etag = 26 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+message TimingAdjustment {
+  // Constant shift. Negative moves cues earlier. Applied at serve time.
+  google.protobuf.Duration offset = 1;
+
+  // Linear drift correction, default 1.0. A 25fps subtitle against 23.976fps
+  // video needs ~1.0427: the error grows across the runtime, and no constant
+  // offset fixes it.
+  double rate_factor = 2;
+
+  // Point about which rate_factor is applied; default 0s.
+  google.protobuf.Duration anchor_time = 3;
+}
+
+message AlignmentResult {
+  google.protobuf.Duration offset = 1;
+  double rate_factor = 2;
+  double confidence = 3; // 0..1
+  int32 matched_cue_count = 4;
+  int32 total_cue_count = 5;
+  enum Method {
+    METHOD_UNSPECIFIED = 0;
+    CROSS_CORRELATION = 1;
+    DTW = 2;
+  }
+  Method method = 6;
+  string transcript_language_code = 7;
+  bool applied = 8; // false when apply=false, or confidence below threshold
+  string not_applied_reason = 9;
+  google.protobuf.Timestamp align_time = 10;
+  google.rpc.Status error = 11;
+}
+
+// UploadSubtitleTrack (#106): POST .../subtitles. Returns SubtitleTrack.
+// Also the multipart "metadata" part, with the file part instead of `source`.
+message UploadSubtitleTrackRequest {
+  string item_id = 1;
+  string language_code = 2;
+  string display_label = 3;
+  bool is_forced = 4;
+  bool is_hearing_impaired = 5;
+  bool is_default = 6;
+  bool auto_align = 7;
+  oneof source {
+    string content = 8;
+    string source_uri = 9;
+  }
+}
+
+// GetSubtitleTrack (#107): GET .../subtitles/{subtitle}. Returns SubtitleTrack.
+message GetSubtitleTrackRequest {
+  string item_id = 1;
+  string id = 2;
+}
+
+// ListSubtitleTracks (#108): GET .../subtitles.
+message ListSubtitleTracksRequest {
+  string item_id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListSubtitleTracksResponse {
+  repeated SubtitleTrack subtitles = 1;
+  string next_page_token = 2;
+  optional int32 total_size = 3;
+}
+
+// UpdateSubtitleTrack (#109): PATCH .../subtitles/{subtitle}, body: subtitle. Returns SubtitleTrack.
+message UpdateSubtitleTrackRequest {
+  string item_id = 1;
+  SubtitleTrack subtitle = 2;
+  google.protobuf.FieldMask update_mask = 3;
+}
+
+// DeleteSubtitleTrack (#110): DELETE .../subtitles/{subtitle}. Returns google.protobuf.Empty.
+message DeleteSubtitleTrackRequest {
+  string item_id = 1;
+  string id = 2;
+  string etag = 3;
+}
+
+// AutoAlignSubtitleTrack (#111): POST .../subtitles/{subtitle}:autoAlign.
+// Returns Operation (metadata AlignSubtitlesMetadata, response AlignmentResult).
+message AutoAlignSubtitleTrackRequest {
+  string item_id = 1;
+  string id = 2;
+  bool apply = 3; // false = preview
+  google.protobuf.Duration search_window = 4;
+  optional bool allow_rate_adjustment = 5; // default from SubtitleSettings
+  optional double min_confidence = 6; // default from SubtitleSettings
+}
+
+// ResetSubtitleTiming (#112): POST .../subtitles/{subtitle}:resetTiming. Returns SubtitleTrack.
+message ResetSubtitleTimingRequest {
+  string item_id = 1;
+  string id = 2;
+}
+
+// ExtractEmbeddedSubtitles (#113): POST .../{item}:extractEmbeddedSubtitles.
+// Returns Operation (metadata ExtractEmbeddedSubtitlesMetadata, response
+// ExtractEmbeddedSubtitlesResponse).
+message ExtractEmbeddedSubtitlesRequest {
+  string item_id = 1;
+  repeated int32 stream_indexes = 2; // empty = every extractable stream
+}
+
+message ExtractEmbeddedSubtitlesMetadata {
+  string item_id = 1;
+}
+
+message ExtractEmbeddedSubtitlesResponse {
+  repeated SubtitleTrack subtitles = 1;
+}
+
+// GenerateSubtitlesFromTranscript (#114): POST .../{item}:generateSubtitles. Returns SubtitleTrack.
+message GenerateSubtitlesFromTranscriptRequest {
+  string item_id = 1;
+  string language_code = 2;
+  string display_label = 3;
+  int32 max_line_length = 4; // 0 = default
+  int32 max_lines_per_cue = 5; // 0 = default
+}
+
+// AlignSubtitles (#115): POST .../{item}:alignSubtitles.
+// Returns Operation (metadata AlignSubtitlesMetadata, response AlignSubtitlesResponse).
+message AlignSubtitlesRequest {
+  string item_id = 1;
+  bool apply = 2;
+  google.protobuf.Duration search_window = 3;
+  optional bool allow_rate_adjustment = 4;
+  optional double min_confidence = 5;
+}
+
+message AlignSubtitlesMetadata {
+  string item_id = 1;
+  int32 total_count = 2;
+  int32 processed_count = 3;
+}
+
+message SubtitleAlignment {
+  string subtitle_id = 1;
+  AlignmentResult result = 2;
+}
+
+message AlignSubtitlesResponse {
+  repeated SubtitleAlignment alignments = 1;
+}

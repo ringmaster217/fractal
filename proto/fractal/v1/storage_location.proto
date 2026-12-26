@@ -1,0 +1,72 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "google/api/field_behavior.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+message StorageLocation {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    OK = 1;
+    DEGRADED = 2;
+    UNREACHABLE = 3;
+  }
+  string id = 1 [(google.api.field_behavior) = IDENTIFIER];
+  string display_name = 2;
+  string path = 3 [(google.api.field_behavior) = REQUIRED];
+  bool enabled = 4;
+  bool is_default = 5;
+  int64 reserved_bytes = 6;
+  State state = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int64 capacity_bytes = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int64 available_bytes = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int64 used_bytes = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int32 rendition_count = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int64 pending_bytes = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int64 effective_available_bytes = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp create_time = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp update_time = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string etag = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// CreateStorageLocation (#34): POST /v1/storageLocations?id=, body: storage_location.
+message CreateStorageLocationRequest {
+  string id = 1;
+  StorageLocation storage_location = 2;
+  bool validate_only = 3;
+}
+
+// GetStorageLocation (#35): GET /v1/storageLocations/{storageLocation}.
+message GetStorageLocationRequest {
+  string id = 1;
+}
+
+// ListStorageLocations (#36): GET /v1/storageLocations.
+message ListStorageLocationsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  string filter = 3;
+  string order_by = 4;
+}
+
+message ListStorageLocationsResponse {
+  repeated StorageLocation storage_locations = 1;
+  string next_page_token = 2;
+  optional int32 total_size = 3;
+}
+
+// UpdateStorageLocation (#37): PATCH /v1/storageLocations/{storageLocation}, body: storage_location.
+message UpdateStorageLocationRequest {
+  StorageLocation storage_location = 1;
+  google.protobuf.FieldMask update_mask = 2;
+  bool validate_only = 3;
+}
+
+// DeleteStorageLocation (#38): DELETE /v1/storageLocations/{storageLocation}. Returns google.protobuf.Empty.
+message DeleteStorageLocationRequest {
+  string id = 1;
+  string etag = 2;
+  bool validate_only = 3;
+}

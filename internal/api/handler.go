@@ -1,0 +1,81 @@
+package api
+
+import (
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"strings"
+
+	"google.golang.org/genproto/googleapis/rpc/code"
+
+	"github.com/ringmaster217/fractal/internal/api/apierr"
+)
+
+// Options configures the server's root handler.
+type Options struct {
+	Log            *slog.Logger   // nil discards
+	CORSOrigins    []string       // origins allowed to call /v1 from a browser, or "*"
+	TrustedProxies []netip.Prefix // peers whose X-Forwarded-For is believed
+	UI             http.Handler   // serves every other path; nil answers 404
+	// Readiness serves /readyz, and until the database is migrated every /v1
+	// method answers 503. Nil answers 404 at /readyz and holds nothing back.
+	Readiness *Readiness
+}
+
+// NewHandler returns the server's root handler.
+func NewHandler(opts Options) http.Handler {
+	rt := NewRouter()
+	// Endpoints are registered here.
+	return Root(opts, rt)
+}
+
+// Root serves rt under /v1, the probes, and the web app everywhere else, with
+// request logging, panic recovery and CORS. NewHandler is Root with the
+// server's own routes.
+func Root(opts Options, rt *Router) http.Handler {
+	log := opts.Log
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	ui := opts.UI
+	if ui == nil {
+		ui = http.NotFoundHandler()
+	}
+
+	// ServeMux redirects "..", and "//" to a cleaned path, so /v1 does not go
+	// through it: delivery has to see such paths and refuse them.
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", healthz)
+	// These must not fall back to the web app: a probe has to see that there is
+	// nothing there, not a 200.
+	for _, pattern := range []string{"/healthz/", "/readyz/"} {
+		mux.Handle(pattern, http.NotFoundHandler())
+	}
+	if rd := opts.Readiness; rd != nil {
+		mux.Handle("/readyz", rd)
+		rt.gate = func() error {
+			if !rd.db.Migration().Done {
+				return apierr.New(code.Code_UNAVAILABLE, "the server is starting")
+			}
+			return nil
+		}
+	} else {
+		mux.Handle("/readyz", http.NotFoundHandler())
+	}
+	mux.Handle("/", ui)
+
+	v1 := cors(opts.CORSOrigins, rt)
+	dispatch := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isAPI(r.URL.EscapedPath()) {
+			v1.ServeHTTP(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+	return logRequests(log, opts.TrustedProxies, recoverPanics(log, dispatch))
+}
+
+// isAPI reports whether an escaped path belongs to the API.
+func isAPI(path string) bool {
+	return path == "/v1" || strings.HasPrefix(path, "/v1/") || strings.HasPrefix(path, "/v1:")
+}

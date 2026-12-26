@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "google/api/field_behavior.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "google/rpc/status.proto";
+
+message Transcript {
+  oneof item {
+    string movie_id = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+    string episode_id = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  }
+
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    ABSENT = 1;
+    QUEUED = 2;
+    RUNNING = 3;
+    SUCCEEDED = 4;
+    FAILED = 5;
+  }
+  State state = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  string language_code = 4 [(google.api.field_behavior) = OUTPUT_ONLY]; // detected or forced
+  double language_confidence = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string model = 6 [(google.api.field_behavior) = OUTPUT_ONLY]; // "large-v3"
+  string engine_version = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  google.protobuf.Duration duration = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int32 segment_count = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int32 word_count = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+  bool has_word_timestamps = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int64 size_bytes = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  string content_path = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string produced_by_task_id = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.rpc.Status error = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  google.protobuf.Timestamp create_time = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp complete_time = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// GetTranscript (#116, episodes #137): GET .../{item}/transcript. Returns Transcript.
+message GetTranscriptRequest {
+  string item_id = 1;
+}
+
+// DeleteTranscript (#117, episodes #138): DELETE .../{item}/transcript. Returns google.protobuf.Empty.
+message DeleteTranscriptRequest {
+  string item_id = 1;
+}
+
+// The body of .../transcript/content?format=JSON (#189).
+message TranscriptContent {
+  message Word {
+    google.protobuf.Duration start_time = 1;
+    google.protobuf.Duration end_time = 2;
+    string text = 3;
+    double confidence = 4; // 0..1
+  }
+  message Segment {
+    google.protobuf.Duration start_time = 1;
+    google.protobuf.Duration end_time = 2;
+    string text = 3;
+    repeated Word words = 4; // empty without word timestamps
+  }
+  string language_code = 1;
+  repeated Segment segments = 2;
+}

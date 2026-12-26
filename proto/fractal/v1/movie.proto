@@ -1,0 +1,93 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "fractal/v1/catalog.proto";
+import "fractal/v1/image.proto";
+import "fractal/v1/media.proto";
+import "fractal/v1/person.proto";
+import "fractal/v1/watch_state.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "google/type/date.proto";
+
+message Movie {
+  string id = 1;
+  string title = 2 [(google.api.field_behavior) = REQUIRED];
+  string sort_title = 3;
+  string original_title = 4;
+  string overview = 5;
+  string tagline = 6;
+  google.type.Date release_date = 7;
+  google.protobuf.Duration runtime = 8;
+  repeated string genres = 9;
+  repeated string studios = 10;
+  string content_rating = 11;
+
+  ImageSet images = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+  repeated CastMember cast = 13 [(google.api.field_behavior) = OUTPUT_ONLY]; // FULL view
+  repeated CrewMember crew = 14 [(google.api.field_behavior) = OUTPUT_ONLY]; // FULL view
+
+  int64 tmdb_id = 15;
+  string imdb_id = 16;
+  MetadataState metadata_state = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
+  bool metadata_locked = 18;
+
+  MediaSource source = 19 [(google.api.field_behavior) = OUTPUT_ONLY];
+  PlaybackInfo playback = 20 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Populated for the authenticated caller unless includeUserState=false (§5.4).
+  WatchState user_state = 21 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  google.protobuf.Timestamp create_time = 22 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp update_time = 23 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string etag = 24 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// GetMovie (#61): GET /v1/movies/{movie}. Returns Movie.
+message GetMovieRequest {
+  string id = 1;
+  CatalogView view = 2;
+  optional bool include_user_state = 3; // default true
+}
+
+// ListMovies (#62): GET /v1/movies.
+message ListMoviesRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+  string filter = 3;
+  string order_by = 4;
+  CatalogView view = 5;
+  optional bool include_user_state = 6;
+}
+
+message ListMoviesResponse {
+  repeated Movie movies = 1;
+  string next_page_token = 2;
+  optional int32 total_size = 3;
+}
+
+// BatchGetMovies (#63): GET /v1/movies:batchGet?ids=...&ids=...
+message BatchGetMoviesRequest {
+  repeated string ids = 1;
+  CatalogView view = 2;
+  optional bool include_user_state = 3;
+}
+
+message BatchGetMoviesResponse {
+  repeated Movie movies = 1;
+}
+
+// UpdateMovie (#64): PATCH /v1/movies/{movie}, body: movie. Returns Movie.
+message UpdateMovieRequest {
+  Movie movie = 1;
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+// DeleteMovie (#65): DELETE /v1/movies/{movie}. Returns google.protobuf.Empty.
+message DeleteMovieRequest {
+  string id = 1;
+  string etag = 2;
+}
