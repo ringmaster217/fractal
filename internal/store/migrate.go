@@ -3,20 +3,18 @@ package store
 import (
 	"context"
 	"database/sql"
-	"database/sql/driver"
 	"embed"
 	"errors"
 	"fmt"
 	"io/fs"
-	"regexp"
-	"strconv"
-	"time"
+	"slices"
+
+	"github.com/pressly/goose/v3"
+	"github.com/pressly/goose/v3/database"
 )
 
 //go:embed migrations/*.sql
 var migrationFiles embed.FS
-
-var migrationName = regexp.MustCompile(`^([0-9]{4})_[a-z0-9_]+\.sql$`)
 
 // MigrationStatus is how far Migrate has got.
 type MigrationStatus struct {
@@ -26,9 +24,9 @@ type MigrationStatus struct {
 	Done, Failed   bool
 }
 
-// Migrate brings the database up to date. Each migration is applied in its own
-// transaction, so a failure leaves the ones before it in place. A database made
-// by a newer version of the program is refused.
+// Migrate brings the database up to date with goose. Each migration is applied
+// in its own transaction, so a failure leaves the ones before it in place. A
+// database made by a newer version of the program is refused.
 func (db *DB) Migrate(ctx context.Context) error {
 	files, err := fs.Sub(migrationFiles, "migrations")
 	if err != nil {
@@ -52,136 +50,77 @@ func (db *DB) setMigration(update func(*MigrationStatus)) {
 
 // migrate applies the *.sql files at the root of files.
 func (db *DB) migrate(ctx context.Context, files fs.FS) (err error) {
+	db.setMigration(func(s *MigrationStatus) { *s = MigrationStatus{} })
 	defer func() {
 		db.setMigration(func(s *MigrationStatus) { s.Done, s.Failed = err == nil, err != nil })
 	}()
 
-	names, err := migrationNames(files)
+	pool, err := sql.Open("sqlite", db.migrateDSN)
 	if err != nil {
 		return err
 	}
-	db.setMigration(func(s *MigrationStatus) { *s = MigrationStatus{Total: len(names)} })
+	defer func() { err = errors.Join(err, pool.Close()) }()
+	pool.SetMaxOpenConns(1)
 
-	// One connection for the whole run, with foreign keys off: a migration that
-	// rebuilds a table drops the old one, which would cascade to the rows that
-	// refer to it. The pragma does nothing inside a transaction, so it comes
-	// first.
-	conn, err := db.write.Conn(ctx)
+	versions, err := database.NewStore(database.DialectSQLite3, goose.DefaultTablename)
 	if err != nil {
 		return err
 	}
-	// The connection is thrown away rather than switched back, so that no later
-	// write can run without foreign keys. The pool opens another.
-	defer func() {
-		_ = conn.Raw(func(any) error { return driver.ErrBadConn })
-		_ = conn.Close()
-	}()
-	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys=OFF"); err != nil {
-		return err
-	}
-	if _, err := conn.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
-		version INTEGER PRIMARY KEY, name TEXT NOT NULL, apply_time INTEGER NOT NULL) STRICT`); err != nil {
-		return err
-	}
-
-	applied, err := appliedMigrations(ctx, conn)
+	provider, err := goose.NewProvider(goose.DialectCustom, pool, files,
+		goose.WithStore(checkedStore{versions}),
+		goose.WithDisableGlobalRegistry(true),
+	)
 	if err != nil {
 		return err
 	}
-	for version, name := range applied {
-		if version > len(names) {
-			return fmt.Errorf("database was created by a newer version of fractal (it has migration %s)", name)
-		}
-		if names[version-1] != name {
-			return fmt.Errorf("database has migration %s where this program has %s", name, names[version-1])
-		}
+	sources := provider.ListSources()
+	appliedUpTo := func(version int64) int {
+		return len(slices.DeleteFunc(slices.Clone(sources), func(s *goose.Source) bool { return s.Version > version }))
 	}
-	db.setMigration(func(s *MigrationStatus) { s.Applied = len(applied) })
+	db.setMigration(func(s *MigrationStatus) { s.Total = len(sources) })
 
-	for i, name := range names {
-		version := i + 1
-		if _, ok := applied[version]; ok {
-			continue
-		}
-		script, err := fs.ReadFile(files, name)
-		if err != nil {
+	// goose ignores versions it has no file for, so this has to be checked here.
+	current, latest, err := provider.GetVersions(ctx)
+	if err != nil {
+		return err
+	}
+	if current > latest {
+		return fmt.Errorf("database was created by a newer version of fractal (it has migration %d)", current)
+	}
+	db.setMigration(func(s *MigrationStatus) { s.Applied = appliedUpTo(current) })
+
+	// One at a time, so that the status shows progress.
+	for {
+		result, err := provider.UpByOne(ctx)
+		var partial *goose.PartialError
+		switch {
+		case errors.Is(err, goose.ErrNoNextVersion):
+			db.setMigration(func(s *MigrationStatus) { s.Applied = s.Total })
+			return nil
+		case errors.As(err, &partial):
+			// It also fails if another process applied it first.
+			failed := partial.Failed.Source
+			if v, verr := provider.GetDBVersion(ctx); verr == nil && v >= failed.Version {
+				continue
+			}
+			return fmt.Errorf("migration %s: %w", failed.Path, partial.Err)
+		case err != nil:
 			return err
 		}
-		if err := applyMigration(ctx, conn, version, name, string(script)); err != nil {
-			return fmt.Errorf("migration %s: %w", name, err)
-		}
-		db.setMigration(func(s *MigrationStatus) { s.Applied++ })
+		db.setMigration(func(s *MigrationStatus) { s.Applied = appliedUpTo(result.Source.Version) })
 	}
-	return nil
 }
 
-// migrationNames returns the migrations in order. They are named NNNN_name.sql
-// and numbered from 1 without gaps.
-func migrationNames(files fs.FS) ([]string, error) {
-	// Sorted by name, and so by number.
-	names, err := fs.Glob(files, "*.sql")
-	if err != nil {
-		return nil, err
-	}
-	for i, name := range names {
-		m := migrationName.FindStringSubmatch(name)
-		if m == nil {
-			return nil, fmt.Errorf("migration %s is not named NNNN_name.sql", name)
-		}
-		if n, err := strconv.Atoi(m[1]); err != nil || n != i+1 {
-			return nil, fmt.Errorf("migration %s should be number %d", name, i+1)
-		}
-	}
-	return names, nil
-}
+// checkedStore is goose's record of applied migrations, which refuses to add one
+// that leaves broken references. goose adds it in the transaction that ran the
+// migration, so the refusal rolls the migration back.
+type checkedStore struct{ database.Store }
 
-func appliedMigrations(ctx context.Context, q Querier) (map[int]string, error) {
-	rows, err := q.QueryContext(ctx, "SELECT version, name FROM schema_migrations")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	applied := map[int]string{}
-	for rows.Next() {
-		var version int
-		var name string
-		if err := rows.Scan(&version, &name); err != nil {
-			return nil, err
-		}
-		applied[version] = name
-	}
-	return applied, rows.Err()
-}
-
-func applyMigration(ctx context.Context, conn *sql.Conn, version int, name, script string) error {
-	tx, err := conn.BeginTx(ctx, nil)
-	if err != nil {
+func (s checkedStore) Insert(ctx context.Context, conn database.DBTxConn, req database.InsertRequest) error {
+	if err := checkForeignKeys(ctx, conn); err != nil {
 		return err
 	}
-	defer func() { _ = tx.Rollback() }()
-
-	// Another process may have applied it since the list was read.
-	var other string
-	switch err := tx.QueryRowContext(ctx, "SELECT name FROM schema_migrations WHERE version = ?", version).Scan(&other); {
-	case err == nil && other == name:
-		return nil
-	case err == nil:
-		return fmt.Errorf("database has migration %s in its place", other)
-	case !errors.Is(err, sql.ErrNoRows):
-		return err
-	}
-
-	if _, err := tx.ExecContext(ctx, script); err != nil {
-		return err
-	}
-	if err := checkForeignKeys(ctx, tx); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO schema_migrations (version, name, apply_time) VALUES (?, ?, ?)",
-		version, name, time.Now().UnixMicro()); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return s.Store.Insert(ctx, conn, req)
 }
 
 // checkForeignKeys finds rows that refer to nothing, which SQLite does not

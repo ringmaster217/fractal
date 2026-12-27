@@ -9,6 +9,8 @@ Fractal is a self-hosted media server. This repo will hold the server and its cl
 
 `plan.md` breaks the server and web UI into numbered tasks.
 
+Nothing has been released yet. When making changes, so not consider backwards compatibility as a requirement.
+
 ## Commands
 
 - `make check`: lint, test and build. CI runs this; run it before finishing.
@@ -25,7 +27,7 @@ Fractal is a self-hosted media server. This repo will hold the server and its cl
 - `cmd/fractal`: the binary, with subcommands `serve`, `worker` and `version`.
 - `internal/`: `api`, `config`, `webui`, `store`, `filter`, `auth`, `catalog`, `transcode`, `worker`, `delivery`, `events` and `gen` (generated Go). Section E of `plan.md` describes them; `config` reads the start-up flags.
 - `internal/api`: router, `Unary` adapter, middleware and shared helpers (pagination, etags, `requestId` replay); the package comment shows how an endpoint is written. Register endpoints under `/v1` with `Router.Handle`, never `http.ServeMux`. `api.Readiness` serves `/readyz`; add component checks with `Register`. `internal/api/apierr` (errors) and `internal/api/codec` (JSON mapping, update masks) are leaf packages that other packages may import.
-- `internal/store`: SQLite. Schema changes are new `migrations/NNNN_name.sql` files (never edit an applied one); column conventions are in the package doc; tests use `store/storetest`.
+- `internal/store`: SQLite. Schema changes are new goose `migrations/NNNN_name.sql` files (never edit an applied one); column conventions are in the package doc; tests use `store/storetest`.
 - `internal/filter`: each list method declares a `filter.Schema` and pages with `store.Page`. Filter examples in the design doc are collected by `filter/filtertest`: a new one has to be added to its table, and tasks that build a list method compile `filtertest.SpecExamples` against the real schema.
 - `proto/fractal/v1`: the API contract. Resource messages also appear in the design doc: change both together.
 - `internal/api/contract_test.go` round-trips the design doc's JSON examples through the generated types. Adding, removing or reordering an example means updating its table.

@@ -3,7 +3,9 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -14,9 +16,13 @@ import (
 func scripts(pairs ...string) fstest.MapFS {
 	files := fstest.MapFS{}
 	for i := 0; i < len(pairs); i += 2 {
-		files[pairs[i]] = &fstest.MapFile{Data: []byte(pairs[i+1])}
+		files[pairs[i]] = script(pairs[i+1])
 	}
 	return files
+}
+
+func script(sql string) *fstest.MapFile {
+	return &fstest.MapFile{Data: []byte("-- +goose Up\n" + sql)}
 }
 
 const (
@@ -29,7 +35,7 @@ const (
 func tables(t *testing.T, db *DB) string {
 	t.Helper()
 	return one[string](t, db.Reader(), `SELECT coalesce(group_concat(name, ' ' ORDER BY name), '')
-		FROM sqlite_schema WHERE type = 'table' AND name <> 'schema_migrations'`)
+		FROM sqlite_schema WHERE type = 'table' AND name <> 'goose_db_version' AND name NOT LIKE 'sqlite_%'`)
 }
 
 func TestMigrate(t *testing.T) {
@@ -48,7 +54,7 @@ func TestMigrate(t *testing.T) {
 		if total == 0 || got != (MigrationStatus{Applied: total, Total: total, Done: true}) {
 			t.Errorf("after: %+v", got)
 		}
-		if n := one[int](t, db.Reader(), "SELECT count(*) FROM schema_migrations"); n != total {
+		if n := one[int](t, db.Reader(), "SELECT count(*) FROM goose_db_version WHERE version_id > 0"); n != total {
 			t.Errorf("%d migrations recorded, want %d", n, total)
 		}
 		must(t, db, "INSERT OR REPLACE INTO server_meta VALUES ('k', 'v')")
@@ -57,7 +63,7 @@ func TestMigrate(t *testing.T) {
 
 func TestMigrateRefuses(t *testing.T) {
 	db := newDB(t)
-	if err := db.migrate(t.Context(), scripts("0001_a.sql", createA, "0002_b.sql", createB)); err != nil {
+	if err := db.migrate(t.Context(), scripts("0001_a.sql", createA, "0003_c.sql", createB)); err != nil {
 		t.Fatal(err)
 	}
 	for _, test := range []struct {
@@ -65,9 +71,7 @@ func TestMigrateRefuses(t *testing.T) {
 		files         fstest.MapFS
 	}{
 		{"older program", "newer version", scripts("0001_a.sql", createA)},
-		{"renamed", "0002_b.sql", scripts("0001_a.sql", createA, "0002_c.sql", createB, "0003_d.sql", "CREATE TABLE d (v INTEGER);")},
-		{"gap", "should be number 2", scripts("0001_a.sql", createA, "0003_b.sql", createB)},
-		{"bad name", "NNNN_name.sql", scripts("0001_a.sql", createA, "2_b.sql", createB)},
+		{"out of order", "out-of-order", scripts("0001_a.sql", createA, "0002_b.sql", "CREATE TABLE late (v INTEGER);", "0003_c.sql", createB)},
 	} {
 		err := db.migrate(t.Context(), test.files)
 		if err == nil || !strings.Contains(err.Error(), test.message) {
@@ -79,6 +83,21 @@ func TestMigrateRefuses(t *testing.T) {
 	}
 	if got := tables(t, db); got != "a b" {
 		t.Errorf("tables = %q", got)
+	}
+}
+
+// goose skips a file it cannot take a version from, without an error.
+func TestMigrationNames(t *testing.T) {
+	entries, err := migrationFiles.ReadDir("migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := regexp.MustCompile(`^([0-9]{4})_[a-z0-9_]+\.sql$`)
+	for i, entry := range entries {
+		m := name.FindStringSubmatch(entry.Name())
+		if m == nil || m[1] != fmt.Sprintf("%04d", i+1) {
+			t.Errorf("%s: want %04d_name.sql", entry.Name(), i+1)
+		}
 	}
 }
 
@@ -96,7 +115,7 @@ func TestMigrateFailure(t *testing.T) {
 		t.Errorf("tables = %q", got)
 	}
 	// Once mended it carries on from there.
-	files["0002_b.sql"].Data = []byte(createB)
+	files["0002_b.sql"] = script(createB)
 	if err := db.migrate(t.Context(), files); err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +202,7 @@ func TestMigrateForeignKeys(t *testing.T) {
 	}
 	checkForeignKeysOn(t, db)
 
-	files["0003_orphan.sql"] = &fstest.MapFile{Data: []byte("DELETE FROM p;")}
+	files["0003_orphan.sql"] = script("DELETE FROM p;")
 	err := db.migrate(t.Context(), files)
 	if err == nil || !strings.Contains(err.Error(), "rows of c referring to missing rows of p") {
 		t.Fatalf("migrate = %v", err)
@@ -208,7 +227,12 @@ func TestMigrateTwice(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	if n := one[int](t, first.Reader(), "SELECT count(*) FROM schema_migrations"); n != 2 {
+	for _, db := range []*DB{first, second} {
+		if got := db.Migration(); got != (MigrationStatus{Applied: 2, Total: 2, Done: true}) {
+			t.Errorf("status = %+v", got)
+		}
+	}
+	if n := one[int](t, first.Reader(), "SELECT count(*) FROM goose_db_version WHERE version_id > 0"); n != 2 {
 		t.Errorf("%d migrations recorded", n)
 	}
 }

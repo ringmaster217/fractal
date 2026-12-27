@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 
 	"modernc.org/sqlite"
@@ -33,6 +34,10 @@ func init() {
 // DB is the database: one connection that writes and a pool that only reads.
 type DB struct {
 	write, read *sql.DB
+	// migrateDSN opens the connection Migrate uses, which has foreign keys off:
+	// a migration that rebuilds a table drops the old one, which would cascade
+	// to the rows that refer to it.
+	migrateDSN string
 
 	mu        sync.Mutex
 	migration MigrationStatus
@@ -65,12 +70,13 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	pragmas := []string{
 		"busy_timeout(5000)",
 		"journal_mode(WAL)",
-		"foreign_keys(1)",
 		// A revoked token must not come back after a power failure.
 		"synchronous(FULL)",
 	}
-	writeParams := url.Values{"_pragma": pragmas, "_txlock": {"immediate"}}
-	readParams := url.Values{"_pragma": append([]string{"query_only(1)"}, pragmas...)}
+	with := func(extra ...string) []string { return slices.Concat(pragmas, extra) }
+	writeParams := url.Values{"_pragma": with("foreign_keys(1)"), "_txlock": {"immediate"}}
+	readParams := url.Values{"_pragma": with("foreign_keys(1)", "query_only(1)")}
+	migrateParams := url.Values{"_pragma": with("foreign_keys(0)"), "_txlock": {"immediate"}}
 	// The path is escaped, so that "?", "#" and "%" in it are not syntax.
 	dsn := func(params url.Values) string {
 		u := url.URL{Scheme: "file", Path: path, RawQuery: params.Encode()}
@@ -101,7 +107,7 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	readers := max(4, runtime.NumCPU())
 	read.SetMaxOpenConns(readers)
 	read.SetMaxIdleConns(readers)
-	return &DB{write: write, read: read}, nil
+	return &DB{write: write, read: read, migrateDSN: dsn(migrateParams)}, nil
 }
 
 // Close closes the database.

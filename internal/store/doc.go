@@ -4,9 +4,7 @@
 // # Schema conventions
 //
 // Every table follows these, because package filter compiles literals to
-// exactly these forms. Schema changes are new migrations/NNNN_name.sql files; a
-// migration that has been released is never edited, and there are no down
-// migrations.
+// exactly these forms.
 //
 //   - All tables are STRICT.
 //   - Proto strings are TEXT NOT NULL, defaulting to the empty string. Booleans
@@ -27,6 +25,17 @@
 //     (priority DESC, create_time, id).
 //   - Case-insensitive title sorting uses a stored sort-key column, named by
 //     filter.Field.SortColumn, not a function in ORDER BY.
+//
+// # Migrations
+//
+// Schema changes are new migrations/NNNN_name.sql files, numbered from 1 without
+// gaps and run by github.com/pressly/goose. A migration that has been released
+// is never edited, and there are no down migrations.
+//
+// A file starts with "-- +goose Up". goose ends a statement at a line that ends
+// in a semicolon, so one with semicolons inside it, such as CREATE TRIGGER,
+// goes between "-- +goose StatementBegin" and "-- +goose StatementEnd". Do not
+// use "-- +goose NO TRANSACTION": a failure would leave half a migration.
 //
 // # Listing
 //

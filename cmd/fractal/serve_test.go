@@ -122,7 +122,7 @@ func TestServeNewerDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = errors.Join(db.Migrate(t.Context()), db.Write(t.Context(), func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(t.Context(), "INSERT INTO schema_migrations VALUES (9999, '9999_later.sql', 0)")
+		_, err := tx.ExecContext(t.Context(), "INSERT INTO goose_db_version (version_id, is_applied) VALUES (9999, 1)")
 		return err
 	}), db.Close())
 	if err != nil {
