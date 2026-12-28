@@ -11,6 +11,7 @@ import (
 
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	"github.com/ringmaster217/fractal/internal/auth"
+	"github.com/ringmaster217/fractal/internal/operation"
 	"github.com/ringmaster217/fractal/internal/store"
 )
 
@@ -20,14 +21,16 @@ type Options struct {
 	CORSOrigins    []string       // origins allowed to call /v1 from a browser, or "*"
 	TrustedProxies []netip.Prefix // peers whose X-Forwarded-For is believed
 	UI             http.Handler   // serves every other path; nil answers 404
-	// Readiness serves /readyz, and until the database is migrated every /v1
-	// method answers 503. Nil answers 404 at /readyz and holds nothing back.
+	// Readiness serves /readyz, and until the database is migrated and its
+	// start-up steps are done every /v1 method answers 503. Nil answers 404 at /readyz and holds nothing back.
 	Readiness *Readiness
 	// DB, Auth and Version serve the server's own routes. With a nil Auth there
 	// are no auth, user or serverInfo routes.
 	DB      *store.DB
 	Auth    *auth.Service
 	Version string // ServerInfo.version
+	// Operations serves /v1/operations. Nil: no operation routes.
+	Operations *operation.Runner
 	// Replay remembers results by requestId. Nil: NewHandler makes one that keeps
 	// 10,000 results for 12 hours.
 	Replay *ReplayCache
@@ -46,6 +49,9 @@ func NewHandler(opts Options) http.Handler {
 		registerUsers(rt, opts)
 		registerSessions(rt, opts)
 		registerAPIKeys(rt, opts)
+		if opts.Operations != nil {
+			registerOperations(rt, opts)
+		}
 	}
 	return Root(opts, rt)
 }
@@ -75,7 +81,7 @@ func Root(opts Options, rt *Router) http.Handler {
 	if rd := opts.Readiness; rd != nil {
 		mux.Handle("/readyz", rd)
 		rt.gate = func() error {
-			if !rd.db.Migration().Done {
+			if !rd.db.Migration().Done || !rd.started() {
 				return apierr.New(code.Code_UNAVAILABLE, "the server is starting")
 			}
 			return nil

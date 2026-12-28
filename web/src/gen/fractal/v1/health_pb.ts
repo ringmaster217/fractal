@@ -22,7 +22,7 @@ export const file_fractal_v1_health: GenFile = /*@__PURE__*/
  */
 export type HealthCheck = Message<"fractal.v1.HealthCheck"> & {
   /**
-   * "database", "migrations", "storage:{id}", "imageCache"
+   * "database", "migrations", "operations", "storage:{id}", "imageCache"
    *
    * @generated from field: string name = 1;
    */

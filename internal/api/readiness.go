@@ -35,8 +35,9 @@ type Readiness struct {
 	db  Database
 	log *slog.Logger
 
-	mu     sync.Mutex
-	checks []CheckFunc
+	mu      sync.Mutex
+	checks  []CheckFunc
+	pending int // start-up steps not yet done successfully
 }
 
 // NewReadiness returns a Readiness that checks the database. A nil log
@@ -54,6 +55,59 @@ func (rd *Readiness) Register(c CheckFunc) {
 	rd.mu.Lock()
 	defer rd.mu.Unlock()
 	rd.checks = append(rd.checks, c)
+}
+
+// Starting registers a start-up step that runs after migration, such as
+// recovering the operations a stop interrupted. Until done is called with nil
+// the step is reported as RUNNING, so the server is not ready, and every /v1
+// method answers 503. done(err) reports it as FAILED (the error is logged, not
+// shown) and keeps the gate closed. Call done once.
+func (rd *Readiness) Starting(name string) (done func(error)) {
+	const (
+		running = iota
+		ok
+		failed
+	)
+	state := running
+	rd.mu.Lock()
+	rd.pending++
+	rd.mu.Unlock()
+	rd.Register(func(context.Context) []*fractalv1.HealthCheck {
+		rd.mu.Lock()
+		s := state
+		rd.mu.Unlock()
+		status := fractalv1.HealthCheck_RUNNING
+		switch s {
+		case ok:
+			status = fractalv1.HealthCheck_OK
+		case failed:
+			status = fractalv1.HealthCheck_FAILED
+		}
+		return []*fractalv1.HealthCheck{{Name: name, Status: status}}
+	})
+	return func(err error) {
+		if err != nil {
+			rd.log.Error("start-up step failed", "step", name, "error", err)
+		}
+		rd.mu.Lock()
+		defer rd.mu.Unlock()
+		if state != running {
+			return
+		}
+		if err != nil {
+			state = failed
+			return
+		}
+		state = ok
+		rd.pending--
+	}
+}
+
+// started reports whether every start-up step has finished.
+func (rd *Readiness) started() bool {
+	rd.mu.Lock()
+	defer rd.mu.Unlock()
+	return rd.pending == 0
 }
 
 // Report runs the checks.

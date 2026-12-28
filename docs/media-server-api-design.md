@@ -219,6 +219,7 @@ Several method tables below have no permission column. They follow this one:
 | Create, update, and delete of transcode profiles and libraries; `:scan` (§7.7, §7.8) | `SERVER_MANAGE` |
 | Settings and storage locations, reading included; image cache methods (§4.2, §7.1, §7.8) | `SERVER_MANAGE` |
 | Worker pool and administrative worker methods (§9.2, §9.4); `:drain` is also open to the worker itself | `SERVER_MANAGE` |
+| Get, list, cancel and delete of operations (§2.15) | Any signed-in user, for operations they started; `SERVER_MANAGE` for all, including those the server started itself. Another's operation is `NOT_FOUND` |
 
 Watch state is always self-scoped: any authenticated user reads and writes their own without a permission, and reading another user's requires `SERVER_MANAGE`. The same rule governs playback sessions (§5.6) — a user always sees and can terminate their own streams, which is the "I left it playing in the bedroom" case, and seeing anyone else's is `SERVER_MANAGE`. Exporting one's own data (`users/{user}:exportData`) is likewise self-scoped; a full-server export is `SERVER_MANAGE`.
 
@@ -330,6 +331,33 @@ message Operation {
 
 The dividing line: work users list, filter, prioritise, retry, and audit long after it finishes is a resource; ephemeral fire-and-forget work is an `Operation`. Whisper transcription is expensive, queued, worker-executed, and retryable, so it is a task inside a job (§8.3). Subtitle alignment is a seconds-long computation over an already-produced transcript, so it is an `Operation`.
 
+**Operation methods and lifecycle.**
+
+- **Visibility.** As in §2.4: a caller gets, lists, cancels and deletes the operations they started, and `SERVER_MANAGE` all of them, including those the server started itself (a scheduled scan has no user). Another's operation is `NOT_FOUND`. An API key acts as its user. When a user is deleted their operations remain, visible to `SERVER_MANAGE`.
+- **Listing.** `ListOperations` returns the newest first and sets `totalSize`. Its only filterable field is `done`, and it has no `orderBy`.
+- **Running.** At most 4 operations run at once. The rest wait in the order they were started, with `done: false` and their initial metadata. While one runs, its metadata is updated at most once a second.
+- **Cancelling.** `CancelOperation` is best effort. An operation that stops ends with `error.code` 1 (`CANCELLED`); one that finishes first keeps its result. A queued operation ends at once without running. Cancelling a finished operation does nothing.
+- **Deleting.** `DeleteOperation` removes a finished operation. On an unfinished one it is `FAILED_PRECONDITION` (violation type `OPERATION_NOT_DONE`): cancel it first. It never cancels.
+- **Restarts.** Operations are not resumed. One that is unfinished when the server stops, gracefully or not, ends with `error.code` 10 (`ABORTED`) and a message saying to start it again, as below.
+- **Retention.** Finished operations are deleted 7 days after they finish. An operation ID kept elsewhere, such as `Library.last_scan_operation_id`, may then be `NOT_FOUND`.
+
+```json
+{
+  "id": "op_4hx2p9",
+  "metadata": {
+    "@type": "type.googleapis.com/fractal.v1.ScanLibraryMetadata",
+    "libraryId": "movies",
+    "filesDiscovered": 1204,
+    "filesProcessed": 377
+  },
+  "done": true,
+  "error": {
+    "code": 10,
+    "message": "The server restarted before the operation finished. Start it again."
+  }
+}
+```
+
 ### 2.16 Errors (AIP-193)
 
 ```json
@@ -371,7 +399,7 @@ The dividing line: work users list, filter, prioritise, retry, and audit long af
 | Every eligible storage location has `effective_available_bytes ≤ 0` | `RESOURCE_EXHAUSTED` | 429 |
 | Method not supported on an existing path | `UNIMPLEMENTED` | 405 |
 | Request body over the size limit (1 MiB unless the method allows more) | `INVALID_ARGUMENT` | 413 |
-| `/v1` request while the server is migrating its database | `UNAVAILABLE` | 503 |
+| `/v1` request while the server is starting (migrating its database or recovering operations) | `UNAVAILABLE` | 503 |
 
 Errors carry no `google.rpc.ErrorInfo` detail.
 
@@ -2534,7 +2562,7 @@ GET /v1/health   → detailed component report      (SERVER_MANAGE)
   { "name": "storage:ssd-cache", "status": "OK", "availableBytes": "412000000000" } ] }
 ```
 
-While the database is migrating, `/v1` methods answer `503`. A `DEGRADED` component still counts as ready. Components other than the database and its migrations are listed only once the migrations are done. A migration that fails stops the server.
+While the database is migrating, and then while the operations that the last stop interrupted are being recovered (§2.15; an `operations` check reported as `RUNNING`), `/v1` methods answer `503`. A `DEGRADED` component still counts as ready. Components other than the database and its migrations are listed only once the migrations are done. A migration that fails stops the server.
 
 ```proto
 message HealthCheck {
@@ -2545,7 +2573,7 @@ message HealthCheck {
     FAILED = 3;
     RUNNING = 4; // e.g. a migration in progress
   }
-  string name = 1; // "database", "migrations", "storage:{id}", "imageCache"
+  string name = 1; // "database", "migrations", "operations", "storage:{id}", "imageCache"
   Status status = 2;
   string detail = 3;
   optional int64 available_bytes = 4;
@@ -3871,6 +3899,7 @@ Watch history reattaches by library-relative file path, so the new server's fres
 | 133 | `:transcode` fan-out creates N jobs from a custom method | The client cannot enumerate the episode set atomically |
 | 133 | Ephemeral workers are created only by `workers:register`, never by `workers.create` | Identity that outlives no process should not be administratively creatable |
 | 151 | Transcoding *and transcription* are job resources, not `Operation`s | Both are durable, queued, retryable, and user-audited. Subtitle alignment stays an `Operation` because it is seconds long and produces no lasting queue entry |
+| 151 | `DeleteOperation` refuses an unfinished operation with `FAILED_PRECONDITION` rather than deleting it and leaving it running | A deleted record would leave work running with no handle to follow or cancel it, and nothing to record its result in. Cancel, then delete once done |
 | 151 | `Operation` is our own message with `id`, not `google.longrunning.Operation` | Same reason as the `id` waiver above, and the Google Go type would pull gRPC into a server that has none |
 | 121 | `/v1/auth`, `/v1/filesystem`, `/v1/events` are virtual resources with only custom methods | None is a thing the API owns. Modelling a filesystem as a collection would imply create/delete semantics that must never exist |
 | 136 | Filesystem methods use `GET` | Genuinely safe and side-effect-free, which AIP-136 permits |

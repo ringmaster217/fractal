@@ -80,7 +80,7 @@ func (HealthCheck_Status) EnumDescriptor() ([]byte, []int) {
 
 type HealthCheck struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
-	Name           string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"` // "database", "migrations", "storage:{id}", "imageCache"
+	Name           string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"` // "database", "migrations", "operations", "storage:{id}", "imageCache"
 	Status         HealthCheck_Status     `protobuf:"varint,2,opt,name=status,proto3,enum=fractal.v1.HealthCheck_Status" json:"status,omitempty"`
 	Detail         string                 `protobuf:"bytes,3,opt,name=detail,proto3" json:"detail,omitempty"`
 	AvailableBytes *int64                 `protobuf:"varint,4,opt,name=available_bytes,json=availableBytes,proto3,oneof" json:"available_bytes,omitempty"`

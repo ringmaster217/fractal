@@ -16,7 +16,7 @@ message HealthCheck {
     FAILED = 3;
     RUNNING = 4; // e.g. a migration in progress
   }
-  string name = 1; // "database", "migrations", "storage:{id}", "imageCache"
+  string name = 1; // "database", "migrations", "operations", "storage:{id}", "imageCache"
   Status status = 2;
   string detail = 3;
   optional int64 available_bytes = 4;
