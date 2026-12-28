@@ -23,6 +23,13 @@
 //
 // Path values win over anything the client put in the message: set them before
 // using it, and before calling Replay.
+//
+// An endpoint that needs a signed-in caller is wrapped in a middleware from
+// auth.go: Authenticated, Require(perms...) or RequirePlane. It puts the caller
+// in the request's context, where the handler reads it with auth.FromContext:
+//
+//	authed := api.Authenticated(authService)
+//	rt.Handle("GET", "/v1/users/me", authed(api.Unary(api.NoBody, handler)))
 package api
 
 import (

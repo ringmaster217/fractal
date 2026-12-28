@@ -80,6 +80,18 @@ func TestServe(t *testing.T) {
 	}
 	waitReady(t, url)
 
+	// The server's own routes are wired in.
+	body, err := get(t.Context(), url+"/v1/serverInfo")
+	var info struct {
+		SetupRequired bool
+		APIVersion    string
+		ServerID      string
+		Version       string
+	}
+	if err != nil || json.Unmarshal([]byte(body), &info) != nil || !info.SetupRequired || info.APIVersion != "v1" || info.ServerID == "" {
+		t.Errorf("GET /v1/serverInfo = %q, %v", body, err)
+	}
+
 	cancel()
 	if err := wait(t, done); err != nil {
 		t.Errorf("serve: %v", err)

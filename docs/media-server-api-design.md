@@ -350,6 +350,7 @@ The dividing line: work users list, filter, prioritise, retry, and audit long af
 | Condition | Status | HTTP |
 |---|---|---|
 | Missing, malformed, or expired token | `UNAUTHENTICATED` | 401 |
+| `auth:setup` once setup is complete | `FAILED_PRECONDITION` | 400 |
 | Valid token, wrong plane or insufficient permission | `PERMISSION_DENIED` | 403 |
 | Unknown ID, or hidden by library ACL | `NOT_FOUND` | 404 |
 | Malformed filter, missing `updateMask` | `INVALID_ARGUMENT` | 400 |
@@ -504,6 +505,15 @@ POST /v1/auth:signIn
 ```
 
 Refresh rotates; presenting an already-rotated refresh token revokes the whole session family as a compromise indicator. Sign-in is rate limited per username and per source address with a generic failure message that does not distinguish unknown user from wrong password. Password change invalidates outstanding access tokens via a `password_update_time` claim check.
+
+Details the paragraph above leaves open:
+
+- `Setup` after any user exists returns `FAILED_PRECONDITION`, whatever the body holds. Of several simultaneous calls exactly one succeeds. It creates the `OWNER`, signs them in and returns a `SignInResponse`.
+- A failed `SignIn` is `UNAUTHENTICATED` with one message for an unknown username, a wrong password and a disabled user. A username is locked out after `max_failed_sign_in_attempts` failures, and a source address after four times as many, across usernames (§7.6). Until `sign_in_lockout_duration` has passed since the failure that set the lock, `SignIn` returns **that same error**, even for the correct password and even for a username that does not exist, so a lockout cannot be told from a wrong password and reveals nothing about which usernames exist. Attempts that are refused do not extend the lock.
+- Each `Refresh` extends the session to `refresh_token_lifetime` from now. The old refresh token stops working at once.
+- A password change revokes every session of the user except the one that made it, and the kept session's access token must be refreshed. An administrator resetting another user's password revokes all of them.
+- `SignOut` with an API key, which has no session, returns `FAILED_PRECONDITION`.
+- An access token is checked against the database on every request, so signing out, disabling the user and changing the password or role take effect at once.
 
 ### 3.5 Session, 3.6 ApiKey
 
@@ -2108,14 +2118,20 @@ message ImageCacheSettings {
 }
 
 message AuthSettings {
-  google.protobuf.Duration access_token_lifetime = 1;
-  google.protobuf.Duration refresh_token_lifetime = 2;
-  google.protobuf.Duration delivery_token_lifetime = 3;
-  google.protobuf.Duration worker_token_lifetime = 4;
-  int32 min_password_length = 5;
+  // A duration or count of 0 or less below means "use the default", so a
+  // partly filled row cannot switch lockout or the password minimum off.
+  google.protobuf.Duration access_token_lifetime = 1; // default 1h
+  google.protobuf.Duration refresh_token_lifetime = 2; // default 30d, sliding: each refresh extends the session
+  google.protobuf.Duration delivery_token_lifetime = 3; // default 8h
+  google.protobuf.Duration worker_token_lifetime = 4; // default 1h
+  int32 min_password_length = 5; // default 8
+  // Failed sign-ins per username before it is locked out; default 5. A source
+  // address is locked after 4 times as many failures from it, across usernames.
   int32 max_failed_sign_in_attempts = 6;
+  // How long a locked-out username or address is refused; default 15m. A
+  // locked-out sign-in gets the same UNAUTHENTICATED error as a wrong password.
   google.protobuf.Duration sign_in_lockout_duration = 7;
-  bool  allow_api_keys = 8;
+  bool allow_api_keys = 8; // default true
 }
 ```
 

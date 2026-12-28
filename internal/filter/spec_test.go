@@ -116,7 +116,7 @@ func standIns() map[string]standIn {
 				Key: []string{"p.id"},
 			},
 			id:   "p.id",
-			from: filter.SQL{Text: "sessions AS p"},
+			from: filter.SQL{Text: "playback_sessions AS p"},
 		},
 	}
 }
@@ -131,7 +131,7 @@ CREATE TABLE jobs (id TEXT PRIMARY KEY, state INTEGER NOT NULL, batch_id TEXT NO
 	pinned_worker_id TEXT NOT NULL DEFAULT '') STRICT;
 CREATE TABLE tasks (id TEXT PRIMARY KEY, type INTEGER NOT NULL, state INTEGER NOT NULL) STRICT;
 CREATE TABLE workers (id TEXT PRIMARY KEY, state INTEGER NOT NULL, capabilities TEXT) STRICT;
-CREATE TABLE sessions (id TEXT PRIMARY KEY, state INTEGER NOT NULL, user_id TEXT NOT NULL,
+CREATE TABLE playback_sessions (id TEXT PRIMARY KEY, state INTEGER NOT NULL, user_id TEXT NOT NULL,
 	movie_id TEXT NOT NULL DEFAULT '') STRICT;
 `
 
@@ -190,7 +190,7 @@ func standInDB(t *testing.T) *store.DB {
 		exec(`INSERT INTO workers VALUES ('w_match', ?, ?), ('w_busy', ?, ?), ('w_qsv', ?, ?), ('w_cpu', ?, ?), ('w_new', ?, NULL)`,
 			idle, capabilities(qsv, nvenc), busy, capabilities(nvenc), idle, capabilities(qsv), idle, capabilities(), idle)
 
-		exec(`INSERT INTO sessions VALUES ('ps_start', ?, 'u_k91xa2', 'm_7f3kq9'), ('ps_play', ?, ?, 'm_other'),
+		exec(`INSERT INTO playback_sessions VALUES ('ps_start', ?, 'u_k91xa2', 'm_7f3kq9'), ('ps_play', ?, ?, 'm_other'),
 			('ps_pause', ?, 'u_other', ''), ('ps_end', ?, 'u_k91xa2', 'm_7f3kq9')`,
 			fractalv1.PlaybackSession_STARTING, fractalv1.PlaybackSession_PLAYING, caller,
 			fractalv1.PlaybackSession_PAUSED, fractalv1.PlaybackSession_ENDED)
