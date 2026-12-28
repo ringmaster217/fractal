@@ -9,6 +9,8 @@ import (
 	"google.golang.org/genproto/googleapis/rpc/code"
 
 	"github.com/ringmaster217/fractal/internal/api/apierr"
+	"github.com/ringmaster217/fractal/internal/auth"
+	"github.com/ringmaster217/fractal/internal/store"
 )
 
 // Options configures the server's root handler.
@@ -20,12 +22,22 @@ type Options struct {
 	// Readiness serves /readyz, and until the database is migrated every /v1
 	// method answers 503. Nil answers 404 at /readyz and holds nothing back.
 	Readiness *Readiness
+	// DB, Auth and Version serve the server's own routes. With a nil Auth there
+	// are no auth, user or serverInfo routes.
+	DB      *store.DB
+	Auth    *auth.Service
+	Version string // ServerInfo.version
 }
 
 // NewHandler returns the server's root handler.
 func NewHandler(opts Options) http.Handler {
 	rt := NewRouter()
 	// Endpoints are registered here.
+	if opts.Auth != nil {
+		registerServerInfo(rt, opts)
+		registerAuth(rt, opts)
+		registerUsers(rt, opts)
+	}
 	return Root(opts, rt)
 }
 

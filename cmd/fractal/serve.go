@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ringmaster217/fractal/internal/api"
+	"github.com/ringmaster217/fractal/internal/auth"
 	"github.com/ringmaster217/fractal/internal/config"
 	"github.com/ringmaster217/fractal/internal/store"
 	"github.com/ringmaster217/fractal/internal/webui"
@@ -62,6 +63,9 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			TrustedProxies: cfg.TrustedProxies,
 			UI:             webui.Handler(),
 			Readiness:      api.NewReadiness(db, log),
+			DB:             db,
+			Auth:           auth.New(db, auth.Options{Log: log}),
+			Version:        version,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,

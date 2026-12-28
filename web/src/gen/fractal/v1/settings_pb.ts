@@ -896,41 +896,62 @@ export const ImageCacheSettingsSchema: GenMessage<ImageCacheSettings> = /*@__PUR
  */
 export type AuthSettings = Message<"fractal.v1.AuthSettings"> & {
   /**
+   * A duration or count of 0 or less below means "use the default", so a
+   * partly filled row cannot switch lockout or the password minimum off.
+   *
+   * default 1h
+   *
    * @generated from field: google.protobuf.Duration access_token_lifetime = 1;
    */
   accessTokenLifetime?: Duration | undefined;
 
   /**
+   * default 30d, sliding: each refresh extends the session
+   *
    * @generated from field: google.protobuf.Duration refresh_token_lifetime = 2;
    */
   refreshTokenLifetime?: Duration | undefined;
 
   /**
+   * default 8h
+   *
    * @generated from field: google.protobuf.Duration delivery_token_lifetime = 3;
    */
   deliveryTokenLifetime?: Duration | undefined;
 
   /**
+   * default 1h
+   *
    * @generated from field: google.protobuf.Duration worker_token_lifetime = 4;
    */
   workerTokenLifetime?: Duration | undefined;
 
   /**
+   * default 8
+   *
    * @generated from field: int32 min_password_length = 5;
    */
   minPasswordLength: number;
 
   /**
+   * Failed sign-ins per username before it is locked out; default 5. A source
+   * address is locked after 4 times as many failures from it, across usernames.
+   *
    * @generated from field: int32 max_failed_sign_in_attempts = 6;
    */
   maxFailedSignInAttempts: number;
 
   /**
+   * How long a locked-out username or address is refused; default 15m. A
+   * locked-out sign-in gets the same UNAUTHENTICATED error as a wrong password.
+   *
    * @generated from field: google.protobuf.Duration sign_in_lockout_duration = 7;
    */
   signInLockoutDuration?: Duration | undefined;
 
   /**
+   * default true
+   *
    * @generated from field: bool allow_api_keys = 8;
    */
   allowApiKeys: boolean;

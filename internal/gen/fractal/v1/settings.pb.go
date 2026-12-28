@@ -1416,17 +1416,23 @@ func (x *ImageCacheSettings) GetAllowAnonymousImages() bool {
 }
 
 type AuthSettings struct {
-	state                   protoimpl.MessageState `protogen:"open.v1"`
-	AccessTokenLifetime     *durationpb.Duration   `protobuf:"bytes,1,opt,name=access_token_lifetime,json=accessTokenLifetime,proto3" json:"access_token_lifetime,omitempty"`
-	RefreshTokenLifetime    *durationpb.Duration   `protobuf:"bytes,2,opt,name=refresh_token_lifetime,json=refreshTokenLifetime,proto3" json:"refresh_token_lifetime,omitempty"`
-	DeliveryTokenLifetime   *durationpb.Duration   `protobuf:"bytes,3,opt,name=delivery_token_lifetime,json=deliveryTokenLifetime,proto3" json:"delivery_token_lifetime,omitempty"`
-	WorkerTokenLifetime     *durationpb.Duration   `protobuf:"bytes,4,opt,name=worker_token_lifetime,json=workerTokenLifetime,proto3" json:"worker_token_lifetime,omitempty"`
-	MinPasswordLength       int32                  `protobuf:"varint,5,opt,name=min_password_length,json=minPasswordLength,proto3" json:"min_password_length,omitempty"`
-	MaxFailedSignInAttempts int32                  `protobuf:"varint,6,opt,name=max_failed_sign_in_attempts,json=maxFailedSignInAttempts,proto3" json:"max_failed_sign_in_attempts,omitempty"`
-	SignInLockoutDuration   *durationpb.Duration   `protobuf:"bytes,7,opt,name=sign_in_lockout_duration,json=signInLockoutDuration,proto3" json:"sign_in_lockout_duration,omitempty"`
-	AllowApiKeys            bool                   `protobuf:"varint,8,opt,name=allow_api_keys,json=allowApiKeys,proto3" json:"allow_api_keys,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A duration or count of 0 or less below means "use the default", so a
+	// partly filled row cannot switch lockout or the password minimum off.
+	AccessTokenLifetime   *durationpb.Duration `protobuf:"bytes,1,opt,name=access_token_lifetime,json=accessTokenLifetime,proto3" json:"access_token_lifetime,omitempty"`       // default 1h
+	RefreshTokenLifetime  *durationpb.Duration `protobuf:"bytes,2,opt,name=refresh_token_lifetime,json=refreshTokenLifetime,proto3" json:"refresh_token_lifetime,omitempty"`    // default 30d, sliding: each refresh extends the session
+	DeliveryTokenLifetime *durationpb.Duration `protobuf:"bytes,3,opt,name=delivery_token_lifetime,json=deliveryTokenLifetime,proto3" json:"delivery_token_lifetime,omitempty"` // default 8h
+	WorkerTokenLifetime   *durationpb.Duration `protobuf:"bytes,4,opt,name=worker_token_lifetime,json=workerTokenLifetime,proto3" json:"worker_token_lifetime,omitempty"`       // default 1h
+	MinPasswordLength     int32                `protobuf:"varint,5,opt,name=min_password_length,json=minPasswordLength,proto3" json:"min_password_length,omitempty"`            // default 8
+	// Failed sign-ins per username before it is locked out; default 5. A source
+	// address is locked after 4 times as many failures from it, across usernames.
+	MaxFailedSignInAttempts int32 `protobuf:"varint,6,opt,name=max_failed_sign_in_attempts,json=maxFailedSignInAttempts,proto3" json:"max_failed_sign_in_attempts,omitempty"`
+	// How long a locked-out username or address is refused; default 15m. A
+	// locked-out sign-in gets the same UNAUTHENTICATED error as a wrong password.
+	SignInLockoutDuration *durationpb.Duration `protobuf:"bytes,7,opt,name=sign_in_lockout_duration,json=signInLockoutDuration,proto3" json:"sign_in_lockout_duration,omitempty"`
+	AllowApiKeys          bool                 `protobuf:"varint,8,opt,name=allow_api_keys,json=allowApiKeys,proto3" json:"allow_api_keys,omitempty"` // default true
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *AuthSettings) Reset() {
