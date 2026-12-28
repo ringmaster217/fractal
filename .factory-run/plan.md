@@ -3,6 +3,17 @@
 Source: `plan.md` task 06 (GitHub issue #2). Spec = `docs/media-server-api-design.md`.
 Spec sections read: §2.2, §2.4, §2.16, §3.1–§3.4, §3.5 (session model), §7.6 `AuthSettings`, §12 (methods 1–6, 9), §14, §15.
 
+**Revision 2** addresses the plan review: atomic limiter reservation (§3.9), a cheap setup pre-check (§3.10), non-positive settings meaning "default" (§3.3), the smaller clarifications, and two questions for the project owner (§0). See §8 for how each finding was handled.
+
+## 0. Open questions (gate)
+
+plan.md Rule 2 says to ask before changing the spec where it is silent. The plan below is written with the **recommended** answer to each. If the owner chooses otherwise, apply the alternative noted here, and record the answer in §6 before the spec is edited.
+
+- **Q1 — Response while locked out.** Recommended: `RESOURCE_EXHAUSTED` 429 with `RetryInfo` (applies identically to unknown usernames, so it reveals nothing about which accounts exist). Alternative: return the same generic 401 as a wrong password; then drop the 429 rows from §2.16/§3.4 edits, drop `RetryInfo`, and the lockout tests assert the byte-identical 401 body instead.
+- **Q2 — `AuthSettings` defaults and zero values.** Recommended: min password 8, 5 failed attempts, 15m lockout, address threshold 4× the username threshold, access 1h, refresh 30d sliding with no absolute cap, delivery 8h, worker 1h, `allow_api_keys` true; a value ≤ 0 in any numeric or duration field means "use the default" (so lockout and the password minimum cannot be switched off). Alternative values change only `DefaultSettings` and the spec comments; if the owner wants 0 to mean "disabled" for attempts or length, the limiter gains an off switch and the spec says so.
+
+**Answers:** _pending_.
+
 ## 1. Scope
 
 **Built in this task**
@@ -26,16 +37,16 @@ Spec sections read: §2.2, §2.4, §2.16, §3.1–§3.4, §3.5 (session model), 
 ## 2. Acceptance criteria
 
 - [ ] `GET /v1/serverInfo` works without a token. It returns `apiVersion: "v1"`, the build version, a stable `serverId`, `setupRequired: true` and `serverName: ""` before setup, and `setupRequired: false` with the server name afterwards. `supportedAuthMethods` is `[PASSWORD, API_KEY]`, or `[PASSWORD]` when `allow_api_keys` is off.
-- [ ] `POST /v1/auth:setup` creates the one `OWNER` and returns a `SignInResponse` (tokens, session, user with all five permissions). Afterwards it returns `FAILED_PRECONDITION`. When N calls race, exactly one succeeds and the database holds exactly one user.
+- [ ] `POST /v1/auth:setup` creates the one `OWNER` and returns a `SignInResponse` (tokens, session, user with all five permissions). Afterwards it returns `FAILED_PRECONDITION` without validating or hashing, even for a body with invalid field values. When N calls race, exactly one succeeds and the database holds exactly one user.
 - [ ] Passwords are stored only as Argon2id PHC strings. Verification reads the parameters from the stored string, and a successful sign-in rehashes when the parameters have changed.
 - [ ] `POST /v1/auth:signIn` returns a `SignInResponse` matching the §3.4 example (`tokenType: "Bearer"`, `expiresIn: "3600s"`, `refreshTokenExpiresIn: "2592000s"` with default settings, `rt_` refresh token, `s_` session ID).
 - [ ] An unknown user, a wrong password and a disabled user get byte-identical `UNAUTHENTICATED` responses.
-- [ ] After `max_failed_sign_in_attempts` failures for one username (whether or not it exists), further attempts for that username, even with the right password, get `RESOURCE_EXHAUSTED` until `sign_in_lockout_duration` has passed. An address is locked after 4× that many failures, across usernames.
+- [ ] After `max_failed_sign_in_attempts` failures for one username (whether or not it exists), further attempts for that username, even with the right password, get `RESOURCE_EXHAUSTED` until `sign_in_lockout_duration` has passed. An address is locked after 4× that many failures, across usernames. Concurrent attempts cannot exceed the limit: in-flight attempts count toward it, so 3N parallel wrong guesses for one username yield at most N 401s. Locked entries are never evicted from the limiter. Non-positive `AuthSettings` values fall back to the defaults.
 - [ ] `POST /v1/auth:refresh` rotates: it returns a new refresh token and access token for the same session, and the old refresh token stops working. **Presenting an already-rotated refresh token revokes the whole session.** The current refresh token and every access token of that session then get 401.
 - [ ] Access tokens are rejected (401) when expired or tampered with, when the user's `password_update_time` differs from the token's claim, when the user is disabled, and when the session has been revoked or has expired.
 - [ ] **A password change (`SetPassword`) invalidates outstanding access tokens** and revokes every other session. The session the caller keeps can refresh and gets a working access token.
 - [ ] `POST /v1/auth:signOut` revokes the caller's session. `POST /v1/auth:signOutAll` revokes all of the caller's sessions. Both return `{}`.
-- [ ] `GET /v1/users/me` returns the caller's `User`, with resolved `permissions`, `activeSessionCount` and `etag`, and never `password`.
+- [ ] `GET /v1/users/me` returns the caller's `User`, with resolved `permissions`, `activeSessionCount` (unexpired sessions only) and `etag`, and never `password`.
 - [ ] No `Authorization` header, a malformed one, an unknown token or a refresh token used as a bearer each get 401 with `WWW-Authenticate: Bearer`. **A valid token from another plane gets 403** on a user-plane endpoint, and an access token gets 403 on a worker-plane route.
 - [ ] `Require(perms...)` returns 403 when a permission is missing. Role defaults follow §3.3, overrides apply, and the `OWNER` cannot lose permissions.
 - [ ] The spec and `settings.proto` state the `AuthSettings` defaults. The spec states the new error cases. `make gen` output is committed.
@@ -129,7 +140,7 @@ INSERT INTO server_meta (key, value) VALUES ('server_id', lower(hex(randomblob(1
 
 The `server_id` is not a secret, so SQLite's `randomblob` is fine for it. The **token signing key** is a secret. It is made in Go with `crypto/rand` (32 bytes, base64) and stored in `server_meta` under `token_signing_key` on first use (`INSERT OR IGNORE`, then read back), so two first uses agree on one key. `server_name` is also stored in `server_meta` (D7).
 
-`store/meta.go`: `GetMeta(ctx, q Querier, key) (value string, ok bool, err error)` and `SetMeta(ctx, tx *sql.Tx, key, value string) error` (upsert). Add an `InsertMetaIfAbsent` if it is handy for the key.
+`store/meta.go`: `GetMeta(ctx, q Querier, key) (value string, ok bool, err error)` and `SetMeta(ctx, tx *sql.Tx, key, value string) error` (upsert). Add an `InsertMetaIfAbsent` if it is handy for the key. Define the keys as exported constants (`MetaServerID`, `MetaServerName`, `MetaTokenSigningKey`). **`MetaServerName` carries a doc comment saying it is the only copy of the server name and that task 08 must make `Settings.server_name` read and write it (or migrate it) rather than add a second copy** (D7). `MetaTokenSigningKey` carries a comment that export must never include it.
 
 ### 3.3 `auth.Service`
 
@@ -144,7 +155,7 @@ func New(db *store.DB, opts Options) *Service
 func DefaultSettings() *fractalv1.AuthSettings
 ```
 
-`DefaultSettings` (D1): access 1h, refresh 30d (720h), delivery 8h, worker 1h, `min_password_length` 8, `max_failed_sign_in_attempts` 5, `sign_in_lockout_duration` 15m, `allow_api_keys` true. `s.settings(ctx)` fills any unset or non-positive duration from the defaults, so a half-filled settings row from task 08 cannot produce zero-length tokens.
+`DefaultSettings` (D1): access 1h, refresh 30d (720h), delivery 8h, worker 1h, `min_password_length` 8, `max_failed_sign_in_attempts` 5, `sign_in_lockout_duration` 15m, `allow_api_keys` true. `s.settings(ctx)` returns a copy in which **every unset or non-positive duration and every non-positive `min_password_length` / `max_failed_sign_in_attempts` is replaced by its default** (D14). A half-filled settings row from task 08 therefore cannot produce zero-length tokens, switch off lockout, or remove the password minimum. `allow_api_keys` is a bool and is taken as is (task 08 seeds it true).
 
 ### 3.4 Passwords (`password.go`)
 
@@ -201,7 +212,7 @@ func FromContext(ctx context.Context) *Principal // nil if none
   1. Exactly three segments.
   2. The **header segment must equal the constant encoded header byte for byte**, which defeats `alg: none` and algorithm confusion.
   3. HMAC checked with `hmac.Equal` before the claims are decoded.
-  4. Claims decoded strictly (`DisallowUnknownFields`); `typ == "access"`; `exp > now`.
+  4. Claims decoded strictly (`DisallowUnknownFields`); `typ == "access"`; `sub` and `sid` non-empty; `exp > now`.
 - Any failure is `apierr.Unauthenticated("the access token is invalid or has expired")`, and the cause is never sent.
 
 **Refresh token**: `"rt_" + base64.RawURLEncoding(32 random bytes)`. Only `hex(sha256(token))` is stored. The format is already covered by the log redaction `rt_` pattern.
@@ -228,17 +239,34 @@ func (s *Service) Authenticate(ctx context.Context, authorization string) (*Prin
 
 ### 3.9 Sign-in limiter (`limiter.go`)
 
-The limiter is in memory (D3). Keys are `"u:" + filter.Fold(username)` and `"a:" + address`, where an IPv6 address is reduced to its /64.
+The limiter is in memory (D3). Keys are `"u:" + filter.Fold(trim(username))` and `"a:" + address`, where an IPv6 address is reduced to its /64. A zero client address (tests, odd transports) skips the address key.
 
-- Each entry is `{failures int, last time.Time, lockedUntil time.Time}`.
-- The username threshold is `max_failed_sign_in_attempts` (N), and the address threshold is 4×N. When N ≤ 0 the limiter is off.
-- A failure older than `sign_in_lockout_duration` is forgotten: the count resets when `now - last > lockout`.
-- Reaching the threshold sets `lockedUntil = now + lockout`.
-- A success clears the username key but **not** the address key, so an attacker cannot reset an address's count with one valid account of their own.
-- Sign-in checks both keys **before** verifying the password. When either is locked it returns `apierr.ResourceExhausted("Too many failed sign-in attempts. Try again later.")` with a `google.rpc.RetryInfo` detail, and never hashes.
+```go
+type limiter struct { mu sync.Mutex; m map[string]*limitEntry; max int }
+type limitEntry struct { failures, pending int; last, lockedUntil time.Time }
+
+type outcome int
+const (outcomeFailed outcome = iota + 1; outcomeSucceeded; outcomeAborted)
+
+// begin atomically checks both keys and, if allowed, reserves one pending
+// attempt on each. The caller must call the returned finish exactly once.
+func (l *limiter) begin(now time.Time, userKey, addrKey string, n int, lockout time.Duration) (finish func(outcome), retryAfter time.Duration, ok bool)
+```
+
+Everything happens under the one mutex, so **checking and reserving is atomic**. That closes the concurrent-request bypass: an attempt that has started but not yet been verified already counts toward the threshold.
+
+- The username threshold is `max_failed_sign_in_attempts` (N, never ≤ 0 after §3.3 fill-in), and the address threshold is 4×N.
+- `begin`, for each key:
+  1. If the entry is unlocked (or its `lockedUntil` has passed), has `pending == 0` and `now - last > lockout`, reset `failures` to 0 and clear `lockedUntil`.
+  2. Refuse if `lockedUntil > now` (retry after `lockedUntil - now`) or `failures + pending >= threshold` (retry after 1s: the limit is full of in-flight attempts).
+  3. Only if **both** keys pass, increment `pending` on both. Otherwise reserve nothing and return `ok = false`.
+- `finish(outcomeFailed)`: `pending--`, `failures++`, `last = now`; reaching the threshold sets `lockedUntil = now + lockout`.
+- `finish(outcomeSucceeded)`: `pending--` on both; on the username key set `failures = 0` and clear `lockedUntil`. The address key keeps its failures, so an attacker cannot reset an address's count with one valid account of their own.
+- `finish(outcomeAborted)` (context cancelled while waiting for a hashing slot, or a store error): `pending--` only.
+- Refusal: `apierr.ResourceExhausted("Too many failed sign-in attempts. Try again later.")` with a `google.rpc.RetryInfo` detail (rounded up to whole seconds), returned **before any hashing** (Q1).
 - Unknown usernames are tracked like known ones, so lockout reveals nothing.
-- A zero client address (tests, odd transports) skips the address key.
-- The map holds at most 10,000 entries. When full, expired entries are swept; if it is still full, the oldest `last` is evicted. A mutex guards it.
+- **Size cap: 100,000 entries** (about 10 MB). When inserting a new key into a full map, sweep first: delete entries that are unlocked (or whose lock has passed), have `pending == 0`, and whose `last` is older than `lockout`. If still full, evict the unlocked, non-pending entry with the oldest `last`. **An entry that is locked or has pending attempts is never evicted**, so a flood of junk usernames cannot unlock a target. If nothing can be evicted, `begin` refuses (fail closed) and logs a warning at most once a minute; see Risks.
+- Sweeping is O(n) but happens only when the map is full; record the sweep time and do not sweep again within one second.
 
 ### 3.10 Flows (`session.go`, `user.go`)
 
@@ -259,7 +287,7 @@ func (s *Service) SignOut(ctx, sessionID string) error
 func (s *Service) SignOutAll(ctx, userID string) error
 func (s *Service) SetPassword(ctx, userID, password, keepSessionID string) error
 func (s *Service) GetUser(ctx, q store.Querier, id string) (*User, error)        // apierr.NotFound
-func (s *Service) ActiveSessionCount(ctx, q store.Querier, userID string) (int, error)
+func (s *Service) ActiveSessionCount(ctx, q store.Querier, userID string) (int, error) // counts expire_time > now only
 ```
 
 `User` is a plain Go struct mirroring the table. It holds the timestamps as `time.Time`, plus `Preferences *fractalv1.UserPreferences` and `PasswordHash`, which never leaves the package except through `SetPassword` and verification.
@@ -268,6 +296,7 @@ func (s *Service) ActiveSessionCount(ctx, q store.Querier, userID string) (int, 
 
 **Setup**
 
+0. **Cheap pre-check:** if `SetupRequired` is false, return `FAILED_PRECONDITION` "setup has already been completed" immediately, before validating fields or hashing. After setup this unauthenticated endpoint therefore costs one indexed read, never an Argon2 hash. (A body that fails JSON decoding, such as an unknown field, is rejected by `Unary` before the handler runs, so it still gets `INVALID_ARGUMENT`; a well-formed body with bad field values gets `FAILED_PRECONDITION`.)
 1. Validate the input:
    - Username: trimmed, 1–64 runes, no whitespace or control characters (`ValidateUsername`, which task 07 reuses).
    - Password: `ValidatePassword` with `min_password_length`.
@@ -278,7 +307,7 @@ func (s *Service) ActiveSessionCount(ctx, q store.Querier, userID string) (int, 
    Errors are `apierr.InvalidField("username" | "password" | ...)`.
 2. Hash the password **before** opening the write transaction. Argon2 must not hold the single writer.
 3. In one `db.Write`:
-   - If `EXISTS (SELECT 1 FROM users)`, return `FAILED_PRECONDITION` "setup has already been completed".
+   - If `EXISTS (SELECT 1 FROM users)`, return the same `FAILED_PRECONDITION` (the race between two setups that both passed step 0).
    - Insert the user: `OWNER`, enabled, preferences `{resumeThresholdPercent: 2, playedThresholdPercent: 90}`, `password_update_time = create_time = update_time = last_sign_in_time = now`.
    - `SetMeta("server_name", name)`.
    - Create the session and refresh token (shared helper `newSession(tx, user, c)`).
@@ -288,11 +317,11 @@ func (s *Service) ActiveSessionCount(ctx, q store.Querier, userID string) (int, 
 
 **SignIn**
 
-1. Check the limiter for both keys. If either is locked, return 429.
+1. `limiter.begin` for both keys. If refused, return 429. Otherwise `defer` a guard that calls `finish(outcomeAborted)` unless an outcome was already reported.
 2. Read the user by `username_key = filter.Fold(trim(username))`.
-3. Verify against the user's hash, or against the dummy hash if there is no user.
-4. If there is no user, the password is wrong or the user is disabled: record a failure on both keys and return **the same** `apierr.Unauthenticated("The username or password is incorrect.")`. This is one package-level constructor, so the bytes are identical.
-5. On success, clear the username key. Then, in `db.Write`:
+3. Verify against the user's hash, or against the dummy hash if there is no user (waiting for a hashing slot respects `ctx`).
+4. If there is no user, the password is wrong or the user is disabled: `finish(outcomeFailed)` and return **the same** `apierr.Unauthenticated("The username or password is incorrect.")`. This is one package-level constructor, so the bytes are identical.
+5. On success, `finish(outcomeSucceeded)`. Then, in `db.Write`:
    - Re-check `enabled = 1 AND password_update_time = <read value>`. If that fails, return the generic error.
    - Set `last_sign_in_time`.
    - If `rehash`, store a new hash computed beforehand, **without** changing `password_update_time`.
@@ -350,7 +379,7 @@ func RequirePlane(a *auth.Service, plane auth.Plane) Middleware        // for ta
 
 Each one calls `a.Authenticate(ctx, r.Header.Get("Authorization"))`:
 
-- On 401, it sets `WWW-Authenticate: Bearer` before returning the error.
+- On 401 it just returns the error: `writeError` (`internal/api/errors.go`) already sets `WWW-Authenticate: Bearer` on every 401, so the middleware must not set it again.
 - If the principal's plane is wrong, it returns `apierr.PermissionDenied("this credential cannot be used here")`.
 - If a permission is missing, it returns `apierr.PermissionDenied("missing permission %s")`.
 - Otherwise it calls the next handler with `r.WithContext(auth.NewContext(...))`. The shallow copy keeps the path values.
@@ -388,7 +417,7 @@ All endpoints go through `Router.Handle` and `Unary`.
 
 ### 3.12 Spec and proto changes (same commit as the code)
 
-- §7.6 `AuthSettings` and `proto/fractal/v1/settings.proto`: add a default comment to each field. Run `make gen` and commit `internal/gen` and `web/src/gen`.
+- §7.6 `AuthSettings` and `proto/fractal/v1/settings.proto`: add a default comment to each field, of the form `// default 8; ≤ 0 = default` (Q2), and on `max_failed_sign_in_attempts` note the per-address threshold of 4×. Run `make gen` and commit `internal/gen` and `web/src/gen`.
 - §3.4, after the existing paragraph, state:
   - Setup after completion returns `FAILED_PRECONDITION`.
   - A failed sign-in is `UNAUTHENTICATED` with one message; while locked, `RESOURCE_EXHAUSTED` with `RetryInfo`.
@@ -424,18 +453,18 @@ Use a test helper `newAuthServer(t, opts)` in `internal/api`. It builds `storete
 |---|---|
 | ServerInfo before/after, stable id, auth methods | `api.TestServerInfo` (also with a `Settings` func turning `allow_api_keys` off) |
 | Setup creates OWNER, response shape | `api.TestSetup`: decodes `SignInResponse`, checks `role OWNER`, 5 permissions, `rt_` and `s_` prefixes, `expiresIn "3600s"`, `refreshTokenExpiresIn "2592000s"`; `/users/me` with the token works |
-| Setup only once; concurrent safety | `api.TestSetupTwice` (`FAILED_PRECONDITION`); `api.TestSetupConcurrent`: 8 goroutines → exactly 1 × 200, 7 × 400 `FAILED_PRECONDITION`, `SELECT COUNT(*) FROM users` = 1 |
+| Setup only once; concurrent safety | `api.TestSetupTwice`: a second valid setup → `FAILED_PRECONDITION`; **a second setup with an empty username and a 1-character password also → `FAILED_PRECONDITION`** (this proves the pre-check runs before validation, and so before hashing); `api.TestSetupConcurrent`: 8 goroutines → exactly 1 × 200, 7 × 400 `FAILED_PRECONDITION`, `SELECT COUNT(*) FROM users` = 1 |
 | Setup invalid input | `api.TestSetupInvalid`: table with an empty username, a username with a space, a short password, a bad email and an unknown body field → 400 `INVALID_ARGUMENT` |
 | Argon2id PHC, params from string, rehash | `auth.TestHashPassword` (round trip, wrong password, `$argon2id$v=19$` prefix, distinct salts), `auth.TestVerifyPasswordParams` (a hash made with other params verifies and reports `rehash`), `auth.TestVerifyPasswordMalformed` (bad version, huge `m`, truncated); `api.TestSignInRehash` (the stored hash changes and `password_update_time` does not) |
 | Sign-in success | `api.TestSignIn`: case-insensitive username, session row with device name, ID, IP and user agent, `lastSignInTime` set |
 | One generic error | `api.TestSignInGenericFailure`: unknown user, wrong password and disabled user give equal status and **byte-identical bodies** |
-| **Lockout** | `api.TestSignInLockoutUsername`: 5 failures → 6th with the **correct** password is 429 with `RetryInfo`; advance the clock 15m → 200. The same for a username that does not exist. `api.TestSignInLockoutAddress`: 20 failures from one address across different usernames → 429 for a fresh username from that address, 200 from another address. `auth.TestLimiter`: window expiry, success clears the user key but not the address key, IPv6 /64 grouping, cap/eviction, N ≤ 0 disables |
+| **Lockout** | `api.TestSignInLockoutUsername`: 5 failures → 6th with the **correct** password is 429 with `RetryInfo`; advance the clock 15m → 200. The same for a username that does not exist. `api.TestSignInLockoutAddress`: 20 failures from one address across different usernames → 429 for a fresh username from that address, 200 from another address. `api.TestSignInLockoutConcurrent`: 15 concurrent wrong-password sign-ins (N = 5) for one username → **at most 5 × 401**, the rest 429, and a following correct-password sign-in → 429. `auth.TestLimiter`: **5 `begin` calls without `finish` → the 6th is refused (reservation counts)**; aborted attempts release without counting; window expiry; success clears the user key but not the address key; IPv6 /64 grouping; a full map evicts stale and unlocked entries but **never a locked or pending one**, and refuses when nothing is evictable. `auth.TestSettingsFill`: a settings func returning zeros/negatives for every numeric field yields the defaults |
 | **Refresh reuse revokes the family** | `api.TestRefreshRotation`: refresh → new tokens, same `sessionId`, new access token works. `api.TestRefreshReuseRevokesFamily`: sign in (RT1, AT1) → refresh (RT2, AT2) → present RT1 → 401; then RT2 → 401, AT1 and AT2 on `/users/me` → 401, and the session row is gone. Another session of the same user is unaffected |
 | Refresh invalid | `api.TestRefreshInvalid`: garbage, empty (400), expired (advance the clock past 30d → 401), disabled user → 401 |
 | **Password change invalidates tokens** | `api.TestPasswordChangeInvalidatesTokens`: two sessions A and B; `SetPassword(user, new, keep=A)` → A's and B's access tokens 401; B's refresh 401; A's refresh 200 and its new access token works; sign-in with the old password fails and with the new one succeeds |
-| Access token rejections | `auth.TestAccessToken`: tampered payload, tampered signature, `alg: none` header, `HS512` header, unknown claim, wrong `typ`, expired. `api.TestAccessTokenRejected`: expired via the clock, disabled user (direct `UPDATE users SET enabled = 0`), revoked session |
+| Access token rejections | `auth.TestAccessToken`: tampered payload, tampered signature, `alg: none` header, `HS512` header, unknown claim, wrong `typ`, empty `sub`, empty `sid`, expired. `api.TestAccessTokenRejected`: expired via the clock, disabled user (direct `UPDATE users SET enabled = 0`), revoked session |
 | SignOut / SignOutAll | `api.TestSignOut`: the access token and refresh token of that session → 401, another session still works. `api.TestSignOutAll`: every session → 401. Both without a token → 401, and with an unknown body field → 400 |
-| users/me | `api.TestCurrentUser`: fields, permissions, `activeSessionCount` = 2 with two sessions, no `password` key, `etag` set. Without a token → 401 + `WWW-Authenticate: Bearer` |
+| users/me | `api.TestCurrentUser`: fields, permissions, `activeSessionCount` = 2 with two live sessions **plus a third whose `expire_time` is in the past (set by SQL), which is not counted**, no `password` key, `etag` set. Without a token → 401 + `WWW-Authenticate: Bearer` (exactly one header value) |
 | Bearer parsing | `api.TestBearerParsing`: no header, `Basic x`, `Bearer` with nothing after it, lowercase `bearer <AT>` (accepted), a refresh token as the bearer → 401, and the refresh token still refreshes afterwards (no reuse triggered) |
 | **Wrong plane → 403** | `api.TestWrongPlane`: `Auth.RegisterVerifier("wtk_", fake → PlaneWorker)` and `("dt_", fake → PlaneDelivery)`. `GET /v1/users/me` with `Bearer wtk_valid` → 403 `PERMISSION_DENIED`, with `Bearer dt_valid` → 403, with `Bearer wtk_bad` (verifier returns 401) → 401. A test route wrapped in `RequirePlane(PlaneWorker)`: an access token → 403 and `wtk_valid` → 200 |
 | Permission checks and resolution | `auth.TestResolve`: table over every role, `+`/`-`, OWNER ignoring `-SERVER_MANAGE`, ADMIN with `-SERVER_MANAGE`, malformed and unknown overrides ignored, sorted and unique output. `auth.TestParseOverride`. `api.TestRequire`: a test route with `Require(SERVER_MANAGE)`; insert MEMBER and GUEST users and an ADMIN with `-SERVER_MANAGE` through an unexported test helper or SQL → 403; MEMBER with `+SERVER_MANAGE` → 200; OWNER → 200 |
@@ -460,7 +489,7 @@ Rule 4 mapping for these endpoints:
   - A lockout gets `RESOURCE_EXHAUSTED` 429 with `RetryInfo`. The lockout applies identically to unknown usernames, so it leaks nothing, and it tells a real user why they cannot sign in.
   - A refresh token reuse gets plain `UNAUTHENTICATED`.
   - A refresh, enrollment or ticket token used as a bearer is 401, not 403. These are not bearer credentials of any plane, and looking them up would risk triggering reuse detection.
-- **D3 — The limiter is in memory.** A restart clears lockouts. That is acceptable for a single-process server and avoids a write on every failed attempt. The address threshold is 4× the username threshold, so one household behind NAT does not lock itself out. A success does not reset the address count.
+- **D3 — The limiter is in memory, with atomic reservation.** Pending attempts count toward the threshold, so concurrent requests cannot each get a guess before the first failure is recorded. A restart clears lockouts. That is acceptable for a single-process server and avoids a write on every failed attempt. The address threshold is 4× the username threshold, so one household behind NAT does not lock itself out. A success does not reset the address count.
 - **D4 — A password change revokes every other session.** The `pwt` claim alone would be undone by the next refresh, so the change also deletes all sessions except the one that made it. Task 07's `ChangePassword` passes the caller's session; an admin resetting someone else passes `""`.
 - **D5 — Refresh expiry slides.** Each refresh issues a token valid for `refresh_token_lifetime` and moves `Session.expire_time` to match. There is no absolute cap; the spec has none.
 - **D6 — Revocation deletes the session row.** The cascade deletes the refresh tokens. That keeps "is this session live" a row-exists check. Expired sessions are pruned per user at sign-in.
@@ -470,6 +499,8 @@ Rule 4 mapping for these endpoints:
 - **D10 — Argon2id parameters.** m = 64 MiB, t = 2, p = 1, with at most 4 concurrent hashes, which bounds memory at about 256 MiB. Stored PHC strings carry their parameters, and a sign-in upgrades old hashes.
 - **D11 — Usernames.** 1–64 runes, no whitespace or control characters, unique case-insensitively through `username_key = filter.Fold(username)`, and the original case is kept for display. There is no Unicode normalisation; that would need `x/text`.
 - **D12 — Setup details.** An empty server name becomes `"Fractal"`. The owner's preferences start with the documented thresholds (resume 2, played 90). Setup signs the owner in and returns a `SignInResponse` (§13 walkthrough: "tokens, OWNER user").
+- **D14 — Non-positive settings mean "default"** (provisional, Q2). Proto3 cannot distinguish unset from 0, so treating 0 as "disabled" would let a half-written settings row silently remove lockout or the password minimum. The spec's `AuthSettings` comments say "≤ 0 = default N". There is no way to switch lockout off.
+- **D15 — Setup checks `setup_required` before anything else.** The in-transaction check and the `users_one_owner` index still handle the race.
 - **D13 — No device de-duplication.** Signing in again with the same `deviceId` creates a new session. The spec does not ask for replacement; the old session simply expires or is revoked from the sessions list (task 07).
 
 ## 7. Risks
@@ -482,4 +513,14 @@ Rule 4 mapping for these endpoints:
 - **Timing differences** between unknown and known users if the dummy hash uses different parameters. Compute it with the current parameters.
 - **Generated code drift.** Proto comment edits change `internal/gen` and `web/src/gen`. Forgetting `make gen` fails `make lint`.
 - **Export (task 38)** must never include `server_meta.token_signing_key` or `users.password_hash`. Mention this in the package doc for whoever builds export.
+- **Limiter fails closed under an extreme flood.** If 100,000 keys are all locked or pending, new keys are refused. Reaching that needs thousands of source addresses (each address locks after 20 failures); a warning is logged. Preferable to evicting locks, which would let a flood unlock a target.
+- **Leaked reservations.** Every path after `begin` must call `finish` exactly once, including panics and store errors; use the deferred guard. A leak would permanently consume one slot of a username's threshold until restart. `auth.TestLimiter` and the concurrent test cover the common paths.
 - **Route specificity.** Task 07 adds `GET /v1/users/{user}`. The router prefers the literal `/v1/users/me`, so no change is needed, but keep a test that `/v1/users/me` still resolves once both exist.
+
+## 8. Plan review responses (revision 2)
+
+1. **Concurrent bypass of the limiter** — fixed: atomic `begin` with pending counts (§3.9), outcome-based `finish`, locked/pending entries never evicted, cap raised to 100,000 with fail-closed. Tests: `api.TestSignInLockoutConcurrent`, reservation and eviction cases in `auth.TestLimiter`.
+2. **Setup hashes before checking** — fixed: step 0 pre-check returns `FAILED_PRECONDITION` before validation or hashing (§3.10, D15). Test: invalid-field second setup in `api.TestSetupTwice`. Malformed JSON is still rejected by `Unary` first; noted.
+3. **Zero settings disable protection** — fixed provisionally: ≤ 0 means default for every numeric field (§3.3, D14), written into the spec comments; confirmation asked in Q2.
+4. **Questions for the owner** — asked as Q1 and Q2 (§0). The plan proceeds on the recommended answers; the spec is edited only after the answers are recorded.
+5. **Clarifications** — `ActiveSessionCount` counts only `expire_time > now` and `TestCurrentUser` includes an expired session; empty `sub`/`sid` rejected; the middleware relies on `writeError` for `WWW-Authenticate`; D7 is recorded on the `store.MetaServerName` doc comment and must also appear in the final report.
