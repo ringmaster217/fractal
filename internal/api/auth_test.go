@@ -802,8 +802,9 @@ func TestRequire(t *testing.T) {
 	e.errStatus(e.get("/v1/test/manage", ""), 401, "UNAUTHENTICATED")
 
 	// Permissions are read live: a demotion applies to a token already issued.
-	e.exec("UPDATE users SET role = 4 WHERE id = 'admin'")
 	adminTok := e.signInResponse(e.signIn("admin", password)).AccessToken
+	e.status(e.get("/v1/test/manage", adminTok), 200)
+	e.exec("UPDATE users SET role = 4 WHERE id = 'admin'")
 	e.errStatus(e.get("/v1/test/manage", adminTok), 403, "PERMISSION_DENIED")
 }
 
