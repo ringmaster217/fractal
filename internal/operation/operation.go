@@ -166,14 +166,23 @@ func (r *Runner) Open(ctx context.Context) error {
 
 // Close refuses new operations, cancels the running and queued ones, waits for
 // them until ctx ends, then ends any that are still unfinished as interrupted.
-// It is safe to call without Open, and twice.
+// It is safe to call twice. Without Open it only marks the Runner closed and
+// does not touch the database.
 func (r *Runner) Close(ctx context.Context) error {
 	r.mu.Lock()
 	if r.state == stateClosed {
 		r.mu.Unlock()
 		return nil
 	}
+	opened := r.state == stateOpen
 	r.state = stateClosed
+	if !opened {
+		// Never opened: it owns no operations, and the database may be one this
+		// server refused to use, so leave it alone.
+		r.mu.Unlock()
+		close(r.stop)
+		return nil
+	}
 	queued := r.queue
 	r.queue = nil
 	for _, run := range r.active {

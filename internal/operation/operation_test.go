@@ -613,9 +613,20 @@ func TestCloseInterrupts(t *testing.T) {
 	if err := r.Close(t.Context()); err != nil {
 		t.Errorf("second Close: %v", err)
 	}
-	// Without Open.
-	if err := New(db, Options{}).Close(t.Context()); err != nil {
+	// Without Open: an unfinished row (another server's, say) is left alone.
+	e.exec("INSERT INTO operations (id, metadata, create_time, update_time) VALUES ('op_foreign', x'', 1, 1)")
+	never := New(db, Options{})
+	if err := never.Close(t.Context()); err != nil {
 		t.Errorf("Close without Open: %v", err)
+	}
+	if err := never.Close(t.Context()); err != nil {
+		t.Errorf("second Close without Open: %v", err)
+	}
+	if o := e.get("op_foreign"); o.Done {
+		t.Errorf("Close without Open ended an operation: %v", o)
+	}
+	if err := never.Open(t.Context()); err == nil {
+		t.Error("Open after Close succeeded")
 	}
 }
 
