@@ -72,6 +72,8 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	registerServerInfo(rt, opts)
 	registerAuth(rt, opts)
 	registerUsers(rt, opts)
+	registerSessions(rt, opts)
+	registerAPIKeys(rt, opts)
 	if eo.routes != nil {
 		eo.routes(rt, svc)
 	}

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ringmaster217/fractal/internal/api/apierr"
+	"github.com/ringmaster217/fractal/internal/filter"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
 	"github.com/ringmaster217/fractal/internal/store"
 )
@@ -328,4 +329,110 @@ func viewOf(st *fractalv1.AuthSettings) settingsView {
 		lockout:     st.SignInLockoutDuration.AsDuration(),
 		maxFailures: int(st.MaxFailedSignInAttempts),
 	}
+}
+
+// Session is a live row of the sessions table.
+type Session struct {
+	ID, UserID, DeviceName, DeviceID, IPAddress, UserAgent string
+	CreateTime, LastActiveTime, ExpireTime                 time.Time
+}
+
+const sessionColumns = "s.id, s.user_id, s.device_name, s.device_id, s.ip_address, s.user_agent, " +
+	"s.create_time, s.last_active_time, s.expire_time"
+
+func scanSession(row rowScanner) (*Session, error) {
+	var (
+		x                        Session
+		created, active, expires int64
+	)
+	err := row.Scan(&x.ID, &x.UserID, &x.DeviceName, &x.DeviceID, &x.IPAddress, &x.UserAgent, &created, &active, &expires)
+	if err != nil {
+		return nil, err
+	}
+	x.CreateTime, x.LastActiveTime, x.ExpireTime = time.UnixMicro(created), time.UnixMicro(active), time.UnixMicro(expires)
+	return &x, nil
+}
+
+// sessionListSchema orders sessions newest first by their creation time, which
+// never changes, so that paging is stable. last_active_time would not be.
+var sessionListSchema = &filter.Schema{
+	Fields: map[string]filter.Field{
+		"createTime": {Column: "s.create_time", Type: filter.Timestamp, Sortable: true, NotNull: true},
+	},
+	Key:          []string{"s.id"},
+	DefaultOrder: "createTime desc",
+}
+
+// ListSessions returns a page of the live sessions of a user, newest first,
+// and how many there are. It is NOT_FOUND for a user that does not exist.
+func (s *Service) ListSessions(ctx context.Context, userID string, after filter.Cursor, size int) ([]Session, *filter.Cursor, int, error) {
+	order, err := sessionListSchema.Order("")
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	q := store.Query{
+		Select: filter.SQL{Text: sessionColumns},
+		From:   filter.SQL{Text: "sessions s"},
+		Where: []filter.SQL{
+			{Text: "s.user_id = ?", Args: []any{userID}},
+			{Text: "s.expire_time > ?", Args: []any{s.now().UnixMicro()}},
+		},
+		Order: order,
+	}
+	var rows []Session
+	var next *filter.Cursor
+	var total int
+	err = s.db.Read(ctx, func(tx *sql.Tx) error {
+		if _, err := s.GetUser(ctx, tx, userID); err != nil {
+			return err
+		}
+		var err error
+		rows, next, err = store.Page(ctx, tx, q, after, size, func(sc store.Scanner) (Session, error) {
+			x, err := scanSession(sc)
+			if err != nil {
+				return Session{}, err
+			}
+			return *x, nil
+		})
+		if err != nil {
+			return err
+		}
+		total, err = store.Count(ctx, tx, q)
+		return err
+	})
+	if err != nil {
+		return nil, nil, 0, internalUnlessAPI(err)
+	}
+	return rows, next, total, nil
+}
+
+// GetSession returns a live session of the user. A session that does not
+// exist, has expired or is another user's is NOT_FOUND.
+func (s *Service) GetSession(ctx context.Context, userID, id string) (*Session, error) {
+	x, err := scanSession(s.db.Reader().QueryRowContext(ctx,
+		"SELECT "+sessionColumns+" FROM sessions s WHERE s.id = ? AND s.user_id = ? AND s.expire_time > ?",
+		id, userID, s.now().UnixMicro()))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, apierr.NotFound("session %q not found", id)
+	}
+	if err != nil {
+		return nil, internal(err)
+	}
+	return x, nil
+}
+
+// DeleteSession revokes a live session of the user, and with it its refresh
+// tokens. The rules for NOT_FOUND are those of GetSession.
+func (s *Service) DeleteSession(ctx context.Context, userID, id string) error {
+	return s.db.Write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE id = ? AND user_id = ? AND expire_time > ?",
+			id, userID, s.now().UnixMicro())
+		if err != nil {
+			return internal(err)
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return apierr.NotFound("session %q not found", id)
+		}
+		return nil
+	})
 }

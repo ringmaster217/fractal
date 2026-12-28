@@ -110,34 +110,37 @@ func VerifyPassword(encoded, pw string, current HashParams) (ok, rehash bool, er
 	return ok, ok && p != current, nil
 }
 
-// ValidatePassword checks a new password against the minimum length.
-func ValidatePassword(pw string, minLen int) error {
+// ValidatePassword checks a new password against the minimum length. field is
+// the request field an error names: "password", "user.password" or
+// "newPassword".
+func ValidatePassword(field, pw string, minLen int) error {
 	switch {
 	case !utf8.ValidString(pw):
-		return apierr.InvalidField("password", "must be valid UTF-8")
+		return apierr.InvalidField(field, "must be valid UTF-8")
 	case utf8.RuneCountInString(pw) < minLen:
-		return apierr.InvalidField("password", "must be at least %d characters", minLen)
+		return apierr.InvalidField(field, "must be at least %d characters", minLen)
 	case len(pw) > maxPasswordBytes:
-		return apierr.InvalidField("password", "must be at most %d bytes", maxPasswordBytes)
+		return apierr.InvalidField(field, "must be at most %d bytes", maxPasswordBytes)
 	}
 	return nil
 }
 
 // ValidateUsername checks and returns a username: trimmed, 1 to 64 runes, with
-// no whitespace or control characters.
-func ValidateUsername(name string) (string, error) {
+// no whitespace or control characters. field is the request field an error
+// names: "username" or "user.username".
+func ValidateUsername(field, name string) (string, error) {
 	name = strings.TrimSpace(name)
 	switch n := utf8.RuneCountInString(name); {
 	case !utf8.ValidString(name):
-		return "", apierr.InvalidField("username", "must be valid UTF-8")
+		return "", apierr.InvalidField(field, "must be valid UTF-8")
 	case n == 0:
-		return "", apierr.InvalidField("username", "is required")
+		return "", apierr.InvalidField(field, "is required")
 	case n > 64:
-		return "", apierr.InvalidField("username", "must be at most 64 characters")
+		return "", apierr.InvalidField(field, "must be at most 64 characters")
 	}
 	for _, r := range name {
 		if unicode.IsSpace(r) || unicode.IsControl(r) {
-			return "", apierr.InvalidField("username", "must not contain spaces or control characters")
+			return "", apierr.InvalidField(field, "must not contain spaces or control characters")
 		}
 	}
 	return name, nil

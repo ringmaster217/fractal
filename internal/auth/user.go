@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -19,13 +20,17 @@ import (
 
 // User is a row of the users table.
 type User struct {
-	ID                   string
-	Username             string
-	DisplayName          string
-	Email                string
-	PasswordHash         string // never leaves the package
-	Role                 fractalv1.Role
-	PermissionOverrides  []string
+	ID                  string
+	Username            string
+	DisplayName         string
+	Email               string
+	PasswordHash        string // never leaves the package
+	Role                fractalv1.Role
+	PermissionOverrides []string
+	// LibraryIDs limits the user to these libraries; empty means all of them.
+	// When libraries can be deleted (task 12) and removed from this list, a user
+	// restricted to only the deleted one must not end up with an empty list,
+	// which would grant everything.
 	LibraryIDs           []string
 	Enabled              bool
 	Preferences          *fractalv1.UserPreferences
@@ -36,13 +41,19 @@ type User struct {
 	UpdateTime           time.Time
 }
 
-const userColumns = `id, username, display_name, email, password_hash, role, permission_overrides,
-	library_ids, enabled, preferences, max_concurrent_streams, last_sign_in_time,
-	password_update_time, create_time, update_time`
+const userColumns = "id, username, display_name, email, password_hash, role, permission_overrides, " +
+	"library_ids, enabled, preferences, max_concurrent_streams, last_sign_in_time, " +
+	"password_update_time, create_time, update_time"
+
+// userColumnsOf is userColumns of the table that alias names.
+func userColumnsOf(alias string) string {
+	return alias + "." + strings.ReplaceAll(userColumns, ", ", ", "+alias+".")
+}
 
 type rowScanner interface{ Scan(dest ...any) error }
 
-func scanUser(row rowScanner) (*User, error) {
+// scanUser reads the columns of userColumns, then those that extra point to.
+func scanUser(row rowScanner, extra ...any) (*User, error) {
 	var (
 		u                           User
 		role                        int32
@@ -51,8 +62,9 @@ func scanUser(row rowScanner) (*User, error) {
 		lastSignIn                  sql.NullInt64
 		pwUpdate, created, updated  int64
 	)
-	err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.PasswordHash, &role, &overrides,
-		&libraries, &enabled, &prefs, &u.MaxConcurrentStreams, &lastSignIn, &pwUpdate, &created, &updated)
+	dest := append([]any{&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.PasswordHash, &role, &overrides,
+		&libraries, &enabled, &prefs, &u.MaxConcurrentStreams, &lastSignIn, &pwUpdate, &created, &updated}, extra...)
+	err := row.Scan(dest...)
 	if err != nil {
 		return nil, err
 	}
@@ -131,19 +143,17 @@ func errAlreadySetUp() *apierr.Error {
 
 func validateSetup(in SetupInput, minPassword int) (SetupInput, error) {
 	var err error
-	if in.Username, err = ValidateUsername(in.Username); err != nil {
+	if in.Username, err = ValidateUsername("username", in.Username); err != nil {
 		return in, err
 	}
-	if err := ValidatePassword(in.Password, minPassword); err != nil {
+	if err := ValidatePassword("password", in.Password, minPassword); err != nil {
 		return in, err
 	}
-	in.Email = strings.TrimSpace(in.Email)
-	if in.Email != "" && (len(in.Email) > 254 || !strings.Contains(in.Email, "@")) {
-		return in, apierr.InvalidField("email", "must be an email address")
+	if in.Email, err = validateEmail("email", in.Email); err != nil {
+		return in, err
 	}
-	in.DisplayName = strings.TrimSpace(in.DisplayName)
-	if utf8.RuneCountInString(in.DisplayName) > 128 || !utf8.ValidString(in.DisplayName) {
-		return in, apierr.InvalidField("displayName", "must be valid text of at most 128 characters")
+	if in.DisplayName, err = validateDisplayName("displayName", in.DisplayName); err != nil {
+		return in, err
 	}
 	in.ServerName = strings.TrimSpace(in.ServerName)
 	if utf8.RuneCountInString(in.ServerName) > 100 || !utf8.ValidString(in.ServerName) {
@@ -183,7 +193,7 @@ func (s *Service) Setup(ctx context.Context, in SetupInput, c Client) (*Tokens, 
 	if err != nil {
 		return nil, internal(err)
 	}
-	prefs, err := protojson.Marshal(&fractalv1.UserPreferences{ResumeThresholdPercent: 2, PlayedThresholdPercent: 90})
+	prefs, err := protojson.Marshal(defaultPreferences())
 	if err != nil {
 		return nil, internal(err)
 	}
@@ -194,10 +204,7 @@ func (s *Service) Setup(ctx context.Context, in SetupInput, c Client) (*Tokens, 
 		PasswordHash: hash, Role: fractalv1.Role_OWNER, Enabled: true,
 		LastSignInTime: now, PasswordUpdateTime: now, CreateTime: now, UpdateTime: now,
 	}
-	u.Preferences = &fractalv1.UserPreferences{}
-	if err := protojson.Unmarshal(prefs, u.Preferences); err != nil {
-		return nil, internal(err)
-	}
+	u.Preferences = defaultPreferences()
 	var sess *newSessionResult
 	err = s.db.Write(ctx, func(tx *sql.Tx) error {
 		// Writes are serialised, so a setup that raced this one is visible.
@@ -234,12 +241,14 @@ func (s *Service) Setup(ctx context.Context, in SetupInput, c Client) (*Tokens, 
 // sessions but keepSessionID, so that a refresh cannot bring a stolen session
 // back. The kept session can refresh and gets a token for the new password.
 // Pass "" to keep none, as when an administrator resets another user's.
+//
+// The error for a bad password names the request field "newPassword".
 func (s *Service) SetPassword(ctx context.Context, userID, password, keepSessionID string) error {
 	st, err := s.settings(ctx)
 	if err != nil {
 		return err
 	}
-	if err := ValidatePassword(password, int(st.MinPasswordLength)); err != nil {
+	if err := ValidatePassword("newPassword", password, int(st.MinPasswordLength)); err != nil {
 		return err
 	}
 	hash, err := s.hash(ctx, password)
@@ -264,4 +273,330 @@ func (s *Service) SetPassword(ctx context.Context, userID, password, keepSession
 		}
 		return nil
 	})
+}
+
+func usernameTaken(err error) bool {
+	return store.IsUniqueViolation(err) && strings.Contains(err.Error(), "username_key")
+}
+
+func errUsernameTaken(name string) *apierr.Error {
+	return apierr.AlreadyExists("the username %q is taken", name)
+}
+
+func marshalPreferences(p *fractalv1.UserPreferences) (string, error) {
+	b, err := protojson.Marshal(p)
+	return string(b), err
+}
+
+func jsonList(list []string) (string, error) {
+	if list == nil {
+		list = []string{}
+	}
+	b, err := json.Marshal(list)
+	return string(b), err
+}
+
+// CreateUser makes a user from the writable fields of u (username, display
+// name, email, role, overrides, libraries, preferences and stream limit) and a
+// password. The user is always enabled. An unspecified role is MEMBER, and OWNER
+// cannot be given: Setup makes the only one.
+func (s *Service) CreateUser(ctx context.Context, u *User, password string) (*User, error) {
+	st, err := s.settings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	in := *u
+	if in.Role == fractalv1.Role_ROLE_UNSPECIFIED {
+		in.Role = fractalv1.Role_MEMBER
+	}
+	if in.Role == fractalv1.Role_OWNER {
+		return nil, apierr.InvalidField("user.role", "OWNER cannot be given: the owner is made by setup")
+	}
+	if err := validateUser("user.", &in); err != nil {
+		return nil, err
+	}
+	if err := ValidatePassword("user.password", password, int(st.MinPasswordLength)); err != nil {
+		return nil, err
+	}
+	overrides, err := jsonList(in.PermissionOverrides)
+	if err != nil {
+		return nil, internal(err)
+	}
+	libraries, err := jsonList(in.LibraryIDs)
+	if err != nil {
+		return nil, internal(err)
+	}
+	prefs, err := marshalPreferences(in.Preferences)
+	if err != nil {
+		return nil, internal(err)
+	}
+	// Before the write transaction: Argon2 must not hold the only writer.
+	hash, err := s.hash(ctx, password)
+	if err != nil {
+		return nil, internal(err)
+	}
+	now := s.now()
+	in.ID, in.PasswordHash, in.Enabled = store.NewID(store.PrefixUser), hash, true
+	in.LastSignInTime, in.PasswordUpdateTime, in.CreateTime, in.UpdateTime = time.Time{}, now, now, now
+	err = s.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO users (id, username, username_key, display_name, email, password_hash,
+			role, permission_overrides, library_ids, enabled, preferences, max_concurrent_streams,
+			password_update_time, create_time, update_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
+			in.ID, in.Username, filter.Fold(in.Username), in.DisplayName, in.Email, hash, int32(in.Role),
+			overrides, libraries, prefs, in.MaxConcurrentStreams,
+			now.UnixMicro(), now.UnixMicro(), now.UnixMicro())
+		switch {
+		case usernameTaken(err):
+			return errUsernameTaken(in.Username)
+		case err != nil:
+			return internal(err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &in, nil
+}
+
+// UpdateUser changes a user. mutate receives the stored user inside the write
+// transaction and returns the user it should become: only the writable fields
+// of what it returns are used (those CreateUser takes, and Enabled). The result
+// is validated and checked against the OWNER rules before it is stored.
+// It returns the stored user and its active session count.
+func (s *Service) UpdateUser(ctx context.Context, id string, mutate func(cur *User) (*User, error)) (*User, int, error) {
+	var out *User
+	var active int
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		cur, err := s.GetUser(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		want, err := mutate(cur)
+		if err != nil {
+			return err
+		}
+		next := *cur
+		next.Username, next.DisplayName, next.Email, next.Role = want.Username, want.DisplayName, want.Email, want.Role
+		next.PermissionOverrides, next.LibraryIDs, next.Enabled = want.PermissionOverrides, want.LibraryIDs, want.Enabled
+		next.Preferences, next.MaxConcurrentStreams = want.Preferences, want.MaxConcurrentStreams
+		if cur.Role != fractalv1.Role_OWNER && next.Role == fractalv1.Role_OWNER {
+			return apierr.InvalidField("user.role", "OWNER cannot be given: there is only one, made by setup")
+		}
+		if err := validateUser("user.", &next); err != nil {
+			return err
+		}
+		if cur.Role == fractalv1.Role_OWNER {
+			switch {
+			case next.Role != fractalv1.Role_OWNER:
+				return ownerViolation(id, "the owner cannot be demoted")
+			case !next.Enabled:
+				return ownerViolation(id, "the owner cannot be disabled")
+			case len(next.PermissionOverrides) > 0:
+				return ownerViolation(id, "the owner's permissions cannot be overridden")
+			case len(next.LibraryIDs) > 0:
+				return ownerViolation(id, "the owner cannot be limited to some libraries")
+			}
+		}
+		overrides, err := jsonList(next.PermissionOverrides)
+		if err != nil {
+			return internal(err)
+		}
+		libraries, err := jsonList(next.LibraryIDs)
+		if err != nil {
+			return internal(err)
+		}
+		prefs, err := marshalPreferences(next.Preferences)
+		if err != nil {
+			return internal(err)
+		}
+		// MAX: the etag is made of this time, and must change even if the clock
+		// has not.
+		updated := s.now()
+		if !updated.After(cur.UpdateTime) {
+			updated = cur.UpdateTime.Add(time.Microsecond)
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE users SET username = ?, username_key = ?, display_name = ?, email = ?,
+			role = ?, permission_overrides = ?, library_ids = ?, enabled = ?, preferences = ?,
+			max_concurrent_streams = ?, update_time = ? WHERE id = ?`,
+			next.Username, filter.Fold(next.Username), next.DisplayName, next.Email, int32(next.Role),
+			overrides, libraries, next.Enabled, prefs, next.MaxConcurrentStreams, updated.UnixMicro(), id)
+		switch {
+		case usernameTaken(err):
+			return errUsernameTaken(next.Username)
+		case err != nil:
+			return internal(err)
+		}
+		next.UpdateTime = updated
+		if active, err = s.ActiveSessionCount(ctx, tx, id); err != nil {
+			return err
+		}
+		out = &next
+		return nil
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	return out, active, nil
+}
+
+// DeleteUser deletes a user, with their sessions and API keys. check, if not
+// nil, is called with the stored user inside the transaction, for the etag. The
+// OWNER cannot be deleted.
+func (s *Service) DeleteUser(ctx context.Context, id string, check func(cur *User) error) error {
+	return s.db.Write(ctx, func(tx *sql.Tx) error {
+		cur, err := s.GetUser(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if check != nil {
+			if err := check(cur); err != nil {
+				return err
+			}
+		}
+		if cur.Role == fractalv1.Role_OWNER {
+			return ownerViolation(id, "the owner cannot be deleted")
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM users WHERE id = ?", id); err != nil { // cascades
+			return internal(err)
+		}
+		return nil
+	})
+}
+
+// UserListSchema is what ListUsers filters and sorts by.
+var UserListSchema = &filter.Schema{
+	Fields: map[string]filter.Field{
+		"username":       {Column: "u.username", Type: filter.String, Sortable: true, SortColumn: "u.username_key", NotNull: true},
+		"displayName":    {Column: "u.display_name", Type: filter.String, Sortable: true, NotNull: true},
+		"email":          {Column: "u.email", Type: filter.String},
+		"role":           {Column: "u.role", Type: filter.Enum, Enum: fractalv1.Role(0).Descriptor(), Sortable: true, NotNull: true},
+		"enabled":        {Column: "u.enabled", Type: filter.Bool},
+		"createTime":     {Column: "u.create_time", Type: filter.Timestamp, Sortable: true, NotNull: true},
+		"lastSignInTime": {Column: "u.last_sign_in_time", Type: filter.Timestamp, Sortable: true},
+	},
+	Key:          []string{"u.id"},
+	DefaultOrder: "username",
+}
+
+// UserRow is a user with the number of sessions that have not expired.
+type UserRow struct {
+	*User
+	ActiveSessions int
+}
+
+// ListUsers returns a page of users and how many there are in all that match
+// cond, which comes from UserListSchema.Filter.
+func (s *Service) ListUsers(ctx context.Context, cond filter.SQL, order filter.Order, after filter.Cursor, size int) (rows []UserRow, next *filter.Cursor, total int, err error) {
+	q := store.Query{
+		Select: filter.SQL{
+			Text: userColumnsOf("u") + ", (SELECT count(*) FROM sessions s WHERE s.user_id = u.id AND s.expire_time > ?)",
+			Args: []any{s.now().UnixMicro()},
+		},
+		From:  filter.SQL{Text: "users u"},
+		Where: []filter.SQL{cond},
+		Order: order,
+	}
+	err = s.db.Read(ctx, func(tx *sql.Tx) error {
+		var err error
+		rows, next, err = store.Page(ctx, tx, q, after, size, func(sc store.Scanner) (UserRow, error) {
+			var active int
+			u, err := scanUser(sc, &active)
+			return UserRow{u, active}, err
+		})
+		if err != nil {
+			return err
+		}
+		total, err = store.Count(ctx, tx, q)
+		return err
+	})
+	if err != nil {
+		return nil, nil, 0, internalUnlessAPI(err)
+	}
+	return rows, next, total, nil
+}
+
+// internalUnlessAPI makes a server fault of err unless it is an API error
+// already.
+func internalUnlessAPI(err error) error {
+	var e *apierr.Error
+	if errors.As(err, &e) {
+		return err
+	}
+	return internal(err)
+}
+
+// ChangePasswordInput is the input of ChangePassword.
+type ChangePasswordInput struct {
+	UserID, CurrentPassword, NewPassword string
+	Self                                 bool       // the caller is the target: CurrentPassword is required and checked
+	KeepSessionID                        string     // the caller's session when Self; "" otherwise
+	IP                                   netip.Addr // for the sign-in limiter
+}
+
+func errWrongCurrentPassword() *apierr.Error {
+	return apierr.InvalidField("currentPassword", "is incorrect")
+}
+
+// ChangePassword sets a user's password. Only the OWNER changes the OWNER's.
+// Someone changing their own must give the current one, and wrong guesses count
+// toward the sign-in limits: a refusal by the limiter looks like a wrong
+// password. Sessions are revoked as SetPassword does.
+func (s *Service) ChangePassword(ctx context.Context, in ChangePasswordInput) (*User, error) {
+	st, err := s.settings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	u, err := s.GetUser(ctx, s.db.Reader(), in.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if !in.Self && u.Role == fractalv1.Role_OWNER {
+		return nil, apierr.PermissionDenied("only the owner can change the owner's password")
+	}
+	if err := ValidatePassword("newPassword", in.NewPassword, int(st.MinPasswordLength)); err != nil {
+		return nil, err
+	}
+	if in.Self {
+		if in.CurrentPassword == "" {
+			return nil, apierr.InvalidField("currentPassword", "is required")
+		}
+		if err := s.checkCurrentPassword(ctx, u, in.CurrentPassword, in.IP, viewOf(st)); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.SetPassword(ctx, in.UserID, in.NewPassword, in.KeepSessionID); err != nil {
+		return nil, err
+	}
+	return s.GetUser(ctx, s.db.Reader(), in.UserID)
+}
+
+// checkCurrentPassword verifies a password the way SignIn does, under the
+// limiter.
+func (s *Service) checkCurrentPassword(ctx context.Context, u *User, pw string, ip netip.Addr, sv settingsView) error {
+	finish, ok := s.limiter.begin(usernameKey(u.Username), addressKey(ip), sv.maxFailures, sv.lockout)
+	if !ok {
+		return errWrongCurrentPassword() // before any hashing
+	}
+	reported := false
+	report := func(o outcome) {
+		if !reported {
+			reported = true
+			finish(o)
+		}
+	}
+	defer report(outcomeAborted)
+	valid, _, err := s.verify(ctx, u.PasswordHash, pw)
+	if err != nil {
+		if errors.Is(err, errMalformedHash) {
+			s.log.Error("a stored password hash is malformed", "user", u.ID)
+		}
+		return internal(err)
+	}
+	if !valid {
+		report(outcomeFailed)
+		return errWrongCurrentPassword()
+	}
+	report(outcomeSucceeded)
+	return nil
 }

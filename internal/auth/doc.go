@@ -1,5 +1,5 @@
-// Package auth handles passwords, tokens, sessions, sign-in limits and
-// permissions. Spec sections 2.2, 2.4 and 3.
+// Package auth handles users, passwords, tokens, sessions, API keys, sign-in
+// limits and permissions. Spec sections 2.2, 2.4 and 3.
 //
 // # Planes
 //
@@ -23,8 +23,17 @@
 // family: revoking it deletes the row. Refresh tokens rotate, and presenting
 // one that has already been used revokes the whole session.
 //
+// # API keys
+//
+// An API key is a secret that begins "frk_", shown once when the key is made.
+// Only its SHA-256 hash is stored. On every request the key's user is read and
+// the permissions are the user's current ones, limited to the key's own list
+// if it has one, so demoting a user narrows their keys at once. A key is
+// refused while it is expired or deleted, while its user is disabled and while
+// AuthSettings.allow_api_keys is off.
+//
 // # Export
 //
-// The token signing key (store.MetaTokenSigningKey) and the users' password
-// hashes are secrets. An export must never include either.
+// The token signing key (store.MetaTokenSigningKey), the users' password hashes
+// and the API key hashes are secrets. An export must never include either.
 package auth

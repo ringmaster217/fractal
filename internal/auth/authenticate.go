@@ -18,7 +18,8 @@ type Verifier func(ctx context.Context, token string) (*Principal, error)
 // RegisterVerifier sends tokens that start with prefix to v. Call it before
 // serving. It panics if the prefix is taken or is one the service handles.
 func (s *Service) RegisterVerifier(prefix string, v Verifier) {
-	if prefix == "" || strings.HasPrefix(prefix, accessPrefix) || strings.HasPrefix(accessPrefix, prefix) || isNeverBearer(prefix) {
+	if prefix == "" || strings.HasPrefix(prefix, accessPrefix) || strings.HasPrefix(accessPrefix, prefix) || isNeverBearer(prefix) ||
+		strings.HasPrefix(prefix, apiKeyPrefix) || strings.HasPrefix(apiKeyPrefix, prefix) {
 		panic("auth: cannot register verifier for prefix " + prefix)
 	}
 	s.mu.Lock()
@@ -56,6 +57,8 @@ func (s *Service) Authenticate(ctx context.Context, authorization string) (*Prin
 	switch {
 	case strings.HasPrefix(token, accessPrefix):
 		return s.authenticateAccess(ctx, token)
+	case strings.HasPrefix(token, apiKeyPrefix):
+		return s.authenticateAPIKey(ctx, token)
 	case isNeverBearer(token):
 		// Without a lookup: a refresh token sent as a bearer must never be able
 		// to trigger reuse detection.
