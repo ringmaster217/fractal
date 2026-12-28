@@ -589,7 +589,6 @@ Session and API key methods:
 - `ChangePassword` on one's own account requires `current_password`, whose failures count toward the sign-in limits of §3.4 and are reported as `INVALID_ARGUMENT` (a lockout looks like a wrong password). It keeps the caller's session and revokes the others. An administrator resetting another user's password revokes all of that user's sessions.
 - `ListSessions` lists live sessions only, newest first, with `is_current` set on the caller's own; an expired session is `NOT_FOUND`. Deleting your own current session is a sign-out. `ListApiKeys` lists a user's keys newest first, expired ones included.
 - Disabling a user revokes nothing: every credential of a disabled user is refused until the user is enabled again.
-- Self-service update accepts only `display_name`, `email`, `preferences`.
 
 ---
 

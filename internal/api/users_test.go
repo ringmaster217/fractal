@@ -121,6 +121,25 @@ func TestAPIKeyNarrowsOnDemotion(t *testing.T) {
 	}
 }
 
+// A key whose stored list names only permissions this version does not know
+// stays restricted, to nothing; it does not fall back to its user's whole set.
+func TestAPIKeyUnknownPermissionsGrantNothing(t *testing.T) {
+	e := newAuthEnv(t, envOptions{})
+	w := e.world()
+	key := e.createKey(w.admin.AccessToken, `{"displayName":"old","permissions":["LIBRARY_READ"]}`)
+	e.status(e.get("/v1/users", w.admin.AccessToken), 200)
+	e.exec("UPDATE api_keys SET permissions = ? WHERE id = ?", `["SOME_RENAMED_PERMISSION"]`, key.Id)
+
+	e.errStatus(e.get("/v1/users", key.Secret), 403, "PERMISSION_DENIED")
+	e.status(e.get("/v1/users/me", key.Secret), 200)
+	// It cannot mint a key that reaches further, with or without a list.
+	e.errStatus(e.post("/v1/users/me/apiKeys", key.Secret, `{"displayName":"child"}`), 403, "PERMISSION_DENIED")
+	e.errStatus(e.post("/v1/users/me/apiKeys", key.Secret, `{"displayName":"child","permissions":["SERVER_MANAGE"]}`), 403, "PERMISSION_DENIED")
+	if n := e.count("SELECT COUNT(*) FROM api_keys WHERE display_name = 'child'"); n != 0 {
+		t.Errorf("%d child keys", n)
+	}
+}
+
 func TestSelfServiceLimit(t *testing.T) {
 	e := newAuthEnv(t, envOptions{})
 	w := e.world()

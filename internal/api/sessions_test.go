@@ -49,7 +49,15 @@ func TestSessions(t *testing.T) {
 	adminSession := w.admin.SessionId
 	e.errStatus(e.get(base+"/"+adminSession, w.member.AccessToken), 404, "NOT_FOUND")
 	e.errStatus(e.del(base+"/"+adminSession, w.member.AccessToken), 404, "NOT_FOUND")
-	e.status(e.get("/v1/users/"+w.adminUser.Id+"/sessions/"+adminSession, w.member.AccessToken+"x"), 401)
+	// Without SERVER_MANAGE, another user's session is refused whether or not it exists.
+	e.errStatus(e.get("/v1/users/"+w.adminUser.Id+"/sessions/"+adminSession, w.member.AccessToken), 403, "PERMISSION_DENIED")
+	e.errStatus(e.del("/v1/users/"+w.adminUser.Id+"/sessions/"+adminSession, w.member.AccessToken), 403, "PERMISSION_DENIED")
+	e.errStatus(e.get("/v1/users/"+w.adminUser.Id+"/sessions/s_nobody", w.member.AccessToken), 403, "PERMISSION_DENIED")
+	e.errStatus(e.get("/v1/users/u_nobody/sessions/"+adminSession, w.member.AccessToken), 403, "PERMISSION_DENIED")
+	e.errStatus(e.del("/v1/users/u_nobody/sessions/"+adminSession, w.member.AccessToken), 403, "PERMISSION_DENIED")
+	if n := e.count("SELECT COUNT(*) FROM sessions WHERE id = ?", adminSession); n != 1 {
+		t.Errorf("the administrator's session was deleted by a member")
+	}
 	e.errStatus(e.get("/v1/users/"+w.adminUser.Id+"/sessions", w.member.AccessToken), 403, "PERMISSION_DENIED")
 	e.errStatus(e.get("/v1/users/u_nobody/sessions", w.member.AccessToken), 403, "PERMISSION_DENIED")
 	e.errStatus(e.get("/v1/users/u_nobody/sessions", w.admin.AccessToken), 404, "NOT_FOUND")
@@ -70,9 +78,7 @@ func TestSessions(t *testing.T) {
 	e.errStatus(e.del(base+"/"+second.SessionId+"?foo=1", w.member.AccessToken), 400, "INVALID_ARGUMENT")
 	e.errStatus(e.get(base, ""), 401, "UNAUTHENTICATED")
 	token := page.NextPageToken
-	key := e.createKey(w.member.AccessToken, `{"displayName":"k"}`)
 	e.errField(e.get("/v1/users/me/apiKeys?pageToken="+token, w.member.AccessToken), "pageToken")
-	_ = key
 
 	// An expired session is not listed and not found.
 	e.exec("UPDATE sessions SET expire_time = ? WHERE id = ?", e.clock.Now().Add(-time.Second).UnixMicro(), second.SessionId)
@@ -102,7 +108,9 @@ func TestDeleteSession(t *testing.T) {
 	// An administrator ends someone's session; it is allowed on the owner too.
 	e.status(e.del("/v1/users/"+w.memberUser.Id+"/sessions/"+w.member.SessionId, w.admin.AccessToken), 200)
 	e.errStatus(e.get("/v1/users/me", w.member.AccessToken), 401, "UNAUTHENTICATED")
-	e.errStatus(e.del("/v1/users/"+w.owner.User.Id+"/sessions/"+w.owner.SessionId, w.member.AccessToken), 401, "UNAUTHENTICATED")
+	// A member with a live session still cannot end the owner's.
+	live := e.signInAs("max")
+	e.errStatus(e.del("/v1/users/"+w.owner.User.Id+"/sessions/"+w.owner.SessionId, live.AccessToken), 403, "PERMISSION_DENIED")
 	e.status(e.del("/v1/users/"+w.owner.User.Id+"/sessions/"+w.owner.SessionId, w.admin.AccessToken), 200)
 
 	// Ending your own current session is a sign-out.

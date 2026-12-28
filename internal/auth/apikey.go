@@ -60,13 +60,19 @@ func scanAPIKey(row rowScanner) (*APIKey, error) {
 	return &k, nil
 }
 
-// parsePermissions reads the stored list of permission names.
+// parsePermissions reads the stored list of permission names. An empty stored
+// list gives nil, which means every permission of the user. A list that names
+// only permissions this version does not know gives a non-nil empty slice: the
+// key stays restricted, to nothing.
 func parsePermissions(stored string) ([]fractalv1.Permission, error) {
 	var names []string
 	if err := json.Unmarshal([]byte(stored), &names); err != nil {
 		return nil, err
 	}
 	var out []fractalv1.Permission
+	if len(names) > 0 {
+		out = []fractalv1.Permission{}
+	}
 	for _, n := range names {
 		v, ok := fractalv1.Permission_value[n]
 		if !ok || v == int32(fractalv1.Permission_PERMISSION_UNSPECIFIED) {
@@ -86,10 +92,10 @@ func newAPIKeySecret() (string, error) {
 	return apiKeyPrefix + urlEnc.EncodeToString(b), nil
 }
 
-// intersect returns the permissions in both lists, in the order of user. An
-// empty key list means every permission of the user.
+// intersect returns the permissions in both lists, in the order of user. A nil
+// key list means every permission of the user; an empty one means none.
 func intersect(user, key []fractalv1.Permission) []fractalv1.Permission {
-	if len(key) == 0 {
+	if key == nil {
 		return user
 	}
 	out := make([]fractalv1.Permission, 0, len(user))
@@ -134,6 +140,9 @@ func (s *Service) CreateAPIKey(ctx context.Context, in CreateAPIKeyInput) (*APIK
 	if !in.ExpireTime.IsZero() && !in.ExpireTime.After(now) {
 		return nil, "", apierr.InvalidField("apiKey.expireTime", "must be in the future")
 	}
+	if c.APIKeyPermissions != nil && len(c.APIKeyPermissions) == 0 {
+		return nil, "", apierr.PermissionDenied("this API key grants no permissions")
+	}
 	perms := slices.Clone(in.Permissions)
 	for _, p := range perms {
 		if _, ok := fractalv1.Permission_name[int32(p)]; !ok || p == fractalv1.Permission_PERMISSION_UNSPECIFIED {
@@ -146,11 +155,11 @@ func (s *Service) CreateAPIKey(ctx context.Context, in CreateAPIKeyInput) (*APIK
 		if !c.Has(p) {
 			return nil, "", apierr.PermissionDenied("you do not hold the permission %s", p)
 		}
-		if len(c.APIKeyPermissions) > 0 && !slices.Contains(c.APIKeyPermissions, p) {
+		if c.APIKeyPermissions != nil && !slices.Contains(c.APIKeyPermissions, p) {
 			return nil, "", apierr.PermissionDenied("this API key does not include the permission %s", p)
 		}
 	}
-	if len(perms) == 0 && len(c.APIKeyPermissions) > 0 {
+	if len(perms) == 0 && c.APIKeyPermissions != nil {
 		// The stored list, not its intersection: the new key narrows and widens
 		// with its user exactly as its parent does, and can never reach further.
 		perms = slices.Clone(c.APIKeyPermissions)
