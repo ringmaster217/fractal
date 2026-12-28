@@ -749,7 +749,7 @@ func TestRegisterVerifierPanics(t *testing.T) {
 	e := newAuthEnv(t, envOptions{})
 	ok := func(context.Context, string) (*auth.Principal, error) { return nil, nil }
 	e.svc.RegisterVerifier("dt_", ok)
-	for _, prefix := range []string{"dt_", "dt_x", "d", "rt_", "wet_", "et_", "eyJ", "", "e"} {
+	for _, prefix := range []string{"dt_", "dt_x", "d", "rt_", "wet_", "et_", "eyJ", "", "e", "frk_", "frk_abc", "f", "fr"} {
 		func() {
 			defer func() {
 				if recover() == nil {
