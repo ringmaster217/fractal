@@ -88,7 +88,7 @@ func TestValidatePassword(t *testing.T) {
 		"abcdefgh\xff":            false,
 		"with spaces are fine ok": true,
 	} {
-		if err := ValidatePassword(pw, 8); (err == nil) != ok {
+		if err := ValidatePassword("password", pw, 8); (err == nil) != ok {
 			t.Errorf("ValidatePassword(%q) = %v", pw, err)
 		}
 	}
@@ -96,12 +96,12 @@ func TestValidatePassword(t *testing.T) {
 
 func TestValidateUsername(t *testing.T) {
 	for name, want := range map[string]string{" aaron ": "aaron", "A": "A", strings.Repeat("é", 64): strings.Repeat("é", 64)} {
-		if got, err := ValidateUsername(name); err != nil || got != want {
+		if got, err := ValidateUsername("username", name); err != nil || got != want {
 			t.Errorf("ValidateUsername(%q) = %q, %v", name, got, err)
 		}
 	}
 	for _, name := range []string{"", "   ", "a b", "a\tb", "a\x00b", strings.Repeat("a", 65), "\xff"} {
-		if _, err := ValidateUsername(name); err == nil {
+		if _, err := ValidateUsername("username", name); err == nil {
 			t.Errorf("ValidateUsername(%q) succeeded", name)
 		}
 	}

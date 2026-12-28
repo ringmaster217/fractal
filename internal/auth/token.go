@@ -23,6 +23,7 @@ import (
 const (
 	accessPrefix  = "eyJ" // every JWT with the header below begins with it
 	refreshPrefix = "rt_"
+	apiKeyPrefix  = "frk_" // API key secrets; distinct from the "ak_" of their IDs
 )
 
 var urlEnc = base64.RawURLEncoding

@@ -129,7 +129,7 @@ Unversioned paths, deliberately outside `/v1` because orchestrators are configur
 
 Every resource carries `id` instead of `name`.
 
-- **Opaque, type-prefixed, server-assigned:** movies (`m_`), shows (`tv_`), episodes (`ep_`), people (`p_`), jobs (`j_`), tasks (`t_`), users (`u_`), sessions (`s_`), subtitles (`sub_`), markers (`mk_`), workers (`w_`), leases (`l_`), operations (`op_`), playback sessions (`ps_`), exports (`ex_`), imports (`im_`).
+- **Opaque, type-prefixed, server-assigned:** movies (`m_`), shows (`tv_`), episodes (`ep_`), people (`p_`), jobs (`j_`), tasks (`t_`), users (`u_`), sessions (`s_`), API keys (`ak_`), subtitles (`sub_`), markers (`mk_`), workers (`w_`), leases (`l_`), operations (`op_`), playback sessions (`ps_`), exports (`ex_`), imports (`im_`).
 - **Seasons:** the ID is the season number as a decimal string (`"0"` for specials).
 - **Images:** content-addressed hash of the bytes (`img_9f2a7c1e`), so identical images dedupe globally and every image URI is permanently cacheable.
 - **Watch states:** the ID *is* the watched item's ID (`m_7f3kq9`, `ep_2b91xc`). Deriving it removes an entire lookup from the hot path — a client that knows the item knows its watch-state address. A show's ID (`tv_bb01`) is also accepted, to hold its `favorite` flag and nothing else (§5.3).
@@ -521,6 +521,14 @@ Details the paragraph above leaves open:
 
 `ApiKey` returns its `secret` exactly once at creation, exposes a `prefix` for identification, and intersects its permissions with the owning user's live set on every request, so demoting a user immediately narrows their keys.
 
+Details the paragraph above leaves open:
+
+- The secret begins `frk_`, followed by 43 URL-safe characters, and `prefix` is its first 12. Only a SHA-256 hash of the secret is stored.
+- An empty `permissions` list means everything the owner holds now. A key may be created only with permissions its creator holds, and a key can create keys only within its own list: asking for none passes that list on, and asking for some must stay inside it.
+- A key is refused (`UNAUTHENTICATED`) once deleted or expired, while its user is disabled, and while `AuthSettings.allow_api_keys` is off. With `allow_api_keys` off, `CreateApiKey` is `FAILED_PRECONDITION`, and keys can still be listed and deleted. A password change does not revoke keys.
+- Self-scoped methods need no permission, so any key, even one limited to `LIBRARY_READ`, can edit its user's profile and revoke that user's sessions and other keys. A key is as trusted as its user for account management, and its list limits only what needs a permission.
+- `last_used_time` is written at most once a minute, and best effort.
+
 ```proto
 // One refresh-token family (§3.5).
 message Session {
@@ -566,7 +574,21 @@ message ApiKey {
 | `ChangePassword` | `POST /v1/users/{user}:changePassword` | Self, or `SERVER_MANAGE` |
 | `SetUserAvatar` | `POST /v1/users/{user}:setAvatar` | Self, or `SERVER_MANAGE` |
 
-Self-service update accepts only `display_name`, `email`, `preferences`.
+Session and API key methods:
+
+| Method | HTTP | Permission |
+|---|---|---|
+| `ListSessions`, `GetSession`, `DeleteSession` | `/v1/users/{user}/sessions[/{session}]` | Self, or `SERVER_MANAGE` |
+| `CreateApiKey` | `POST /v1/users/{user}/apiKeys` | Self only |
+| `ListApiKeys`, `GetApiKey`, `DeleteApiKey` | `/v1/users/{user}/apiKeys[/{apiKey}]` | Self, or `SERVER_MANAGE` |
+
+- `me` resolves to the caller in every `/v1/users/{user}` path. A caller who lacks the permission gets `PERMISSION_DENIED` whether or not the user exists.
+- Self-service update accepts only `display_name`, `email` and `preferences`; any other path is `PERMISSION_DENIED`, and whether the caller is the target makes no difference to that. `password` is never updated here, only with `:changePassword`.
+- The `OWNER` cannot be demoted, disabled or deleted (`FAILED_PRECONDITION`, by anyone, the owner included). The `OWNER`'s `permission_overrides` and `library_ids` stay empty. `OWNER` cannot be assigned to anyone (`INVALID_ARGUMENT`). Only the `OWNER` changes the `OWNER`'s password.
+- `CreateUser` always creates an enabled user, whatever `enabled` says, and an unspecified role is `MEMBER`. A `preferences` message is stored the same way by create and update: `played_threshold_percent` 0 becomes 90.
+- `ChangePassword` on one's own account requires `current_password`, whose failures count toward the sign-in limits of §3.4 and are reported as `INVALID_ARGUMENT` (a lockout looks like a wrong password). It keeps the caller's session and revokes the others. An administrator resetting another user's password revokes all of that user's sessions.
+- `ListSessions` lists live sessions only, newest first, with `is_current` set on the caller's own; an expired session is `NOT_FOUND`. Deleting your own current session is a sign-out. `ListApiKeys` lists a user's keys newest first, expired ones included.
+- Disabling a user revokes nothing: every credential of a disabled user is refused until the user is enabled again.
 
 ---
 

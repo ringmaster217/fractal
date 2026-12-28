@@ -41,6 +41,9 @@ type Principal struct {
 	Role        fractalv1.Role
 	Permissions []fractalv1.Permission // resolved live on every request
 	LibraryIDs  []string               // empty = all
+	// APIKeyPermissions is the stored list of an API key; nil means everything
+	// its user holds. Permissions is its intersection with the user's.
+	APIKeyPermissions []fractalv1.Permission
 }
 
 // Has reports whether the principal holds every one of perms.

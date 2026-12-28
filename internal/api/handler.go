@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"time"
 
 	"google.golang.org/genproto/googleapis/rpc/code"
 
@@ -27,16 +28,24 @@ type Options struct {
 	DB      *store.DB
 	Auth    *auth.Service
 	Version string // ServerInfo.version
+	// Replay remembers results by requestId. Nil: NewHandler makes one that keeps
+	// 10,000 results for 12 hours.
+	Replay *ReplayCache
 }
 
 // NewHandler returns the server's root handler.
 func NewHandler(opts Options) http.Handler {
 	rt := NewRouter()
+	if opts.Replay == nil {
+		opts.Replay = NewReplayCache(12*time.Hour, 10000)
+	}
 	// Endpoints are registered here.
 	if opts.Auth != nil {
 		registerServerInfo(rt, opts)
 		registerAuth(rt, opts)
 		registerUsers(rt, opts)
+		registerSessions(rt, opts)
+		registerAPIKeys(rt, opts)
 	}
 	return Root(opts, rt)
 }
