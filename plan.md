@@ -91,6 +91,8 @@ internal/auth/          passwords, tokens, permissions
 internal/settings/      the settings singleton: defaults, validation, change notification
 internal/catalog/       scanner, probing, metadata, images, search
 internal/transcode/     profiles, jobs, placement, scheduler, leases
+internal/fsaccess/      browse roots, the filesystem methods, path validation
+internal/storage/       storage locations, marker files, health monitor
 internal/worker/        worker runtime, shared by built-in and remote
 internal/delivery/      manifests, segments, playback sessions
 internal/events/        event hub and WebSocket
@@ -210,6 +212,7 @@ web/                    Angular app; generated TypeScript in web/src/gen
   - A scan `Operation` that walks directories, applies ignored patterns, skips unchanged files by size and modification time, and probes the rest with ffprobe into `MediaSource`: streams, dynamic range, chapters, subtitle extraction state.
   - Filename parsing for movies (`Title (Year)`) and episodes (`S01E05`, multi-episode, `1x05`, season folders, specials).
   - The missing-file rules in B9, and progress events.
+  - Wire `fsaccess.Options.LibraryDirectories`, and apply `fsaccess` validation with purpose `LIBRARY` to library directories.
 - **Done when:** a table of at least 40 realistic filenames parses correctly, a rescan with no changes does no probing, an unmounted root removes nothing, and a file that returns gets its old ID back.
 
 ### 13. Catalog methods
@@ -235,7 +238,7 @@ web/                    Angular app; generated TypeScript in web/src/gen
 ### 16. Transcode jobs
 - **Methods:** 149–163
 - **Read:** §2.13, §2.14, §7.2, §7.2.2, §7.8, §8.
-- **Build:** job creation that expands into tasks with immutable spec snapshots, audio fan-out by `AudioTrackSelection`, and skipping per `skip_if_source_smaller`; storage placement with pending bytes; all fan-out and convenience methods with `skipExisting` and `validateOnly`; job state derived from tasks; cancel, retry, purge, priority; derived `PlaybackInfo.state`. Task types whose worker support arrives later can still be queued. Persist `requestId` replay for job creation in the same transaction, so a retry after a restart does not queue duplicates (task 04 keeps it in memory only).
+- **Build:** job creation that expands into tasks with immutable spec snapshots, audio fan-out by `AudioTrackSelection`, and skipping per `skip_if_source_smaller`; storage placement with pending bytes; all fan-out and convenience methods with `skipExisting` and `validateOnly`; wire `storage.Options.Usage` for pending bytes, and place only on `OK` locations; job state derived from tasks; cancel, retry, purge, priority; derived `PlaybackInfo.state`. Task types whose worker support arrives later can still be queued. Persist `requestId` replay for job creation in the same transaction, so a retry after a restart does not queue duplicates (task 04 keeps it in memory only).
 - **Done when:** the §8.5 example yields exactly the eight tasks described, a 62-episode fan-out spreads across two locations, and all three placement failure cases return the documented errors.
 
 ### 17. Worker registration and administration
@@ -269,6 +272,7 @@ web/                    Angular app; generated TypeScript in web/src/gen
   - Both packaging forms: separate segments and `single_file_segments`.
   - Scaling without upscaling, downmixing, HDR10 and HLG preservation, HDR to SDR tonemapping, and Dolby Vision where the ffmpeg build supports it. If a `PRESERVE` profile can't be met, the task fails as non-retryable.
   - Measured rendition records, replacement of an old rendition with a new revision (B6), and rendition deletion.
+  - Add rendition count and bytes to `storage.Options.Usage`, which makes the refusal to delete a location that holds renditions live.
 - **Done when:** a generated clip with two audio languages and three video profiles yields three video and two audio renditions that ffprobe validates, segment boundaries match across rungs, and an HDR10 clip tonemaps to BT.709.
 
 ## Phase 5: Playback
