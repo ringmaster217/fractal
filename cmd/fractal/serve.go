@@ -17,7 +17,9 @@ import (
 	"github.com/ringmaster217/fractal/internal/auth"
 	"github.com/ringmaster217/fractal/internal/config"
 	"github.com/ringmaster217/fractal/internal/operation"
+	"github.com/ringmaster217/fractal/internal/settings"
 	"github.com/ringmaster217/fractal/internal/store"
+	"github.com/ringmaster217/fractal/internal/transcode"
 	"github.com/ringmaster217/fractal/internal/webui"
 )
 
@@ -60,6 +62,12 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 	rd := api.NewReadiness(db, log)
 	opsStarted := rd.Starting("operations")
 	ops := operation.New(db, operation.Options{Log: log})
+	// The settings are created on the first start, with the seeded profiles.
+	settingsStarted := rd.Starting("settings")
+	cfgSvc := settings.New(db, settings.Options{
+		Log: log, Seed: transcode.SeedProfiles, Check: transcode.CheckDefaultProfiles,
+	})
+	profiles := transcode.NewProfiles(db, transcode.ProfileOptions{Settings: cfgSvc})
 
 	// No read or write timeout: media uploads and downloads can take a long
 	// time.
@@ -71,8 +79,10 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			UI:             webui.Handler(),
 			Readiness:      rd,
 			DB:             db,
-			Auth:           auth.New(db, auth.Options{Log: log}),
+			Auth:           auth.New(db, auth.Options{Log: log, Settings: cfgSvc.AuthSettings}),
 			Operations:     ops,
+			Settings:       cfgSvc,
+			Profiles:       profiles,
 			Version:        version,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -97,7 +107,16 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			}
 			return
 		}
-		err := ops.Open(ctx)
+		err := cfgSvc.Open(ctx)
+		settingsStarted(err)
+		if err != nil {
+			if ctx.Err() == nil {
+				migrateErr = fmt.Errorf("opening settings: %w", err)
+				cancel()
+			}
+			return
+		}
+		err = ops.Open(ctx)
 		opsStarted(err)
 		if err != nil && ctx.Err() == nil {
 			migrateErr = fmt.Errorf("recovering operations: %w", err)

@@ -9,6 +9,8 @@ message HardwareAccelerationSettings {
     PREFERRED = 2; // use hardware when available, fall back to software
     REQUIRED = 3; // only schedule to workers with a matching accelerator
   }
+  // Default DISABLED on the server. Required on a profile's override. When it is not
+  // DISABLED, hardware_decode or hardware_encode must be true.
   Mode mode = 1;
 
   enum Backend {
@@ -29,17 +31,17 @@ message HardwareAccelerationSettings {
   // workers configure their own device locally.
   string device = 3;
 
-  bool hardware_decode = 4;
-  bool hardware_encode = 5;
-  bool allow_software_fallback = 6; // ignored when mode = REQUIRED
+  bool hardware_decode = 4; // default true
+  bool hardware_encode = 5; // default true
+  bool allow_software_fallback = 6; // ignored when mode = REQUIRED; default true
 
   // Restrict hardware use to specific output codecs. Hardware AV1 is scarce and
   // hardware H.264 at low bitrates is often visibly worse than x264, so operators
   // routinely want hardware for some codecs and software for others.
   repeated VideoEncodeSpec.Codec hardware_codecs = 7;
 
-  bool tonemap_on_gpu = 8; // HDR→SDR on the GPU
-  int32 max_concurrent_sessions = 9; // consumer NVENC caps concurrent sessions
+  bool tonemap_on_gpu = 8; // HDR→SDR on the GPU; default false
+  int32 max_concurrent_sessions = 9; // consumer NVENC caps concurrent sessions; 0 = no cap
 }
 
 // Snapshot-able encoding parameters of a VIDEO profile (§7.8).

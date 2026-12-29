@@ -12,7 +12,9 @@ import (
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	"github.com/ringmaster217/fractal/internal/auth"
 	"github.com/ringmaster217/fractal/internal/operation"
+	"github.com/ringmaster217/fractal/internal/settings"
 	"github.com/ringmaster217/fractal/internal/store"
+	"github.com/ringmaster217/fractal/internal/transcode"
 )
 
 // Options configures the server's root handler.
@@ -31,6 +33,10 @@ type Options struct {
 	Version string // ServerInfo.version
 	// Operations serves /v1/operations. Nil: no operation routes.
 	Operations *operation.Runner
+	// Settings serves /v1/settings and Profiles /v1/transcodeProfiles. Nil: no
+	// such routes.
+	Settings *settings.Service
+	Profiles *transcode.Profiles
 	// Replay remembers results by requestId. Nil: NewHandler makes one that keeps
 	// 10,000 results for 12 hours.
 	Replay *ReplayCache
@@ -51,6 +57,12 @@ func NewHandler(opts Options) http.Handler {
 		registerAPIKeys(rt, opts)
 		if opts.Operations != nil {
 			registerOperations(rt, opts)
+		}
+		if opts.Settings != nil {
+			registerSettings(rt, opts)
+		}
+		if opts.Profiles != nil {
+			registerTranscodeProfiles(rt, opts)
 		}
 	}
 	return Root(opts, rt)

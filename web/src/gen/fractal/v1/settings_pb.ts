@@ -22,25 +22,37 @@ export const file_fractal_v1_settings: GenFile = /*@__PURE__*/
   fileDesc("ChlmcmFjdGFsL3YxL3NldHRpbmdzLnByb3RvEgpmcmFjdGFsLnYxIo0GCghTZXR0aW5ncxITCgtzZXJ2ZXJfbmFtZRgBIAEoCRIZChFtZXRhZGF0YV9sYW5ndWFnZRgCIAEoCRIXCg9tZXRhZGF0YV9yZWdpb24YAyABKAkSGgoMdG1kYl9hcGlfa2V5GAQgASgJQgTiQQEEEh4KEHRtZGJfYXBpX2tleV9zZXQYBSABKAhCBOJBAQMSHwoRdG1kYl9hcGlfa2V5X2hpbnQYBiABKAlCBOJBAQMSNAoLdHJhbnNjb2RpbmcYByABKAsyHy5mcmFjdGFsLnYxLlRyYW5zY29kaW5nU2V0dGluZ3MSOAoNdHJhbnNjcmlwdGlvbhgIIAEoCzIhLmZyYWN0YWwudjEuVHJhbnNjcmlwdGlvblNldHRpbmdzEi8KCXN1YnRpdGxlcxgJIAEoCzIcLmZyYWN0YWwudjEuU3VidGl0bGVTZXR0aW5ncxIqCghzY2FubmluZxgKIAEoCzIYLmZyYWN0YWwudjEuU2NhblNldHRpbmdzEjMKC2ltYWdlX2NhY2hlGAsgASgLMh4uZnJhY3RhbC52MS5JbWFnZUNhY2hlU2V0dGluZ3MSJgoEYXV0aBgMIAEoCzIYLmZyYWN0YWwudjEuQXV0aFNldHRpbmdzEisKB3dvcmtlcnMYDSABKAsyGi5mcmFjdGFsLnYxLldvcmtlclNldHRpbmdzEi4KCHBsYXliYWNrGBAgASgLMhwuZnJhY3RhbC52MS5QbGF5YmFja1NldHRpbmdzEjAKCXRyaWNrcGxheRgRIAEoCzIdLmZyYWN0YWwudjEuVHJpY2twbGF5U2V0dGluZ3MSKwoHbWFya2VycxgSIAEoCzIaLmZyYWN0YWwudjEuTWFya2VyU2V0dGluZ3MSKgoGc2VhcmNoGBMgASgLMhouZnJhY3RhbC52MS5TZWFyY2hTZXR0aW5ncxI1Cgt1cGRhdGVfdGltZRgOIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCBOJBAQMSEgoEZXRhZxgPIAEoCUIE4kEBAyLDBQoTVHJhbnNjb2RpbmdTZXR0aW5ncxIbChNtYXhfY29uY3VycmVudF9qb2JzGAEgASgFEhwKFG1heF9jb25jdXJyZW50X3Rhc2tzGAIgASgFElgKGHN0b3JhZ2VfcGxhY2VtZW50X3BvbGljeRgNIAEoDjI2LmZyYWN0YWwudjEuVHJhbnNjb2RpbmdTZXR0aW5ncy5TdG9yYWdlUGxhY2VtZW50UG9saWN5EiMKG2RlZmF1bHRfc3RvcmFnZV9sb2NhdGlvbl9pZBgDIAEoCRIbChNkZWZhdWx0X3Byb2ZpbGVfaWRzGAQgAygJEiEKGWRlZmF1bHRfdGFza19tYXhfYXR0ZW1wdHMYBSABKAUSMwoQc2VnbWVudF9kdXJhdGlvbhgGIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIrCiNkZWxldGVfcmVuZGl0aW9uc19vbl9zb3VyY2VfcmVtb3ZhbBgHIAEoCBJHChVoYXJkd2FyZV9hY2NlbGVyYXRpb24YCCABKAsyKC5mcmFjdGFsLnYxLkhhcmR3YXJlQWNjZWxlcmF0aW9uU2V0dGluZ3MSKAogaW5jbHVkZV90cmFuc2NyaXB0aW9uX2J5X2RlZmF1bHQYCSABKAgSJAocaW5jbHVkZV90cmlja3BsYXlfYnlfZGVmYXVsdBgKIAEoCBIrCiNpbmNsdWRlX21hcmtlcl9kZXRlY3Rpb25fYnlfZGVmYXVsdBgLIAEoCBIhChlkZWZhdWx0X2F1ZGlvX3Byb2ZpbGVfaWRzGAwgAygJImcKFlN0b3JhZ2VQbGFjZW1lbnRQb2xpY3kSKAokU1RPUkFHRV9QTEFDRU1FTlRfUE9MSUNZX1VOU1BFQ0lGSUVEEAASGAoUTU9TVF9BVkFJTEFCTEVfQllURVMQARIJCgVGSVhFRBACIqsCChBQbGF5YmFja1NldHRpbmdzEicKH21heF9jb25jdXJyZW50X3N0cmVhbXNfcGVyX3VzZXIYASABKAUSJAocbWF4X2NvbmN1cnJlbnRfc3RyZWFtc190b3RhbBgCIAEoBRIhChl0ZXJtaW5hdGVfb2xkZXN0X29uX2xpbWl0GAMgASgIEjcKFHNlc3Npb25faWRsZV90aW1lb3V0GAQgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEjYKE3Nlc3Npb25fZW5kX3RpbWVvdXQYBSABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SNAoRc2Vzc2lvbl9yZXRlbnRpb24YBiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24itgEKEVRyaWNrcGxheVNldHRpbmdzEg8KB2VuYWJsZWQYASABKAgSKwoIaW50ZXJ2YWwYAiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SDgoGd2lkdGhzGAMgAygFEhQKDGltYWdlX2Zvcm1hdBgEIAEoCRIUCgxqcGVnX3F1YWxpdHkYBSABKAUSFAoMdGlsZV9jb2x1bW5zGAYgASgFEhEKCXRpbGVfcm93cxgHIAEoBSKRAgoOTWFya2VyU2V0dGluZ3MSDwoHZW5hYmxlZBgBIAEoCBItCgxkZXRlY3RfdHlwZXMYAiADKA4yFy5mcmFjdGFsLnYxLk1hcmtlci5UeXBlEhYKDm1pbl9jb25maWRlbmNlGAMgASgBEjUKEm1pbl9pbnRyb19kdXJhdGlvbhgEIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhI1ChJtYXhfaW50cm9fZHVyYXRpb24YBSABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SHAoUZGVyaXZlX2Zyb21fY2hhcHRlcnMYBiABKAgSGwoTYXV0b19kZXRlY3Rfb25fc2NhbhgHIAEoCCKMAQoOU2VhcmNoU2V0dGluZ3MSFQoNZnV6enlfZW5hYmxlZBgBIAEoCBIZChFtYXhfZWRpdF9kaXN0YW5jZRgCIAEoBRIYChBpbmRleF9maWxlX3BhdGhzGAMgASgIEhcKD2luZGV4X292ZXJ2aWV3cxgEIAEoCBIVCg1zdWdnZXN0X2xpbWl0GAUgASgFIpMGChVUcmFuc2NyaXB0aW9uU2V0dGluZ3MSDwoHZW5hYmxlZBgBIAEoCBI9CgVtb2RlbBgCIAEoDjIuLmZyYWN0YWwudjEuVHJhbnNjcmlwdGlvblNldHRpbmdzLldoaXNwZXJNb2RlbBIXCg9jdXN0b21fbW9kZWxfaWQYAyABKAkSFQoNbGFuZ3VhZ2VfY29kZRgEIAEoCRIXCg93b3JkX3RpbWVzdGFtcHMYBSABKAgSOAoGZGV2aWNlGAYgASgOMiguZnJhY3RhbC52MS5UcmFuc2NyaXB0aW9uU2V0dGluZ3MuRGV2aWNlEkMKDGNvbXB1dGVfdHlwZRgHIAEoDjItLmZyYWN0YWwudjEuVHJhbnNjcmlwdGlvblNldHRpbmdzLkNvbXB1dGVUeXBlEhIKCnZhZF9maWx0ZXIYCCABKAgSEQoJYmVhbV9zaXplGAkgASgFEjYKE21heF9zb3VyY2VfZHVyYXRpb24YCiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24i4AEKDFdoaXNwZXJNb2RlbBIdChlXSElTUEVSX01PREVMX1VOU1BFQ0lGSUVEEAASCAoEVElOWRABEgsKB1RJTllfRU4QAhIICgRCQVNFEAMSCwoHQkFTRV9FThAEEgkKBVNNQUxMEAUSDAoIU01BTExfRU4QBhIKCgZNRURJVU0QBxINCglNRURJVU1fRU4QCBIMCghMQVJHRV9WMhAJEgwKCExBUkdFX1YzEAoSEgoOTEFSR0VfVjNfVFVSQk8QCxITCg9ESVNUSUxfTEFSR0VfVjMQDBIKCgZDVVNUT00QDSI9CgZEZXZpY2USFgoSREVWSUNFX1VOU1BFQ0lGSUVEEAASCAoEQVVUTxABEgcKA0NQVRACEggKBENVREEQAyJhCgtDb21wdXRlVHlwZRIcChhDT01QVVRFX1RZUEVfVU5TUEVDSUZJRUQQABILCgdGTE9BVDMyEAESCwoHRkxPQVQxNhACEhAKDElOVDhfRkxPQVQxNhADEggKBElOVDgQBCLcAgoQU3VidGl0bGVTZXR0aW5ncxIgChhleHRyYWN0X2VtYmVkZGVkX29uX3NjYW4YASABKAgSHAoUaW1wb3J0X3NpZGVjYXJfZmlsZXMYAiABKAgSGgoSc2lkZWNhcl9leHRlbnNpb25zGAMgAygJEiAKGHByZWZlcnJlZF9sYW5ndWFnZV9jb2RlcxgEIAMoCRIcChRhdXRvX2FsaWduX29uX2ltcG9ydBgFIAEoCBIsCiRhdXRvX2FsaWduX29uX3RyYW5zY3JpcHRpb25fY29tcGxldGUYBiABKAgSIAoYbWluX2FsaWdubWVudF9jb25maWRlbmNlGAcgASgBEjIKD21heF9hdXRvX29mZnNldBgIIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIoCiBhbGxvd19yYXRlX2FkanVzdG1lbnRfYnlfZGVmYXVsdBgJIAEoCCLPAgoOV29ya2VyU2V0dGluZ3MSHQoVZW5hYmxlX2J1aWx0aW5fd29ya2VyGAEgASgIEiAKGGJ1aWx0aW5fd29ya2VyX21heF90YXNrcxgCIAEoBRIxCg5sZWFzZV9kdXJhdGlvbhgDIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhI1ChJoZWFydGJlYXRfaW50ZXJ2YWwYBCABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SPQoaZXBoZW1lcmFsX3JlZ2lzdHJhdGlvbl90dGwYBSABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SNQoSbGVhc2VfcG9sbF90aW1lb3V0GAYgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEhwKFG1heF9sZWFzZV9leHRlbnNpb25zGAcgASgFIo0BCgxTY2FuU2V0dGluZ3MSFwoPc2Nhbl9vbl9zdGFydHVwGAEgASgIEjAKDXNjYW5faW50ZXJ2YWwYAiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SGAoQd2F0Y2hfZmlsZXN5c3RlbRgDIAEoCBIYChBpZ25vcmVkX3BhdHRlcm5zGAQgAygJIqIBChJJbWFnZUNhY2hlU2V0dGluZ3MSDAoEcGF0aBgBIAEoCRIWCg5tYXhfc2l6ZV9ieXRlcxgCIAEoAxIYChBkb3dubG9hZF9vbl9zY2FuGAMgASgIEiwKDGNhY2hlZF90eXBlcxgEIAMoDjIWLmZyYWN0YWwudjEuSW1hZ2UuVHlwZRIeChZhbGxvd19hbm9ueW1vdXNfaW1hZ2VzGAUgASgIIpADCgxBdXRoU2V0dGluZ3MSOAoVYWNjZXNzX3Rva2VuX2xpZmV0aW1lGAEgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEjkKFnJlZnJlc2hfdG9rZW5fbGlmZXRpbWUYAiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SOgoXZGVsaXZlcnlfdG9rZW5fbGlmZXRpbWUYAyABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SOAoVd29ya2VyX3Rva2VuX2xpZmV0aW1lGAQgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEhsKE21pbl9wYXNzd29yZF9sZW5ndGgYBSABKAUSIwobbWF4X2ZhaWxlZF9zaWduX2luX2F0dGVtcHRzGAYgASgFEjsKGHNpZ25faW5fbG9ja291dF9kdXJhdGlvbhgHIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIWCg5hbGxvd19hcGlfa2V5cxgIIAEoCCKHAQoVVXBkYXRlU2V0dGluZ3NSZXF1ZXN0EiYKCHNldHRpbmdzGAEgASgLMhQuZnJhY3RhbC52MS5TZXR0aW5ncxIvCgt1cGRhdGVfbWFzaxgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5GaWVsZE1hc2sSFQoNdmFsaWRhdGVfb25seRgDIAEoCEKsAQoOY29tLmZyYWN0YWwudjFCDVNldHRpbmdzUHJvdG9QAVpCZ2l0aHViLmNvbS9yaW5nbWFzdGVyMjE3L2ZyYWN0YWwvaW50ZXJuYWwvZ2VuL2ZyYWN0YWwvdjE7ZnJhY3RhbHYxogIDRlhYqgIKRnJhY3RhbC5WMcoCCkZyYWN0YWxcVjHiAhZGcmFjdGFsXFYxXEdQQk1ldGFkYXRh6gILRnJhY3RhbDo6VjFiBnByb3RvMw", [file_fractal_v1_encoding, file_fractal_v1_image, file_fractal_v1_marker, file_google_api_field_behavior, file_google_protobuf_duration, file_google_protobuf_field_mask, file_google_protobuf_timestamp]);
 
 /**
+ * The server's settings, a singleton (§7.1). Every field has a default (noted
+ * beside it); a field that an update leaves out of a sub-message it replaces
+ * takes its default, except booleans, which become false: mask leaf fields.
+ *
  * @generated from message fractal.v1.Settings
  */
 export type Settings = Message<"fractal.v1.Settings"> & {
   /**
+   * 1 to 100 characters. The same value as ServerInfo.server_name: setup writes it.
+   *
    * @generated from field: string server_name = 1;
    */
   serverName: string;
 
   /**
+   * language tag, default "en"
+   *
    * @generated from field: string metadata_language = 2;
    */
   metadataLanguage: string;
 
   /**
+   * "" or two letters, stored upper-case; default "US"
+   *
    * @generated from field: string metadata_region = 3;
    */
   metadataRegion: string;
 
   /**
+   * Write-only: never returned, and never logged. An empty value in the mask removes the key.
+   *
    * @generated from field: string tmdb_api_key = 4;
    */
   tmdbApiKey: string;
@@ -51,6 +63,8 @@ export type Settings = Message<"fractal.v1.Settings"> & {
   tmdbApiKeySet: boolean;
 
   /**
+   * "…" and the last 4 characters of a key of 12 or more characters; otherwise "".
+   *
    * @generated from field: string tmdb_api_key_hint = 6;
    */
   tmdbApiKeyHint: string;
@@ -136,11 +150,15 @@ export type TranscodingSettings = Message<"fractal.v1.TranscodingSettings"> & {
    * Caps on jobs with a live lease, and on live leases, across all workers.
    * The server grants no lease that would exceed either. 0 = unlimited.
    *
+   * default 0
+   *
    * @generated from field: int32 max_concurrent_jobs = 1;
    */
   maxConcurrentJobs: number;
 
   /**
+   * default 0
+   *
    * @generated from field: int32 max_concurrent_tasks = 2;
    */
   maxConcurrentTasks: number;
@@ -156,6 +174,8 @@ export type TranscodingSettings = Message<"fractal.v1.TranscodingSettings"> & {
    * Used only when storage_placement_policy = FIXED, and as the tie-break
    * location when two candidates are equally free under MOST_AVAILABLE_BYTES.
    *
+   * default ""; required when the policy is FIXED
+   *
    * @generated from field: string default_storage_location_id = 3;
    */
   defaultStorageLocationId: string;
@@ -168,17 +188,23 @@ export type TranscodingSettings = Message<"fractal.v1.TranscodingSettings"> & {
   defaultProfileIds: string[];
 
   /**
+   * default 3
+   *
    * @generated from field: int32 default_task_max_attempts = 5;
    */
   defaultTaskMaxAttempts: number;
 
   /**
+   * default 6s
+   *
    * @generated from field: google.protobuf.Duration segment_duration = 6;
    */
   segmentDuration?: Duration | undefined;
 
   /**
    * Applies when an item's source file goes missing (§7.7).
+   *
+   * default false
    *
    * @generated from field: bool delete_renditions_on_source_removal = 7;
    */
@@ -192,16 +218,22 @@ export type TranscodingSettings = Message<"fractal.v1.TranscodingSettings"> & {
   /**
    * Task types included in every job created without an explicit choice.
    *
+   * default false
+   *
    * @generated from field: bool include_transcription_by_default = 9;
    */
   includeTranscriptionByDefault: boolean;
 
   /**
+   * default true
+   *
    * @generated from field: bool include_trickplay_by_default = 10;
    */
   includeTrickplayByDefault: boolean;
 
   /**
+   * default true
+   *
    * @generated from field: bool include_marker_detection_by_default = 11;
    */
   includeMarkerDetectionByDefault: boolean;
@@ -263,11 +295,15 @@ export type PlaybackSettings = Message<"fractal.v1.PlaybackSettings"> & {
   /**
    * 0 = unlimited. Overridable per user by User.max_concurrent_streams.
    *
+   * default 0
+   *
    * @generated from field: int32 max_concurrent_streams_per_user = 1;
    */
   maxConcurrentStreamsPerUser: number;
 
   /**
+   * default 0
+   *
    * @generated from field: int32 max_concurrent_streams_total = 2;
    */
   maxConcurrentStreamsTotal: number;
@@ -275,6 +311,8 @@ export type PlaybackSettings = Message<"fractal.v1.PlaybackSettings"> & {
   /**
    * On hitting a per-user limit: terminate the least recently active session
    * instead of rejecting the new one (§5.6.3).
+   *
+   * default false
    *
    * @generated from field: bool terminate_oldest_on_limit = 3;
    */
@@ -314,6 +352,8 @@ export const PlaybackSettingsSchema: GenMessage<PlaybackSettings> = /*@__PURE__*
  */
 export type TrickplaySettings = Message<"fractal.v1.TrickplaySettings"> & {
   /**
+   * default true
+   *
    * @generated from field: bool enabled = 1;
    */
   enabled: boolean;
@@ -373,6 +413,8 @@ export const TrickplaySettingsSchema: GenMessage<TrickplaySettings> = /*@__PURE_
  */
 export type MarkerSettings = Message<"fractal.v1.MarkerSettings"> & {
   /**
+   * default true
+   *
    * @generated from field: bool enabled = 1;
    */
   enabled: boolean;
@@ -409,13 +451,15 @@ export type MarkerSettings = Message<"fractal.v1.MarkerSettings"> & {
   maxIntroDuration?: Duration | undefined;
 
   /**
-   * trust chapters titled "Intro"/"Credits"
+   * trust chapters titled "Intro"/"Credits"; default true
    *
    * @generated from field: bool derive_from_chapters = 6;
    */
   deriveFromChapters: boolean;
 
   /**
+   * default false
+   *
    * @generated from field: bool auto_detect_on_scan = 7;
    */
   autoDetectOnScan: boolean;
@@ -433,6 +477,8 @@ export const MarkerSettingsSchema: GenMessage<MarkerSettings> = /*@__PURE__*/
  */
 export type SearchSettings = Message<"fractal.v1.SearchSettings"> & {
   /**
+   * default true
+   *
    * @generated from field: bool fuzzy_enabled = 1;
    */
   fuzzyEnabled: boolean;
@@ -478,17 +524,21 @@ export const SearchSettingsSchema: GenMessage<SearchSettings> = /*@__PURE__*/
  */
 export type TranscriptionSettings = Message<"fractal.v1.TranscriptionSettings"> & {
   /**
+   * default false
+   *
    * @generated from field: bool enabled = 1;
    */
   enabled: boolean;
 
   /**
+   * default BASE
+   *
    * @generated from field: fractal.v1.TranscriptionSettings.WhisperModel model = 2;
    */
   model: TranscriptionSettings_WhisperModel;
 
   /**
-   * model name or path when model = CUSTOM
+   * model name or path when model = CUSTOM; required then
    *
    * @generated from field: string custom_model_id = 3;
    */
@@ -498,6 +548,8 @@ export type TranscriptionSettings = Message<"fractal.v1.TranscriptionSettings"> 
    * "" = auto-detect. Forcing a language is faster and avoids misdetection on
    * films that open with foreign-language dialogue.
    *
+   * default ""
+   *
    * @generated from field: string language_code = 4;
    */
   languageCode: string;
@@ -505,34 +557,42 @@ export type TranscriptionSettings = Message<"fractal.v1.TranscriptionSettings"> 
   /**
    * Required for high-quality alignment; costs runtime and output size.
    *
+   * default true
+   *
    * @generated from field: bool word_timestamps = 5;
    */
   wordTimestamps: boolean;
 
   /**
+   * default AUTO
+   *
    * @generated from field: fractal.v1.TranscriptionSettings.Device device = 6;
    */
   device: TranscriptionSettings_Device;
 
   /**
+   * default FLOAT16
+   *
    * @generated from field: fractal.v1.TranscriptionSettings.ComputeType compute_type = 7;
    */
   computeType: TranscriptionSettings_ComputeType;
 
   /**
-   * voice-activity detection; skips silence
+   * voice-activity detection; skips silence; default true
    *
    * @generated from field: bool vad_filter = 8;
    */
   vadFilter: boolean;
 
   /**
+   * default 5
+   *
    * @generated from field: int32 beam_size = 9;
    */
   beamSize: number;
 
   /**
-   * guard against runaway inputs
+   * guard against runaway inputs, default 6h
    *
    * @generated from field: google.protobuf.Duration max_source_duration = 10;
    */
@@ -701,11 +761,15 @@ export const TranscriptionSettings_ComputeTypeSchema: GenEnum<TranscriptionSetti
  */
 export type SubtitleSettings = Message<"fractal.v1.SubtitleSettings"> & {
   /**
+   * default true
+   *
    * @generated from field: bool extract_embedded_on_scan = 1;
    */
   extractEmbeddedOnScan: boolean;
 
   /**
+   * default true
+   *
    * @generated from field: bool import_sidecar_files = 2;
    */
   importSidecarFiles: boolean;
@@ -718,18 +782,22 @@ export type SubtitleSettings = Message<"fractal.v1.SubtitleSettings"> & {
   sidecarExtensions: string[];
 
   /**
-   * which embedded streams to extract
+   * which embedded streams to extract; default [] (all)
    *
    * @generated from field: repeated string preferred_language_codes = 4;
    */
   preferredLanguageCodes: string[];
 
   /**
+   * default true
+   *
    * @generated from field: bool auto_align_on_import = 5;
    */
   autoAlignOnImport: boolean;
 
   /**
+   * default true
+   *
    * @generated from field: bool auto_align_on_transcription_complete = 6;
    */
   autoAlignOnTranscriptionComplete: boolean;
@@ -749,6 +817,8 @@ export type SubtitleSettings = Message<"fractal.v1.SubtitleSettings"> & {
   maxAutoOffset?: Duration | undefined;
 
   /**
+   * default false
+   *
    * @generated from field: bool allow_rate_adjustment_by_default = 9;
    */
   allowRateAdjustmentByDefault: boolean;
@@ -766,13 +836,15 @@ export const SubtitleSettingsSchema: GenMessage<SubtitleSettings> = /*@__PURE__*
  */
 export type WorkerSettings = Message<"fractal.v1.WorkerSettings"> & {
   /**
-   * run a worker in the server process
+   * run a worker in the server process; default true
    *
    * @generated from field: bool enable_builtin_worker = 1;
    */
   enableBuiltinWorker: boolean;
 
   /**
+   * default 1
+   *
    * @generated from field: int32 builtin_worker_max_tasks = 2;
    */
   builtinWorkerMaxTasks: number;
@@ -825,21 +897,29 @@ export const WorkerSettingsSchema: GenMessage<WorkerSettings> = /*@__PURE__*/
  */
 export type ScanSettings = Message<"fractal.v1.ScanSettings"> & {
   /**
+   * default true
+   *
    * @generated from field: bool scan_on_startup = 1;
    */
   scanOnStartup: boolean;
 
   /**
+   * 0 = no periodic scan; default 6h
+   *
    * @generated from field: google.protobuf.Duration scan_interval = 2;
    */
   scanInterval?: Duration | undefined;
 
   /**
+   * default false
+   *
    * @generated from field: bool watch_filesystem = 3;
    */
   watchFilesystem: boolean;
 
   /**
+   * default []; the syntax is the scanner's (§6)
+   *
    * @generated from field: repeated string ignored_patterns = 4;
    */
   ignoredPatterns: string[];
@@ -857,21 +937,29 @@ export const ScanSettingsSchema: GenMessage<ScanSettings> = /*@__PURE__*/
  */
 export type ImageCacheSettings = Message<"fractal.v1.ImageCacheSettings"> & {
   /**
+   * "" = <data dir>/images; otherwise a clean absolute path
+   *
    * @generated from field: string path = 1;
    */
   path: string;
 
   /**
+   * 0 = unlimited
+   *
    * @generated from field: int64 max_size_bytes = 2;
    */
   maxSizeBytes: bigint;
 
   /**
+   * default true
+   *
    * @generated from field: bool download_on_scan = 3;
    */
   downloadOnScan: boolean;
 
   /**
+   * default [POSTER, BACKDROP, LOGO, STILL, PROFILE]
+   *
    * @generated from field: repeated fractal.v1.Image.Type cached_types = 4;
    */
   cachedTypes: Image_Type[];

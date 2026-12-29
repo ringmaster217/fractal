@@ -266,29 +266,35 @@ func (TranscriptionSettings_ComputeType) EnumDescriptor() ([]byte, []int) {
 	return file_fractal_v1_settings_proto_rawDescGZIP(), []int{6, 2}
 }
 
+// The server's settings, a singleton (§7.1). Every field has a default (noted
+// beside it); a field that an update leaves out of a sub-message it replaces
+// takes its default, except booleans, which become false: mask leaf fields.
 type Settings struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	ServerName       string                 `protobuf:"bytes,1,opt,name=server_name,json=serverName,proto3" json:"server_name,omitempty"`
-	MetadataLanguage string                 `protobuf:"bytes,2,opt,name=metadata_language,json=metadataLanguage,proto3" json:"metadata_language,omitempty"`
-	MetadataRegion   string                 `protobuf:"bytes,3,opt,name=metadata_region,json=metadataRegion,proto3" json:"metadata_region,omitempty"`
-	TmdbApiKey       string                 `protobuf:"bytes,4,opt,name=tmdb_api_key,json=tmdbApiKey,proto3" json:"tmdb_api_key,omitempty"`
-	TmdbApiKeySet    bool                   `protobuf:"varint,5,opt,name=tmdb_api_key_set,json=tmdbApiKeySet,proto3" json:"tmdb_api_key_set,omitempty"`
-	TmdbApiKeyHint   string                 `protobuf:"bytes,6,opt,name=tmdb_api_key_hint,json=tmdbApiKeyHint,proto3" json:"tmdb_api_key_hint,omitempty"`
-	Transcoding      *TranscodingSettings   `protobuf:"bytes,7,opt,name=transcoding,proto3" json:"transcoding,omitempty"`
-	Transcription    *TranscriptionSettings `protobuf:"bytes,8,opt,name=transcription,proto3" json:"transcription,omitempty"`
-	Subtitles        *SubtitleSettings      `protobuf:"bytes,9,opt,name=subtitles,proto3" json:"subtitles,omitempty"`
-	Scanning         *ScanSettings          `protobuf:"bytes,10,opt,name=scanning,proto3" json:"scanning,omitempty"`
-	ImageCache       *ImageCacheSettings    `protobuf:"bytes,11,opt,name=image_cache,json=imageCache,proto3" json:"image_cache,omitempty"`
-	Auth             *AuthSettings          `protobuf:"bytes,12,opt,name=auth,proto3" json:"auth,omitempty"`
-	Workers          *WorkerSettings        `protobuf:"bytes,13,opt,name=workers,proto3" json:"workers,omitempty"`
-	Playback         *PlaybackSettings      `protobuf:"bytes,16,opt,name=playback,proto3" json:"playback,omitempty"`
-	Trickplay        *TrickplaySettings     `protobuf:"bytes,17,opt,name=trickplay,proto3" json:"trickplay,omitempty"`
-	Markers          *MarkerSettings        `protobuf:"bytes,18,opt,name=markers,proto3" json:"markers,omitempty"`
-	Search           *SearchSettings        `protobuf:"bytes,19,opt,name=search,proto3" json:"search,omitempty"`
-	UpdateTime       *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
-	Etag             string                 `protobuf:"bytes,15,opt,name=etag,proto3" json:"etag,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 1 to 100 characters. The same value as ServerInfo.server_name: setup writes it.
+	ServerName       string `protobuf:"bytes,1,opt,name=server_name,json=serverName,proto3" json:"server_name,omitempty"`
+	MetadataLanguage string `protobuf:"bytes,2,opt,name=metadata_language,json=metadataLanguage,proto3" json:"metadata_language,omitempty"` // language tag, default "en"
+	MetadataRegion   string `protobuf:"bytes,3,opt,name=metadata_region,json=metadataRegion,proto3" json:"metadata_region,omitempty"`       // "" or two letters, stored upper-case; default "US"
+	// Write-only: never returned, and never logged. An empty value in the mask removes the key.
+	TmdbApiKey    string `protobuf:"bytes,4,opt,name=tmdb_api_key,json=tmdbApiKey,proto3" json:"tmdb_api_key,omitempty"`
+	TmdbApiKeySet bool   `protobuf:"varint,5,opt,name=tmdb_api_key_set,json=tmdbApiKeySet,proto3" json:"tmdb_api_key_set,omitempty"`
+	// "…" and the last 4 characters of a key of 12 or more characters; otherwise "".
+	TmdbApiKeyHint string                 `protobuf:"bytes,6,opt,name=tmdb_api_key_hint,json=tmdbApiKeyHint,proto3" json:"tmdb_api_key_hint,omitempty"`
+	Transcoding    *TranscodingSettings   `protobuf:"bytes,7,opt,name=transcoding,proto3" json:"transcoding,omitempty"`
+	Transcription  *TranscriptionSettings `protobuf:"bytes,8,opt,name=transcription,proto3" json:"transcription,omitempty"`
+	Subtitles      *SubtitleSettings      `protobuf:"bytes,9,opt,name=subtitles,proto3" json:"subtitles,omitempty"`
+	Scanning       *ScanSettings          `protobuf:"bytes,10,opt,name=scanning,proto3" json:"scanning,omitempty"`
+	ImageCache     *ImageCacheSettings    `protobuf:"bytes,11,opt,name=image_cache,json=imageCache,proto3" json:"image_cache,omitempty"`
+	Auth           *AuthSettings          `protobuf:"bytes,12,opt,name=auth,proto3" json:"auth,omitempty"`
+	Workers        *WorkerSettings        `protobuf:"bytes,13,opt,name=workers,proto3" json:"workers,omitempty"`
+	Playback       *PlaybackSettings      `protobuf:"bytes,16,opt,name=playback,proto3" json:"playback,omitempty"`
+	Trickplay      *TrickplaySettings     `protobuf:"bytes,17,opt,name=trickplay,proto3" json:"trickplay,omitempty"`
+	Markers        *MarkerSettings        `protobuf:"bytes,18,opt,name=markers,proto3" json:"markers,omitempty"`
+	Search         *SearchSettings        `protobuf:"bytes,19,opt,name=search,proto3" json:"search,omitempty"`
+	UpdateTime     *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	Etag           string                 `protobuf:"bytes,15,opt,name=etag,proto3" json:"etag,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Settings) Reset() {
@@ -458,22 +464,22 @@ type TranscodingSettings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Caps on jobs with a live lease, and on live leases, across all workers.
 	// The server grants no lease that would exceed either. 0 = unlimited.
-	MaxConcurrentJobs      int32                                      `protobuf:"varint,1,opt,name=max_concurrent_jobs,json=maxConcurrentJobs,proto3" json:"max_concurrent_jobs,omitempty"`
-	MaxConcurrentTasks     int32                                      `protobuf:"varint,2,opt,name=max_concurrent_tasks,json=maxConcurrentTasks,proto3" json:"max_concurrent_tasks,omitempty"`
+	MaxConcurrentJobs      int32                                      `protobuf:"varint,1,opt,name=max_concurrent_jobs,json=maxConcurrentJobs,proto3" json:"max_concurrent_jobs,omitempty"`                                                                            // default 0
+	MaxConcurrentTasks     int32                                      `protobuf:"varint,2,opt,name=max_concurrent_tasks,json=maxConcurrentTasks,proto3" json:"max_concurrent_tasks,omitempty"`                                                                         // default 0
 	StoragePlacementPolicy TranscodingSettings_StoragePlacementPolicy `protobuf:"varint,13,opt,name=storage_placement_policy,json=storagePlacementPolicy,proto3,enum=fractal.v1.TranscodingSettings_StoragePlacementPolicy" json:"storage_placement_policy,omitempty"` // default MOST_AVAILABLE_BYTES
 	// Used only when storage_placement_policy = FIXED, and as the tie-break
 	// location when two candidates are equally free under MOST_AVAILABLE_BYTES.
-	DefaultStorageLocationId string               `protobuf:"bytes,3,opt,name=default_storage_location_id,json=defaultStorageLocationId,proto3" json:"default_storage_location_id,omitempty"`
-	DefaultProfileIds        []string             `protobuf:"bytes,4,rep,name=default_profile_ids,json=defaultProfileIds,proto3" json:"default_profile_ids,omitempty"` // seeded video profiles (§7.8)
-	DefaultTaskMaxAttempts   int32                `protobuf:"varint,5,opt,name=default_task_max_attempts,json=defaultTaskMaxAttempts,proto3" json:"default_task_max_attempts,omitempty"`
-	SegmentDuration          *durationpb.Duration `protobuf:"bytes,6,opt,name=segment_duration,json=segmentDuration,proto3" json:"segment_duration,omitempty"`
+	DefaultStorageLocationId string               `protobuf:"bytes,3,opt,name=default_storage_location_id,json=defaultStorageLocationId,proto3" json:"default_storage_location_id,omitempty"` // default ""; required when the policy is FIXED
+	DefaultProfileIds        []string             `protobuf:"bytes,4,rep,name=default_profile_ids,json=defaultProfileIds,proto3" json:"default_profile_ids,omitempty"`                        // seeded video profiles (§7.8)
+	DefaultTaskMaxAttempts   int32                `protobuf:"varint,5,opt,name=default_task_max_attempts,json=defaultTaskMaxAttempts,proto3" json:"default_task_max_attempts,omitempty"`      // default 3
+	SegmentDuration          *durationpb.Duration `protobuf:"bytes,6,opt,name=segment_duration,json=segmentDuration,proto3" json:"segment_duration,omitempty"`                                // default 6s
 	// Applies when an item's source file goes missing (§7.7).
-	DeleteRenditionsOnSourceRemoval bool                          `protobuf:"varint,7,opt,name=delete_renditions_on_source_removal,json=deleteRenditionsOnSourceRemoval,proto3" json:"delete_renditions_on_source_removal,omitempty"`
+	DeleteRenditionsOnSourceRemoval bool                          `protobuf:"varint,7,opt,name=delete_renditions_on_source_removal,json=deleteRenditionsOnSourceRemoval,proto3" json:"delete_renditions_on_source_removal,omitempty"` // default false
 	HardwareAcceleration            *HardwareAccelerationSettings `protobuf:"bytes,8,opt,name=hardware_acceleration,json=hardwareAcceleration,proto3" json:"hardware_acceleration,omitempty"`
 	// Task types included in every job created without an explicit choice.
-	IncludeTranscriptionByDefault   bool `protobuf:"varint,9,opt,name=include_transcription_by_default,json=includeTranscriptionByDefault,proto3" json:"include_transcription_by_default,omitempty"`
-	IncludeTrickplayByDefault       bool `protobuf:"varint,10,opt,name=include_trickplay_by_default,json=includeTrickplayByDefault,proto3" json:"include_trickplay_by_default,omitempty"`
-	IncludeMarkerDetectionByDefault bool `protobuf:"varint,11,opt,name=include_marker_detection_by_default,json=includeMarkerDetectionByDefault,proto3" json:"include_marker_detection_by_default,omitempty"`
+	IncludeTranscriptionByDefault   bool `protobuf:"varint,9,opt,name=include_transcription_by_default,json=includeTranscriptionByDefault,proto3" json:"include_transcription_by_default,omitempty"`          // default false
+	IncludeTrickplayByDefault       bool `protobuf:"varint,10,opt,name=include_trickplay_by_default,json=includeTrickplayByDefault,proto3" json:"include_trickplay_by_default,omitempty"`                     // default true
+	IncludeMarkerDetectionByDefault bool `protobuf:"varint,11,opt,name=include_marker_detection_by_default,json=includeMarkerDetectionByDefault,proto3" json:"include_marker_detection_by_default,omitempty"` // default true
 	// Audio profiles applied to every job. Separate from default_profile_ids
 	// because a ladder change and an audio-encoding change are different
 	// decisions with different blast radii (§7.8).
@@ -606,14 +612,14 @@ func (x *TranscodingSettings) GetDefaultAudioProfileIds() []string {
 type PlaybackSettings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 0 = unlimited. Overridable per user by User.max_concurrent_streams.
-	MaxConcurrentStreamsPerUser int32 `protobuf:"varint,1,opt,name=max_concurrent_streams_per_user,json=maxConcurrentStreamsPerUser,proto3" json:"max_concurrent_streams_per_user,omitempty"`
-	MaxConcurrentStreamsTotal   int32 `protobuf:"varint,2,opt,name=max_concurrent_streams_total,json=maxConcurrentStreamsTotal,proto3" json:"max_concurrent_streams_total,omitempty"`
+	MaxConcurrentStreamsPerUser int32 `protobuf:"varint,1,opt,name=max_concurrent_streams_per_user,json=maxConcurrentStreamsPerUser,proto3" json:"max_concurrent_streams_per_user,omitempty"` // default 0
+	MaxConcurrentStreamsTotal   int32 `protobuf:"varint,2,opt,name=max_concurrent_streams_total,json=maxConcurrentStreamsTotal,proto3" json:"max_concurrent_streams_total,omitempty"`         // default 0
 	// On hitting a per-user limit: terminate the least recently active session
 	// instead of rejecting the new one (§5.6.3).
-	TerminateOldestOnLimit bool                 `protobuf:"varint,3,opt,name=terminate_oldest_on_limit,json=terminateOldestOnLimit,proto3" json:"terminate_oldest_on_limit,omitempty"`
-	SessionIdleTimeout     *durationpb.Duration `protobuf:"bytes,4,opt,name=session_idle_timeout,json=sessionIdleTimeout,proto3" json:"session_idle_timeout,omitempty"` // → IDLE,  default 60s
-	SessionEndTimeout      *durationpb.Duration `protobuf:"bytes,5,opt,name=session_end_timeout,json=sessionEndTimeout,proto3" json:"session_end_timeout,omitempty"`    // → ENDED, default 5m
-	SessionRetention       *durationpb.Duration `protobuf:"bytes,6,opt,name=session_retention,json=sessionRetention,proto3" json:"session_retention,omitempty"`         // keep terminal sessions, default 24h
+	TerminateOldestOnLimit bool                 `protobuf:"varint,3,opt,name=terminate_oldest_on_limit,json=terminateOldestOnLimit,proto3" json:"terminate_oldest_on_limit,omitempty"` // default false
+	SessionIdleTimeout     *durationpb.Duration `protobuf:"bytes,4,opt,name=session_idle_timeout,json=sessionIdleTimeout,proto3" json:"session_idle_timeout,omitempty"`                // → IDLE,  default 60s
+	SessionEndTimeout      *durationpb.Duration `protobuf:"bytes,5,opt,name=session_end_timeout,json=sessionEndTimeout,proto3" json:"session_end_timeout,omitempty"`                   // → ENDED, default 5m
+	SessionRetention       *durationpb.Duration `protobuf:"bytes,6,opt,name=session_retention,json=sessionRetention,proto3" json:"session_retention,omitempty"`                        // keep terminal sessions, default 24h
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
@@ -692,7 +698,7 @@ func (x *PlaybackSettings) GetSessionRetention() *durationpb.Duration {
 
 type TrickplaySettings struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Enabled       bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	Enabled       bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`                            // default true
 	Interval      *durationpb.Duration   `protobuf:"bytes,2,opt,name=interval,proto3" json:"interval,omitempty"`                           // default 10s
 	Widths        []int32                `protobuf:"varint,3,rep,packed,name=widths,proto3" json:"widths,omitempty"`                       // default [320]
 	ImageFormat   string                 `protobuf:"bytes,4,opt,name=image_format,json=imageFormat,proto3" json:"image_format,omitempty"`  // "jpeg" (default) | "webp"
@@ -784,15 +790,15 @@ func (x *TrickplaySettings) GetTileRows() int32 {
 
 type MarkerSettings struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Enabled       bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	Enabled       bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`                                                               // default true
 	DetectTypes   []Marker_Type          `protobuf:"varint,2,rep,packed,name=detect_types,json=detectTypes,proto3,enum=fractal.v1.Marker_Type" json:"detect_types,omitempty"` // default [INTRO, CREDITS]
 	MinConfidence float64                `protobuf:"fixed64,3,opt,name=min_confidence,json=minConfidence,proto3" json:"min_confidence,omitempty"`                             // below this, no marker is written; default 0.7
 	// Shortest and longest an INTRO may plausibly be; a 4-second or 9-minute
 	// "intro" is a correlation artifact, not an intro.
 	MinIntroDuration   *durationpb.Duration `protobuf:"bytes,4,opt,name=min_intro_duration,json=minIntroDuration,proto3" json:"min_intro_duration,omitempty"`        // default 10s
 	MaxIntroDuration   *durationpb.Duration `protobuf:"bytes,5,opt,name=max_intro_duration,json=maxIntroDuration,proto3" json:"max_intro_duration,omitempty"`        // default 300s
-	DeriveFromChapters bool                 `protobuf:"varint,6,opt,name=derive_from_chapters,json=deriveFromChapters,proto3" json:"derive_from_chapters,omitempty"` // trust chapters titled "Intro"/"Credits"
-	AutoDetectOnScan   bool                 `protobuf:"varint,7,opt,name=auto_detect_on_scan,json=autoDetectOnScan,proto3" json:"auto_detect_on_scan,omitempty"`
+	DeriveFromChapters bool                 `protobuf:"varint,6,opt,name=derive_from_chapters,json=deriveFromChapters,proto3" json:"derive_from_chapters,omitempty"` // trust chapters titled "Intro"/"Credits"; default true
+	AutoDetectOnScan   bool                 `protobuf:"varint,7,opt,name=auto_detect_on_scan,json=autoDetectOnScan,proto3" json:"auto_detect_on_scan,omitempty"`     // default false
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -878,7 +884,7 @@ func (x *MarkerSettings) GetAutoDetectOnScan() bool {
 
 type SearchSettings struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
-	FuzzyEnabled    bool                   `protobuf:"varint,1,opt,name=fuzzy_enabled,json=fuzzyEnabled,proto3" json:"fuzzy_enabled,omitempty"`
+	FuzzyEnabled    bool                   `protobuf:"varint,1,opt,name=fuzzy_enabled,json=fuzzyEnabled,proto3" json:"fuzzy_enabled,omitempty"`            // default true
 	MaxEditDistance int32                  `protobuf:"varint,2,opt,name=max_edit_distance,json=maxEditDistance,proto3" json:"max_edit_distance,omitempty"` // hard cap, default 2
 	IndexFilePaths  bool                   `protobuf:"varint,3,opt,name=index_file_paths,json=indexFilePaths,proto3" json:"index_file_paths,omitempty"`    // default true
 	IndexOverviews  bool                   `protobuf:"varint,4,opt,name=index_overviews,json=indexOverviews,proto3" json:"index_overviews,omitempty"`      // default true; largest index contributor
@@ -954,19 +960,19 @@ func (x *SearchSettings) GetSuggestLimit() int32 {
 
 type TranscriptionSettings struct {
 	state         protoimpl.MessageState             `protogen:"open.v1"`
-	Enabled       bool                               `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	Model         TranscriptionSettings_WhisperModel `protobuf:"varint,2,opt,name=model,proto3,enum=fractal.v1.TranscriptionSettings_WhisperModel" json:"model,omitempty"`
-	CustomModelId string                             `protobuf:"bytes,3,opt,name=custom_model_id,json=customModelId,proto3" json:"custom_model_id,omitempty"` // model name or path when model = CUSTOM
+	Enabled       bool                               `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`                                                // default false
+	Model         TranscriptionSettings_WhisperModel `protobuf:"varint,2,opt,name=model,proto3,enum=fractal.v1.TranscriptionSettings_WhisperModel" json:"model,omitempty"` // default BASE
+	CustomModelId string                             `protobuf:"bytes,3,opt,name=custom_model_id,json=customModelId,proto3" json:"custom_model_id,omitempty"`              // model name or path when model = CUSTOM; required then
 	// "" = auto-detect. Forcing a language is faster and avoids misdetection on
 	// films that open with foreign-language dialogue.
-	LanguageCode string `protobuf:"bytes,4,opt,name=language_code,json=languageCode,proto3" json:"language_code,omitempty"`
+	LanguageCode string `protobuf:"bytes,4,opt,name=language_code,json=languageCode,proto3" json:"language_code,omitempty"` // default ""
 	// Required for high-quality alignment; costs runtime and output size.
-	WordTimestamps    bool                              `protobuf:"varint,5,opt,name=word_timestamps,json=wordTimestamps,proto3" json:"word_timestamps,omitempty"`
-	Device            TranscriptionSettings_Device      `protobuf:"varint,6,opt,name=device,proto3,enum=fractal.v1.TranscriptionSettings_Device" json:"device,omitempty"`
-	ComputeType       TranscriptionSettings_ComputeType `protobuf:"varint,7,opt,name=compute_type,json=computeType,proto3,enum=fractal.v1.TranscriptionSettings_ComputeType" json:"compute_type,omitempty"`
-	VadFilter         bool                              `protobuf:"varint,8,opt,name=vad_filter,json=vadFilter,proto3" json:"vad_filter,omitempty"` // voice-activity detection; skips silence
-	BeamSize          int32                             `protobuf:"varint,9,opt,name=beam_size,json=beamSize,proto3" json:"beam_size,omitempty"`
-	MaxSourceDuration *durationpb.Duration              `protobuf:"bytes,10,opt,name=max_source_duration,json=maxSourceDuration,proto3" json:"max_source_duration,omitempty"` // guard against runaway inputs
+	WordTimestamps    bool                              `protobuf:"varint,5,opt,name=word_timestamps,json=wordTimestamps,proto3" json:"word_timestamps,omitempty"`                                          // default true
+	Device            TranscriptionSettings_Device      `protobuf:"varint,6,opt,name=device,proto3,enum=fractal.v1.TranscriptionSettings_Device" json:"device,omitempty"`                                   // default AUTO
+	ComputeType       TranscriptionSettings_ComputeType `protobuf:"varint,7,opt,name=compute_type,json=computeType,proto3,enum=fractal.v1.TranscriptionSettings_ComputeType" json:"compute_type,omitempty"` // default FLOAT16
+	VadFilter         bool                              `protobuf:"varint,8,opt,name=vad_filter,json=vadFilter,proto3" json:"vad_filter,omitempty"`                                                         // voice-activity detection; skips silence; default true
+	BeamSize          int32                             `protobuf:"varint,9,opt,name=beam_size,json=beamSize,proto3" json:"beam_size,omitempty"`                                                            // default 5
+	MaxSourceDuration *durationpb.Duration              `protobuf:"bytes,10,opt,name=max_source_duration,json=maxSourceDuration,proto3" json:"max_source_duration,omitempty"`                               // guard against runaway inputs, default 6h
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -1073,15 +1079,15 @@ func (x *TranscriptionSettings) GetMaxSourceDuration() *durationpb.Duration {
 
 type SubtitleSettings struct {
 	state                            protoimpl.MessageState `protogen:"open.v1"`
-	ExtractEmbeddedOnScan            bool                   `protobuf:"varint,1,opt,name=extract_embedded_on_scan,json=extractEmbeddedOnScan,proto3" json:"extract_embedded_on_scan,omitempty"`
-	ImportSidecarFiles               bool                   `protobuf:"varint,2,opt,name=import_sidecar_files,json=importSidecarFiles,proto3" json:"import_sidecar_files,omitempty"`
-	SidecarExtensions                []string               `protobuf:"bytes,3,rep,name=sidecar_extensions,json=sidecarExtensions,proto3" json:"sidecar_extensions,omitempty"`                  // default ".srt", ".ass", ".vtt"
-	PreferredLanguageCodes           []string               `protobuf:"bytes,4,rep,name=preferred_language_codes,json=preferredLanguageCodes,proto3" json:"preferred_language_codes,omitempty"` // which embedded streams to extract
-	AutoAlignOnImport                bool                   `protobuf:"varint,5,opt,name=auto_align_on_import,json=autoAlignOnImport,proto3" json:"auto_align_on_import,omitempty"`
-	AutoAlignOnTranscriptionComplete bool                   `protobuf:"varint,6,opt,name=auto_align_on_transcription_complete,json=autoAlignOnTranscriptionComplete,proto3" json:"auto_align_on_transcription_complete,omitempty"`
-	MinAlignmentConfidence           float64                `protobuf:"fixed64,7,opt,name=min_alignment_confidence,json=minAlignmentConfidence,proto3" json:"min_alignment_confidence,omitempty"` // default 0.75
-	MaxAutoOffset                    *durationpb.Duration   `protobuf:"bytes,8,opt,name=max_auto_offset,json=maxAutoOffset,proto3" json:"max_auto_offset,omitempty"`                              // default 300s
-	AllowRateAdjustmentByDefault     bool                   `protobuf:"varint,9,opt,name=allow_rate_adjustment_by_default,json=allowRateAdjustmentByDefault,proto3" json:"allow_rate_adjustment_by_default,omitempty"`
+	ExtractEmbeddedOnScan            bool                   `protobuf:"varint,1,opt,name=extract_embedded_on_scan,json=extractEmbeddedOnScan,proto3" json:"extract_embedded_on_scan,omitempty"`                                    // default true
+	ImportSidecarFiles               bool                   `protobuf:"varint,2,opt,name=import_sidecar_files,json=importSidecarFiles,proto3" json:"import_sidecar_files,omitempty"`                                               // default true
+	SidecarExtensions                []string               `protobuf:"bytes,3,rep,name=sidecar_extensions,json=sidecarExtensions,proto3" json:"sidecar_extensions,omitempty"`                                                     // default ".srt", ".ass", ".vtt"
+	PreferredLanguageCodes           []string               `protobuf:"bytes,4,rep,name=preferred_language_codes,json=preferredLanguageCodes,proto3" json:"preferred_language_codes,omitempty"`                                    // which embedded streams to extract; default [] (all)
+	AutoAlignOnImport                bool                   `protobuf:"varint,5,opt,name=auto_align_on_import,json=autoAlignOnImport,proto3" json:"auto_align_on_import,omitempty"`                                                // default true
+	AutoAlignOnTranscriptionComplete bool                   `protobuf:"varint,6,opt,name=auto_align_on_transcription_complete,json=autoAlignOnTranscriptionComplete,proto3" json:"auto_align_on_transcription_complete,omitempty"` // default true
+	MinAlignmentConfidence           float64                `protobuf:"fixed64,7,opt,name=min_alignment_confidence,json=minAlignmentConfidence,proto3" json:"min_alignment_confidence,omitempty"`                                  // default 0.75
+	MaxAutoOffset                    *durationpb.Duration   `protobuf:"bytes,8,opt,name=max_auto_offset,json=maxAutoOffset,proto3" json:"max_auto_offset,omitempty"`                                                               // default 300s
+	AllowRateAdjustmentByDefault     bool                   `protobuf:"varint,9,opt,name=allow_rate_adjustment_by_default,json=allowRateAdjustmentByDefault,proto3" json:"allow_rate_adjustment_by_default,omitempty"`             // default false
 	unknownFields                    protoimpl.UnknownFields
 	sizeCache                        protoimpl.SizeCache
 }
@@ -1181,8 +1187,8 @@ func (x *SubtitleSettings) GetAllowRateAdjustmentByDefault() bool {
 
 type WorkerSettings struct {
 	state                    protoimpl.MessageState `protogen:"open.v1"`
-	EnableBuiltinWorker      bool                   `protobuf:"varint,1,opt,name=enable_builtin_worker,json=enableBuiltinWorker,proto3" json:"enable_builtin_worker,omitempty"` // run a worker in the server process
-	BuiltinWorkerMaxTasks    int32                  `protobuf:"varint,2,opt,name=builtin_worker_max_tasks,json=builtinWorkerMaxTasks,proto3" json:"builtin_worker_max_tasks,omitempty"`
+	EnableBuiltinWorker      bool                   `protobuf:"varint,1,opt,name=enable_builtin_worker,json=enableBuiltinWorker,proto3" json:"enable_builtin_worker,omitempty"`               // run a worker in the server process; default true
+	BuiltinWorkerMaxTasks    int32                  `protobuf:"varint,2,opt,name=builtin_worker_max_tasks,json=builtinWorkerMaxTasks,proto3" json:"builtin_worker_max_tasks,omitempty"`       // default 1
 	LeaseDuration            *durationpb.Duration   `protobuf:"bytes,3,opt,name=lease_duration,json=leaseDuration,proto3" json:"lease_duration,omitempty"`                                    // default 60s
 	HeartbeatInterval        *durationpb.Duration   `protobuf:"bytes,4,opt,name=heartbeat_interval,json=heartbeatInterval,proto3" json:"heartbeat_interval,omitempty"`                        // default 15s
 	EphemeralRegistrationTtl *durationpb.Duration   `protobuf:"bytes,5,opt,name=ephemeral_registration_ttl,json=ephemeralRegistrationTtl,proto3" json:"ephemeral_registration_ttl,omitempty"` // default 120s
@@ -1273,10 +1279,10 @@ func (x *WorkerSettings) GetMaxLeaseExtensions() int32 {
 
 type ScanSettings struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
-	ScanOnStartup   bool                   `protobuf:"varint,1,opt,name=scan_on_startup,json=scanOnStartup,proto3" json:"scan_on_startup,omitempty"`
-	ScanInterval    *durationpb.Duration   `protobuf:"bytes,2,opt,name=scan_interval,json=scanInterval,proto3" json:"scan_interval,omitempty"`
-	WatchFilesystem bool                   `protobuf:"varint,3,opt,name=watch_filesystem,json=watchFilesystem,proto3" json:"watch_filesystem,omitempty"`
-	IgnoredPatterns []string               `protobuf:"bytes,4,rep,name=ignored_patterns,json=ignoredPatterns,proto3" json:"ignored_patterns,omitempty"`
+	ScanOnStartup   bool                   `protobuf:"varint,1,opt,name=scan_on_startup,json=scanOnStartup,proto3" json:"scan_on_startup,omitempty"`     // default true
+	ScanInterval    *durationpb.Duration   `protobuf:"bytes,2,opt,name=scan_interval,json=scanInterval,proto3" json:"scan_interval,omitempty"`           // 0 = no periodic scan; default 6h
+	WatchFilesystem bool                   `protobuf:"varint,3,opt,name=watch_filesystem,json=watchFilesystem,proto3" json:"watch_filesystem,omitempty"` // default false
+	IgnoredPatterns []string               `protobuf:"bytes,4,rep,name=ignored_patterns,json=ignoredPatterns,proto3" json:"ignored_patterns,omitempty"`  // default []; the syntax is the scanner's (§6)
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -1341,11 +1347,11 @@ func (x *ScanSettings) GetIgnoredPatterns() []string {
 
 type ImageCacheSettings struct {
 	state                protoimpl.MessageState `protogen:"open.v1"`
-	Path                 string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
-	MaxSizeBytes         int64                  `protobuf:"varint,2,opt,name=max_size_bytes,json=maxSizeBytes,proto3" json:"max_size_bytes,omitempty"`
-	DownloadOnScan       bool                   `protobuf:"varint,3,opt,name=download_on_scan,json=downloadOnScan,proto3" json:"download_on_scan,omitempty"`
-	CachedTypes          []Image_Type           `protobuf:"varint,4,rep,packed,name=cached_types,json=cachedTypes,proto3,enum=fractal.v1.Image_Type" json:"cached_types,omitempty"`
-	AllowAnonymousImages bool                   `protobuf:"varint,5,opt,name=allow_anonymous_images,json=allowAnonymousImages,proto3" json:"allow_anonymous_images,omitempty"` // default true (§10.4)
+	Path                 string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`                                                                     // "" = <data dir>/images; otherwise a clean absolute path
+	MaxSizeBytes         int64                  `protobuf:"varint,2,opt,name=max_size_bytes,json=maxSizeBytes,proto3" json:"max_size_bytes,omitempty"`                              // 0 = unlimited
+	DownloadOnScan       bool                   `protobuf:"varint,3,opt,name=download_on_scan,json=downloadOnScan,proto3" json:"download_on_scan,omitempty"`                        // default true
+	CachedTypes          []Image_Type           `protobuf:"varint,4,rep,packed,name=cached_types,json=cachedTypes,proto3,enum=fractal.v1.Image_Type" json:"cached_types,omitempty"` // default [POSTER, BACKDROP, LOGO, STILL, PROFILE]
+	AllowAnonymousImages bool                   `protobuf:"varint,5,opt,name=allow_anonymous_images,json=allowAnonymousImages,proto3" json:"allow_anonymous_images,omitempty"`      // default true (§10.4)
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }

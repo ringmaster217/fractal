@@ -136,7 +136,7 @@ Every resource carries `id` instead of `name`.
 - **Transcripts:** singleton per item, no ID.
 - **Client-assignable via `?id=`:** libraries, storage locations, transcode profiles, worker pools, persistent workers. Makes configuration reproducible from a file.
 
-IDs match `^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$` and are immutable. `me` is reserved in `users`; `-` is the AIP-159 wildcard everywhere. `trickplay`, `transcript`, and `subtitles` are reserved in `transcodeProfiles`, because a profile ID names a directory and a delivery path beside them (§10.1).
+IDs match `^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$` and are immutable. `me` is reserved in `users`; `-` is the AIP-159 wildcard everywhere. `trickplay`, `transcript`, and `subtitles` are reserved in `transcodeProfiles`, because a profile ID names a directory and a delivery path beside them (§10.1). So is any profile ID ending in `-a` and digits, such as `aac-a1`: audio is stored in `{profile}-a{streamIndex}/`, where it would share a directory with stream 1 of `aac`. Both rules ignore case, and no two profile IDs may differ only in case (`HD` beside `hd` is `ALREADY_EXISTS`), because directories collide on a case-insensitive filesystem. Lookups of a profile still match its ID exactly.
 
 **Convenience alias.** `GET /v1/episodes/{episode}` and all `/v1/episodes/{episode}/…` sub-paths mirror the canonical hierarchical path. Writes to episode *fields* go through the canonical path; sub-collections (`subtitles`, `transcript`, `dash`) are addressed **only** through the flat form, because a 3-segment parent prefix on a media-delivery URL is unworkable.
 
@@ -1798,12 +1798,15 @@ Production is a `TRICKPLAY` task (§8.3) with a `TrickplaySpec` snapshot, defaul
 
 ```proto
 message Settings {
+  // 1 to 100 characters. The same value as ServerInfo.server_name: setup writes it.
   string server_name       = 1;
-  string metadata_language = 2;
-  string metadata_region   = 3;
+  string metadata_language = 2;   // language tag, default "en"
+  string metadata_region   = 3;   // "" or two letters, stored upper-case; default "US"
 
+  // Write-only: never returned, and never logged. An empty value in the mask removes the key.
   string tmdb_api_key      = 4 [(google.api.field_behavior) = INPUT_ONLY];
   bool   tmdb_api_key_set  = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // "…" and the last 4 characters of a key of 12 or more characters; otherwise "".
   string tmdb_api_key_hint = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   TranscodingSettings   transcoding   = 7;
@@ -1828,14 +1831,24 @@ message Settings {
 | `GetSettings` | `GET /v1/settings` |
 | `UpdateSettings` | `PATCH /v1/settings?updateMask=…` |
 
+**Defaults.** A new server has every default marked in §7.2–§7.6, and every sub-message is always present in a response. `GetSettings` and `UpdateSettings` need `SERVER_MANAGE`.
+
+**Unset means default.** Proto3 cannot tell an unset field from zero, and a masked field that the body leaves out is reset (§2.1). So when an update replaces a sub-message, each number, duration, enum and list in it that the body leaves unset takes its default, where the default is not zero: `updateMask=playback` with only `maxConcurrentStreamsTotal` keeps the session timeouts. Zero stays zero where it means something: the caps (0 = unlimited), `scanInterval` (0 = no periodic scan), `maxLeaseExtensions` and `imageCache.maxSizeBytes`. Booleans cannot be normalised and become `false`, so a client changes a flag by masking the leaf (`updateMask=trickplay.enabled`), as §13 does. A negative number is `INVALID_ARGUMENT`, except in `auth`, where a value of 0 or less means the default (§7.6).
+
+**Validation.** Each number and duration has a range; a value outside it is `INVALID_ARGUMENT` naming the field (`settings.transcoding.segmentDuration`), and nothing is written. Details that matter to a client: `transcoding.defaultProfileIds` must name existing `VIDEO` profiles and `defaultAudioProfileIds` existing `AUDIO` profiles, each without duplicates; `defaultStorageLocationId` is required when the placement policy is `FIXED`; `hardwareAcceleration` with a `mode` other than `DISABLED` needs `hardwareDecode` or `hardwareEncode` on, since otherwise no hardware would be used; subtitle sidecar extensions are among `.srt`, `.vtt`, `.ass` and `.ssa`; `imageCache.path` is empty or a clean absolute path. `validateOnly` validates fully and writes nothing. A stale `etag` is `ABORTED`, and an update that changes nothing leaves the `etag` as it was.
+
+**The TMDB key.** `tmdbApiKey` is accepted in an update and never returned or logged: responses carry `tmdbApiKeySet` and `tmdbApiKeyHint` instead. It is 1 to 1024 printable ASCII characters, or empty (with the field in the mask) to remove it. It is stored in plain text, apart from the rest of the settings, because the server has to send it to TMDB; an export (§7.10) must leave it out.
+
+**Server name.** `serverName` and `ServerInfo.serverName` are one value: setup sets it, and `UpdateSettings` changes it.
+
 ### 7.2 TranscodingSettings
 
 ```proto
 message TranscodingSettings {
   // Caps on jobs with a live lease, and on live leases, across all workers.
   // The server grants no lease that would exceed either. 0 = unlimited.
-  int32  max_concurrent_jobs  = 1;
-  int32  max_concurrent_tasks = 2;
+  int32  max_concurrent_jobs  = 1;   // default 0
+  int32  max_concurrent_tasks = 2;   // default 0
 
   enum StoragePlacementPolicy {
     STORAGE_PLACEMENT_POLICY_UNSPECIFIED = 0;
@@ -1849,20 +1862,20 @@ message TranscodingSettings {
 
   // Used only when storage_placement_policy = FIXED, and as the tie-break
   // location when two candidates are equally free under MOST_AVAILABLE_BYTES.
-  string default_storage_location_id = 3;
+  string default_storage_location_id = 3;   // default ""; required when the policy is FIXED
 
   repeated string default_profile_ids = 4;   // seeded video profiles (§7.8)
-  int32  default_task_max_attempts = 5;
-  google.protobuf.Duration segment_duration = 6;
-  // Applies when an item's source file goes missing (§7.7).
+  int32  default_task_max_attempts = 5;      // default 3
+  google.protobuf.Duration segment_duration = 6;   // default 6s
+  // Applies when an item's source file goes missing (§7.7). Default false.
   bool   delete_renditions_on_source_removal = 7;
 
   HardwareAccelerationSettings hardware_acceleration = 8;
 
   // Task types included in every job created without an explicit choice.
-  bool include_transcription_by_default    = 9;
-  bool include_trickplay_by_default        = 10;
-  bool include_marker_detection_by_default = 11;
+  bool include_transcription_by_default    = 9;    // default false
+  bool include_trickplay_by_default        = 10;   // default true
+  bool include_marker_detection_by_default = 11;   // default true
 
   // Audio profiles applied to every job. Separate from default_profile_ids
   // because a ladder change and an audio-encoding change are different
@@ -1876,11 +1889,11 @@ message TranscodingSettings {
 ```proto
 message PlaybackSettings {
   // 0 = unlimited. Overridable per user by User.max_concurrent_streams.
-  int32 max_concurrent_streams_per_user = 1;
-  int32 max_concurrent_streams_total    = 2;
+  int32 max_concurrent_streams_per_user = 1;   // default 0
+  int32 max_concurrent_streams_total    = 2;   // default 0
 
   // On hitting a per-user limit: terminate the least recently active session
-  // instead of rejecting the new one (§5.6.3).
+  // instead of rejecting the new one (§5.6.3). Default false.
   bool terminate_oldest_on_limit = 3;
 
   google.protobuf.Duration session_idle_timeout = 4;   // → IDLE,  default 60s
@@ -1889,7 +1902,7 @@ message PlaybackSettings {
 }
 
 message TrickplaySettings {
-  bool enabled = 1;
+  bool enabled = 1;                        // default true
   google.protobuf.Duration interval = 2;   // default 10s
   repeated int32 widths = 3;               // default [320]
   string image_format = 4;                 // "jpeg" (default) | "webp"
@@ -1899,19 +1912,19 @@ message TrickplaySettings {
 }
 
 message MarkerSettings {
-  bool enabled = 1;
+  bool enabled = 1;                        // default true
   repeated Marker.Type detect_types = 2;   // default [INTRO, CREDITS]
   double min_confidence = 3;               // below this, no marker is written; default 0.7
   // Shortest and longest an INTRO may plausibly be; a 4-second or 9-minute
   // "intro" is a correlation artifact, not an intro.
   google.protobuf.Duration min_intro_duration = 4;   // default 10s
   google.protobuf.Duration max_intro_duration = 5;   // default 300s
-  bool derive_from_chapters = 6;           // trust chapters titled "Intro"/"Credits"
-  bool auto_detect_on_scan = 7;
+  bool derive_from_chapters = 6;           // trust chapters titled "Intro"/"Credits"; default true
+  bool auto_detect_on_scan = 7;            // default false
 }
 
 message SearchSettings {
-  bool   fuzzy_enabled = 1;
+  bool   fuzzy_enabled = 1;                // default true
   int32  max_edit_distance = 2;            // hard cap, default 2
   bool   index_file_paths = 3;             // default true
   bool   index_overviews = 4;              // default true; largest index contributor
@@ -1949,7 +1962,7 @@ effective_available_bytes = available_bytes − reserved_bytes − pending_bytes
 
 ```proto
 message TranscriptionSettings {
-  bool enabled = 1;
+  bool enabled = 1;                // default false
 
   enum WhisperModel {
     WHISPER_MODEL_UNSPECIFIED = 0;
@@ -1961,24 +1974,24 @@ message TranscriptionSettings {
     DISTIL_LARGE_V3 = 12;
     CUSTOM = 13;   // use custom_model_id
   }
-  WhisperModel model = 2;
-  string custom_model_id = 3;      // model name or path when model = CUSTOM
+  WhisperModel model = 2;          // default BASE
+  string custom_model_id = 3;      // model name or path when model = CUSTOM; required then
 
   // "" = auto-detect. Forcing a language is faster and avoids misdetection on
   // films that open with foreign-language dialogue.
-  string language_code = 4;
+  string language_code = 4;   // default ""
 
-  // Required for high-quality alignment; costs runtime and output size.
+  // Required for high-quality alignment; costs runtime and output size. Default true.
   bool word_timestamps = 5;
 
   enum Device { DEVICE_UNSPECIFIED = 0; AUTO = 1; CPU = 2; CUDA = 3; }
-  Device device = 6;
+  Device device = 6;               // default AUTO
   enum ComputeType { COMPUTE_TYPE_UNSPECIFIED = 0; FLOAT32 = 1; FLOAT16 = 2; INT8_FLOAT16 = 3; INT8 = 4; }
-  ComputeType compute_type = 7;
+  ComputeType compute_type = 7;    // default FLOAT16
 
-  bool  vad_filter = 8;            // voice-activity detection; skips silence
-  int32 beam_size = 9;
-  google.protobuf.Duration max_source_duration = 10;   // guard against runaway inputs
+  bool  vad_filter = 8;            // voice-activity detection; skips silence; default true
+  int32 beam_size = 9;             // default 5
+  google.protobuf.Duration max_source_duration = 10;   // guard against runaway inputs, default 6h
 }
 ```
 
@@ -1990,16 +2003,16 @@ Workers advertise which models they hold locally (§9.3). A transcription task r
 
 ```proto
 message SubtitleSettings {
-  bool extract_embedded_on_scan = 1;
-  bool import_sidecar_files = 2;
+  bool extract_embedded_on_scan = 1;              // default true
+  bool import_sidecar_files = 2;                  // default true
   repeated string sidecar_extensions = 3;         // default ".srt", ".ass", ".vtt"
-  repeated string preferred_language_codes = 4;   // which embedded streams to extract
+  repeated string preferred_language_codes = 4;   // which embedded streams to extract; default [] (all)
 
-  bool   auto_align_on_import = 5;
-  bool   auto_align_on_transcription_complete = 6;
+  bool   auto_align_on_import = 5;                // default true
+  bool   auto_align_on_transcription_complete = 6;   // default true
   double min_alignment_confidence = 7;            // default 0.75
   google.protobuf.Duration max_auto_offset = 8;   // default 300s
-  bool   allow_rate_adjustment_by_default = 9;
+  bool   allow_rate_adjustment_by_default = 9;    // default false
 }
 ```
 
@@ -2013,6 +2026,8 @@ message HardwareAccelerationSettings {
     PREFERRED = 2;   // use hardware when available, fall back to software
     REQUIRED  = 3;   // only schedule to workers with a matching accelerator
   }
+  // Default DISABLED on the server. Required on a profile's override. When it is
+  // not DISABLED, hardware_decode or hardware_encode must be true.
   Mode mode = 1;
 
   enum Backend {
@@ -2027,17 +2042,17 @@ message HardwareAccelerationSettings {
   // workers configure their own device locally.
   string device = 3;
 
-  bool hardware_decode = 4;
-  bool hardware_encode = 5;
-  bool allow_software_fallback = 6;   // ignored when mode = REQUIRED
+  bool hardware_decode = 4;           // default true
+  bool hardware_encode = 5;           // default true
+  bool allow_software_fallback = 6;   // ignored when mode = REQUIRED; default true
 
   // Restrict hardware use to specific output codecs. Hardware AV1 is scarce and
   // hardware H.264 at low bitrates is often visibly worse than x264, so operators
   // routinely want hardware for some codecs and software for others.
   repeated VideoEncodeSpec.Codec hardware_codecs = 7;
 
-  bool  tonemap_on_gpu = 8;           // HDR→SDR on the GPU
-  int32 max_concurrent_sessions = 9;  // consumer NVENC caps concurrent sessions
+  bool  tonemap_on_gpu = 8;           // HDR→SDR on the GPU; default false
+  int32 max_concurrent_sessions = 9;  // consumer NVENC caps concurrent sessions; 0 = no cap
 }
 ```
 
@@ -2145,8 +2160,8 @@ A settings UI should offer `STALE` options annotated with their `lastSeenTime` (
 
 ```proto
 message WorkerSettings {
-  bool  enable_builtin_worker = 1;         // run a worker in the server process
-  int32 builtin_worker_max_tasks = 2;
+  bool  enable_builtin_worker = 1;         // run a worker in the server process; default true
+  int32 builtin_worker_max_tasks = 2;      // default 1
   google.protobuf.Duration lease_duration = 3;              // default 60s
   google.protobuf.Duration heartbeat_interval = 4;          // default 15s
   google.protobuf.Duration ephemeral_registration_ttl = 5;  // default 120s
@@ -2155,15 +2170,17 @@ message WorkerSettings {
 }
 
 message ScanSettings {
-  bool scan_on_startup = 1;
-  google.protobuf.Duration scan_interval = 2;
-  bool watch_filesystem = 3;
-  repeated string ignored_patterns = 4;
+  bool scan_on_startup = 1;                         // default true
+  google.protobuf.Duration scan_interval = 2;       // 0 = no periodic scan; default 6h
+  bool watch_filesystem = 3;                        // default false
+  repeated string ignored_patterns = 4;             // default []; the syntax is the scanner's (§6)
 }
 
 message ImageCacheSettings {
-  string path = 1; int64 max_size_bytes = 2; bool download_on_scan = 3;
-  repeated Image.Type cached_types = 4;
+  string path = 1;                  // "" = <data dir>/images; otherwise a clean absolute path
+  int64 max_size_bytes = 2;         // 0 = unlimited
+  bool download_on_scan = 3;        // default true
+  repeated Image.Type cached_types = 4;   // default [POSTER, BACKDROP, LOGO, STILL, PROFILE]
   bool allow_anonymous_images = 5;   // default true (§10.4)
 }
 
@@ -2251,7 +2268,9 @@ message StorageLocation {
 
 ```proto
 message TranscodeProfile {
-  string id = 1; string display_name = 2; string description = 3; bool enabled = 4;
+  string id = 1;            // client-assigned with ?id=; unique regardless of case
+  string display_name = 2;  // a blank one becomes the ID
+  string description = 3; bool enabled = 4;
 
   enum Kind { KIND_UNSPECIFIED = 0; VIDEO = 1; AUDIO = 2; }
   Kind kind = 15 [(google.api.field_behavior) = REQUIRED,
@@ -2356,9 +2375,20 @@ Tasks store an immutable snapshot of the profile at creation, so profile edits n
 
 A profile is required to carry exactly one of `video` or `audio` — submitting both, or neither, is rejected with `INVALID_ARGUMENT` rather than guessed at. A ladder of N rungs is therefore N video profiles plus, typically, one audio profile referenced by every job: the audio encode is declared once instead of once per rung, so adding a 1440p rung to a ladder does not silently re-specify — or re-encode — the Japanese audio track.
 
-The IDs `trickplay`, `transcript`, and `subtitles` are reserved (§10.1); `CreateTranscodeProfile` rejects them with `INVALID_ARGUMENT`.
+`?id=` is required on `CreateTranscodeProfile`: there is no prefix to generate one from. The IDs `trickplay`, `transcript`, and `subtitles` are reserved (§10.1), in any case, as is any ID ending in `-a` and digits (§1.3); `CreateTranscodeProfile` rejects them with `INVALID_ARGUMENT`. An ID equal to an existing one in any case is `ALREADY_EXISTS`. `kind` is required and cannot change. A `VIDEO` profile has `video` and may not have `audio` or `audio_tracks`; an `AUDIO` profile has `audio`, may not have `video` or `dynamic_range_handling`, and `audio_tracks` defaults to `{ mode: ALL }`. A blank `display_name` becomes the ID; an unset `dynamic_range_handling` on a `VIDEO` profile becomes `PASSTHROUGH_OR_TONEMAP`. Encoder names, presets, pixel formats, profiles and levels are passed to ffmpeg as arguments, so each is empty or letters, digits, `_` and `.`, starting with a letter or digit. A `hardware_acceleration_override` needs its `mode`, and follows the rule of §7.5 on decode and encode. `rendition_count` is 0 until renditions exist (§8). The `etag` changes with every edit, and also when a profile is deleted and created again under the same ID.
 
-**Seeded profiles.** On first start the server creates the video profiles `1080p-h264`, `720p-h264`, and `480p-h264` and the audio profile `aac-stereo`, and makes them the defaults in `default_profile_ids` and `default_audio_profile_ids`, so a new server can encode without any configuration. They are ordinary profiles: they can be edited or deleted, and a deleted one is not recreated.
+`GetTranscodeProfile` and `ListTranscodeProfiles` need `TRANSCODE_MANAGE`; create, update and delete need `SERVER_MANAGE`. The list filters and sorts by `id`, `displayName`, `kind`, `enabled`, `createTime` and `updateTime`, and sorts by `id` unless told otherwise.
+
+**Seeded profiles.** On first start the server creates the video profiles `1080p-h264`, `720p-h264`, and `480p-h264` and the audio profile `aac-stereo`, and makes them the defaults in `default_profile_ids` and `default_audio_profile_ids`, so a new server can encode without any configuration. They are ordinary profiles: they can be edited or deleted, and a deleted one is not recreated. Deleting a profile removes its ID from `default_profile_ids` and `default_audio_profile_ids` in the same transaction.
+
+| ID | Display name | Encoding | `skip_if_source_smaller` |
+|---|---|---|---|
+| `1080p-h264` | 1080p H.264 | 1920×1080, 6 Mb/s, at most 9 Mb/s | true |
+| `720p-h264` | 720p H.264 | 1280×720, 3 Mb/s, at most 4.5 Mb/s | true |
+| `480p-h264` | 480p H.264 | 854×480, 1.2 Mb/s, at most 1.8 Mb/s | false: every source gets a rendition |
+| `aac-stereo` | AAC stereo | AAC (`aac`), 160 kb/s, 2 channels, 48 kHz; `audio_tracks: { mode: ALL }`, commentary excluded | false |
+
+The video profiles use `libx264`, preset `medium`, profile `high`, pixel format `yuv420p`, no CRF, per-segment files, and `dynamic_range_handling: TONEMAP`: an SDR H.264 ladder.
 
 ### 7.9 Filesystem inspection
 
@@ -3771,7 +3801,8 @@ POST  /v1/libraries?id=tv-main
 POST /v1/workers?id=gpu-tower            → registrationToken (persistent, one instance)
 POST /v1/workerPools?id=k8s-pool         → enrollmentToken (mount as a k8s Secret)
 GET  /v1/transcodeCapabilities           → what codecs, accelerators, whisper models exist
-PATCH /v1/settings?updateMask=transcoding.hardwareAcceleration
+PATCH /v1/settings?updateMask=transcoding.hardwareAcceleration.mode,transcoding.hardwareAcceleration.allowedBackends,
+      transcoding.hardwareAcceleration.hardwareCodecs,transcoding.hardwareAcceleration.allowSoftwareFallback
       { "transcoding": { "hardwareAcceleration": { "mode": "PREFERRED",
         "allowedBackends": ["NVENC"], "hardwareCodecs": ["H264"], "allowSoftwareFallback": true } } }
 ```

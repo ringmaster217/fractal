@@ -10,10 +10,9 @@ import (
 const (
 	// MetaServerID is the stable, public ID of this server (ServerInfo.server_id).
 	MetaServerID = "server_id"
-	// MetaServerName is the only copy of the server's name. Setup writes it and
-	// ServerInfo reads it. The Settings task must make Settings.server_name read
-	// and write this value (or migrate it into its own row), not add a second
-	// copy.
+	// MetaServerName is the only copy of the server's name. Setup writes it,
+	// ServerInfo reads it, and Settings.server_name reads and writes it
+	// (package settings): there is no second copy.
 	MetaServerName = "server_name"
 	// MetaTokenSigningKey is the base64 key that signs access tokens. It is a
 	// secret: an export must never include it.
