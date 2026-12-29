@@ -17,6 +17,9 @@ export const file_fractal_v1_encoding: GenFile = /*@__PURE__*/
  */
 export type HardwareAccelerationSettings = Message<"fractal.v1.HardwareAccelerationSettings"> & {
   /**
+   * Default DISABLED on the server. Required on a profile's override. When it is not
+   * DISABLED, hardware_decode or hardware_encode must be true.
+   *
    * @generated from field: fractal.v1.HardwareAccelerationSettings.Mode mode = 1;
    */
   mode: HardwareAccelerationSettings_Mode;
@@ -38,17 +41,21 @@ export type HardwareAccelerationSettings = Message<"fractal.v1.HardwareAccelerat
   device: string;
 
   /**
+   * default true
+   *
    * @generated from field: bool hardware_decode = 4;
    */
   hardwareDecode: boolean;
 
   /**
+   * default true
+   *
    * @generated from field: bool hardware_encode = 5;
    */
   hardwareEncode: boolean;
 
   /**
-   * ignored when mode = REQUIRED
+   * ignored when mode = REQUIRED; default true
    *
    * @generated from field: bool allow_software_fallback = 6;
    */
@@ -64,14 +71,14 @@ export type HardwareAccelerationSettings = Message<"fractal.v1.HardwareAccelerat
   hardwareCodecs: VideoEncodeSpec_Codec[];
 
   /**
-   * HDR→SDR on the GPU
+   * HDR→SDR on the GPU; default false
    *
    * @generated from field: bool tonemap_on_gpu = 8;
    */
   tonemapOnGpu: boolean;
 
   /**
-   * consumer NVENC caps concurrent sessions
+   * consumer NVENC caps concurrent sessions; 0 = no cap
    *
    * @generated from field: int32 max_concurrent_sessions = 9;
    */

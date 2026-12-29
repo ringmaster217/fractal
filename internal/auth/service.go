@@ -110,16 +110,23 @@ func DefaultSettings() *fractalv1.AuthSettings {
 // tell unset from zero, so zero must never switch lockout or the password
 // minimum off.
 func (s *Service) settings(ctx context.Context) (*fractalv1.AuthSettings, error) {
-	out := DefaultSettings()
 	if s.settingsFn == nil {
-		return out, nil
+		return DefaultSettings(), nil
 	}
 	in, err := s.settingsFn(ctx)
 	if err != nil {
 		return nil, internal(err)
 	}
+	return FillSettings(in), nil
+}
+
+// FillSettings returns a copy of in in which every duration and count that is
+// unset or not positive has been replaced by its default. A nil in gives the
+// defaults. The input is not modified.
+func FillSettings(in *fractalv1.AuthSettings) *fractalv1.AuthSettings {
+	out := DefaultSettings()
 	if in == nil {
-		return out, nil
+		return out
 	}
 	for _, d := range []struct{ in, out **durationpb.Duration }{
 		{&in.AccessTokenLifetime, &out.AccessTokenLifetime},
@@ -139,7 +146,7 @@ func (s *Service) settings(ctx context.Context) (*fractalv1.AuthSettings, error)
 		out.MaxFailedSignInAttempts = in.MaxFailedSignInAttempts
 	}
 	out.AllowApiKeys = in.AllowApiKeys
-	return out, nil
+	return out
 }
 
 // AllowAPIKeys reports AuthSettings.allow_api_keys.

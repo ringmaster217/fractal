@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,8 +22,10 @@ import (
 	"github.com/ringmaster217/fractal/internal/auth"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
 	"github.com/ringmaster217/fractal/internal/operation"
+	"github.com/ringmaster217/fractal/internal/settings"
 	"github.com/ringmaster217/fractal/internal/store"
 	"github.com/ringmaster217/fractal/internal/store/storetest"
+	"github.com/ringmaster217/fractal/internal/transcode"
 )
 
 const password = "correct horse"
@@ -52,20 +55,36 @@ type authEnv struct {
 	clock *testClock
 	h     http.Handler
 	ops   *operation.Runner
+	cfg   *settings.Service
 }
 
 type envOptions struct {
+	// settings, when set, overrides the AuthSettings that auth sees.
 	settings func(context.Context) (*fractalv1.AuthSettings, error)
 	routes   func(rt *Router, svc *auth.Service)
+	// log, when set, receives the logs of auth, settings and the requests.
+	log *slog.Logger
 }
 
 func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	t.Helper()
 	db := storetest.Open(t)
 	clock := &testClock{t: time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)}
+	cfg := settings.New(db, settings.Options{
+		Log: eo.log, Now: clock.Now, Seed: transcode.SeedProfiles, Check: transcode.CheckDefaultProfiles,
+	})
+	if err := cfg.Open(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	profiles := transcode.NewProfiles(db, transcode.ProfileOptions{Settings: cfg, Now: clock.Now})
+	authSettings := eo.settings
+	if authSettings == nil {
+		authSettings = cfg.AuthSettings
+	}
 	svc := auth.New(db, auth.Options{
+		Log:      eo.log,
 		Now:      clock.Now,
-		Settings: eo.settings,
+		Settings: authSettings,
 		// Cheap, so that the tests are fast even with the race detector.
 		Hash: auth.HashParams{Memory: 64, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32},
 	})
@@ -82,7 +101,7 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 			t.Error(err)
 		}
 	})
-	opts := Options{DB: db, Auth: svc, Version: "1.2.3", Operations: ops}
+	opts := Options{Log: eo.log, DB: db, Auth: svc, Version: "1.2.3", Operations: ops, Settings: cfg, Profiles: profiles}
 	rt := NewRouter()
 	registerServerInfo(rt, opts)
 	registerAuth(rt, opts)
@@ -90,10 +109,12 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	registerSessions(rt, opts)
 	registerAPIKeys(rt, opts)
 	registerOperations(rt, opts)
+	registerSettings(rt, opts)
+	registerTranscodeProfiles(rt, opts)
 	if eo.routes != nil {
 		eo.routes(rt, svc)
 	}
-	return &authEnv{t: t, db: db, svc: svc, clock: clock, h: Root(opts, rt), ops: ops}
+	return &authEnv{t: t, db: db, svc: svc, clock: clock, h: Root(opts, rt), ops: ops, cfg: cfg}
 }
 
 type response struct {

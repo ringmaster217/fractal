@@ -22,11 +22,15 @@ export const file_fractal_v1_transcode_profile: GenFile = /*@__PURE__*/
  */
 export type TranscodeProfile = Message<"fractal.v1.TranscodeProfile"> & {
   /**
+   * client-assigned with ?id=; unique regardless of case (§1.3, §7.8)
+   *
    * @generated from field: string id = 1;
    */
   id: string;
 
   /**
+   * a blank one becomes the ID
+   *
    * @generated from field: string display_name = 2;
    */
   displayName: string;

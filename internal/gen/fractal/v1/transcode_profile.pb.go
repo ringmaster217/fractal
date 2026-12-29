@@ -183,8 +183,8 @@ func (AudioTrackSelection_Mode) EnumDescriptor() ([]byte, []int) {
 
 type TranscodeProfile struct {
 	state                protoimpl.MessageState                `protogen:"open.v1"`
-	Id                   string                                `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	DisplayName          string                                `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	Id                   string                                `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`                                      // client-assigned with ?id=; unique regardless of case (§1.3, §7.8)
+	DisplayName          string                                `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"` // a blank one becomes the ID
 	Description          string                                `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
 	Enabled              bool                                  `protobuf:"varint,4,opt,name=enabled,proto3" json:"enabled,omitempty"`
 	Kind                 TranscodeProfile_Kind                 `protobuf:"varint,15,opt,name=kind,proto3,enum=fractal.v1.TranscodeProfile_Kind" json:"kind,omitempty"`

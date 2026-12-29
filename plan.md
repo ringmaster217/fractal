@@ -88,8 +88,9 @@ internal/api/           router, codec, errors, one handler file per resource
 internal/store/         SQLite, migrations, queries
 internal/filter/        AIP-160 filters and orderBy, compiled to SQL
 internal/auth/          passwords, tokens, permissions
+internal/settings/      the settings singleton: defaults, validation, change notification
 internal/catalog/       scanner, probing, metadata, images, search
-internal/transcode/     jobs, placement, scheduler, leases
+internal/transcode/     profiles, jobs, placement, scheduler, leases
 internal/worker/        worker runtime, shared by built-in and remote
 internal/delivery/      manifests, segments, playback sessions
 internal/events/        event hub and WebSocket

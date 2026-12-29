@@ -97,6 +97,20 @@ func TestServe(t *testing.T) {
 		t.Errorf("GET /v1/serverInfo = %q, %v", body, err)
 	}
 
+	// The settings exist from the first start, and their routes are wired in.
+	token := setupOwner(t, url)
+	body, err = send(t, "GET", url+"/v1/settings", token, "")
+	var st struct {
+		ServerName    string
+		TmdbAPIKeySet bool
+		Transcoding   struct{ DefaultProfileIds, DefaultAudioProfileIds []string }
+	}
+	if err != nil || json.Unmarshal([]byte(body), &st) != nil || st.ServerName != "Home" || st.TmdbAPIKeySet ||
+		!slices.Equal(st.Transcoding.DefaultProfileIds, []string{"1080p-h264", "720p-h264", "480p-h264"}) ||
+		!slices.Equal(st.Transcoding.DefaultAudioProfileIds, []string{"aac-stereo"}) {
+		t.Errorf("GET /v1/settings = %q, %v", body, err)
+	}
+
 	cancel()
 	if err := wait(t, done); err != nil {
 		t.Errorf("serve: %v", err)
@@ -107,6 +121,48 @@ func TestServe(t *testing.T) {
 	}
 	if len(entries) != 1 || entries[0].Name() != "fractal.db" {
 		t.Errorf("data directory holds %v, want fractal.db alone", entries)
+	}
+}
+
+// setupOwner makes the first user and returns their access token.
+func setupOwner(t *testing.T, url string) string {
+	t.Helper()
+	body, err := send(t, "POST", url+"/v1/auth:setup", "", `{"username":"aaron","password":"correct horse","serverName":"Home"}`)
+	var out struct{ AccessToken string }
+	if err != nil || json.Unmarshal([]byte(body), &out) != nil || out.AccessToken == "" {
+		t.Fatalf("POST /v1/auth:setup = %q, %v", body, err)
+	}
+	return out.AccessToken
+}
+
+// A seeded profile that was deleted is not made again by a restart, and the
+// defaults stay as the settings left them.
+func TestServeSeededProfileNotRecreated(t *testing.T) {
+	cfg := config.Config{Listen: "127.0.0.1:0", DataDir: filepath.Join(t.TempDir(), "data")}
+
+	url, stop := startServer(t, cfg)
+	waitReady(t, url)
+	token := setupOwner(t, url)
+	if body, err := send(t, "DELETE", url+"/v1/transcodeProfiles/480p-h264", token, ""); err != nil {
+		t.Fatalf("DELETE = %q, %v", body, err)
+	}
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+
+	url, stop = startServer(t, cfg)
+	waitReady(t, url)
+	// The tokens of the first run are still good: the signing key is stored.
+	body, err := send(t, "GET", url+"/v1/transcodeProfiles/480p-h264", token, "")
+	if err != nil || !strings.Contains(body, "NOT_FOUND") {
+		t.Errorf("GET 480p-h264 = %q, %v", body, err)
+	}
+	body, err = send(t, "GET", url+"/v1/settings", token, "")
+	if err != nil || strings.Contains(body, "480p-h264") || !strings.Contains(body, "720p-h264") {
+		t.Errorf("GET /v1/settings = %q, %v", body, err)
+	}
+	if err := stop(); err != nil {
+		t.Fatal(err)
 	}
 }
 

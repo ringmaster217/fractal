@@ -239,23 +239,25 @@ func (AudioEncodeSpec_Codec) EnumDescriptor() ([]byte, []int) {
 }
 
 type HardwareAccelerationSettings struct {
-	state protoimpl.MessageState            `protogen:"open.v1"`
-	Mode  HardwareAccelerationSettings_Mode `protobuf:"varint,1,opt,name=mode,proto3,enum=fractal.v1.HardwareAccelerationSettings_Mode" json:"mode,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Default DISABLED on the server. Required on a profile's override. When it is not
+	// DISABLED, hardware_decode or hardware_encode must be true.
+	Mode HardwareAccelerationSettings_Mode `protobuf:"varint,1,opt,name=mode,proto3,enum=fractal.v1.HardwareAccelerationSettings_Mode" json:"mode,omitempty"`
 	// Empty = any backend the worker reports.
 	AllowedBackends []HardwareAccelerationSettings_Backend `protobuf:"varint,2,rep,packed,name=allowed_backends,json=allowedBackends,proto3,enum=fractal.v1.HardwareAccelerationSettings_Backend" json:"allowed_backends,omitempty"`
 	// Device selector, interpreted per backend: "/dev/dri/renderD128" for VAAPI,
 	// a CUDA ordinal for NVENC. Only meaningful for the built-in worker; remote
 	// workers configure their own device locally.
 	Device                string `protobuf:"bytes,3,opt,name=device,proto3" json:"device,omitempty"`
-	HardwareDecode        bool   `protobuf:"varint,4,opt,name=hardware_decode,json=hardwareDecode,proto3" json:"hardware_decode,omitempty"`
-	HardwareEncode        bool   `protobuf:"varint,5,opt,name=hardware_encode,json=hardwareEncode,proto3" json:"hardware_encode,omitempty"`
-	AllowSoftwareFallback bool   `protobuf:"varint,6,opt,name=allow_software_fallback,json=allowSoftwareFallback,proto3" json:"allow_software_fallback,omitempty"` // ignored when mode = REQUIRED
+	HardwareDecode        bool   `protobuf:"varint,4,opt,name=hardware_decode,json=hardwareDecode,proto3" json:"hardware_decode,omitempty"`                        // default true
+	HardwareEncode        bool   `protobuf:"varint,5,opt,name=hardware_encode,json=hardwareEncode,proto3" json:"hardware_encode,omitempty"`                        // default true
+	AllowSoftwareFallback bool   `protobuf:"varint,6,opt,name=allow_software_fallback,json=allowSoftwareFallback,proto3" json:"allow_software_fallback,omitempty"` // ignored when mode = REQUIRED; default true
 	// Restrict hardware use to specific output codecs. Hardware AV1 is scarce and
 	// hardware H.264 at low bitrates is often visibly worse than x264, so operators
 	// routinely want hardware for some codecs and software for others.
 	HardwareCodecs        []VideoEncodeSpec_Codec `protobuf:"varint,7,rep,packed,name=hardware_codecs,json=hardwareCodecs,proto3,enum=fractal.v1.VideoEncodeSpec_Codec" json:"hardware_codecs,omitempty"`
-	TonemapOnGpu          bool                    `protobuf:"varint,8,opt,name=tonemap_on_gpu,json=tonemapOnGpu,proto3" json:"tonemap_on_gpu,omitempty"`                            // HDR→SDR on the GPU
-	MaxConcurrentSessions int32                   `protobuf:"varint,9,opt,name=max_concurrent_sessions,json=maxConcurrentSessions,proto3" json:"max_concurrent_sessions,omitempty"` // consumer NVENC caps concurrent sessions
+	TonemapOnGpu          bool                    `protobuf:"varint,8,opt,name=tonemap_on_gpu,json=tonemapOnGpu,proto3" json:"tonemap_on_gpu,omitempty"`                            // HDR→SDR on the GPU; default false
+	MaxConcurrentSessions int32                   `protobuf:"varint,9,opt,name=max_concurrent_sessions,json=maxConcurrentSessions,proto3" json:"max_concurrent_sessions,omitempty"` // consumer NVENC caps concurrent sessions; 0 = no cap
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
