@@ -2,7 +2,7 @@
 
 Methods 34–38 (storage locations) and 44–47 (filesystem). Spec §7.2.2, §7.8, §7.9 (all of §7.9.1), §7.11. Task 08 is merged: settings, `Profiles` and the `Check` hook exist.
 
-Revised after plan review; §8 says where each finding is addressed.
+Revised after two plan reviews; §8 says where each finding is addressed.
 
 ## 1. Scope
 
@@ -40,6 +40,9 @@ Done-when:
 - [ ] The monitor reports `state`, capacity and free space; an unmounted drive (marker gone) is `UNREACHABLE`, and stays so through any update except an explicit re-adopt.
 - [ ] No marker operation follows a symlink, blocks on a FIFO, or changes a file other than `.fractal-storage` and its own temp files.
 - [ ] A hung mount does not hang requests or `/readyz`, does not stop other roots and locations from being browsed, validated, created or deleted, and does not pile up stuck calls.
+- [ ] A path under a hung root is 503, not 403, even when it is the only root.
+- [ ] The response to create or re-adopt reflects a probe started after the marker was written.
+- [ ] A `validateOnly` delete changes nothing: row, settings, marker and state stay.
 - [ ] A storage path inside or containing a library is refused (`NESTED_UNDER_LIBRARY`, `CONTAINS_LIBRARY`), and `validate?purpose=LIBRARY` reports the reverse.
 - [ ] A location that holds renditions cannot be deleted.
 - [ ] `/readyz` has a `storage:{id}` entry per enabled location and discloses no path or error text.
@@ -71,7 +74,9 @@ type resolved struct {
 func (f *FS) resolve(roots rootSet, p string) (resolved, error) // apierr 400, or the one 403
 ```
 
-**Per request, resolve the configured roots** into a `rootSet` (trusted, unrestricted walk; a missing part stays lexical, so an unmounted root still works as a name). Each root is its own bounded call (§3.2). Collect the *real roots*, the *waypoints* (every prefix visited while resolving each root, including symlinks along the way and their targets) and the *hung roots* (configured paths that did not answer).
+**Per request, resolve the configured roots** into a `rootSet` (trusted, unrestricted walk; a missing part stays lexical, so an unmounted root still works as a name). Each root is its own bounded call (§3.2). Collect the *real roots*, the *waypoints* (every prefix visited while resolving each root, including symlinks along the way and their targets) and the *hung roots*.
+
+A hung root resolves to nothing, so it needs its own entries, or a path under an only root `/mnt/nas` is refused at `/mnt` with the 403. `FS` remembers each root's last successful resolution (behind a small lock). For a root that did not answer, the hung set is its configured path plus the remembered real path, and **every lexical prefix of both is added to the waypoints**. A root configured as a symlink that has never answered is known only by its configured path.
 
 **Walk the client path** component by component from `/`, keeping `cur` (already physical) and a queue of remaining components:
 - `""` and `.`: skip.
@@ -113,13 +118,16 @@ func Do[T any](ctx context.Context, g *Guard, key, path string, timeout time.Dur
 | `stat`/`access` of one entry on the page | entry path | 2s | listed with its `readdir` type, unreadable, size 0 |
 | child count of one entry | entry path | 2s | `-1` |
 | canonicalise and stat one other location or library | its path | 2s | lexical comparison only |
-| monitor probe; marker write or removal | location and path | 5s | `UNREACHABLE`; `UNAVAILABLE`; give up |
+| monitor probe | location, path and generation (§3.7) | 5s | `UNREACHABLE` |
+| marker write; marker removal | operation, location and path | 5s | `UNAVAILABLE`; give up |
 
-The first two client-driven groups (requests; symlinks, entries and counts) each use a guard with `maxHung` 64, because a client can name ever more paths under one dead mount. Roots, overlap, probes and markers use an unlimited guard: their keys come from configuration and rows. `storage` uses the `FS` guards, so one `BeforeIO` hook injects a hang anywhere.
+The first two client-driven groups (requests; symlinks, entries and counts) each use a guard with `maxHung` 64, because a client can name ever more paths under one dead mount. Roots, overlap, probes and markers use an unlimited guard: their keys come from configuration and rows. (A generation in the probe key cannot pile up goroutines on a dead mount: only a create, path change or re-adopt makes a new one, and each must first pass the path checks and marker write, which fail there.) `storage` uses the `FS` guards, so one `BeforeIO` hook injects a hang anywhere.
 
 ### 3.3 Filesystem methods (`browse.go`, `complete.go`, `validate.go`, `roots.go`)
 
 All `GET`, permission `SERVER_MANAGE`, rate limited.
+
+**Waiting budget.** Per-entry calls (symlinks, entry stats, child counts) run one after another, so a few links into a dead submount of a healthy root could use up the request's 15s and turn the whole listing into a 503. Each browse or complete request therefore adds up the time it has waited on calls that ended in `ErrHung`; at 6s it makes no more per-entry calls. What is left is listed as in the `ErrHung` column above (dangling, `readdir` type, count `-1`) and the request returns 200. Healthy calls do not count against the budget, however slow the directory.
 
 **Browse** (`/v1/filesystem:browse`)
 - `path` required. 403 outside; `NOT_FOUND` if missing; `INVALID_ARGUMENT` if not a directory; `FAILED_PRECONDITION` if the server cannot read it.
@@ -256,17 +264,17 @@ The canonical path is what is stored and returned.
 
 **Order for create, re-adopt and path change:**
 1. Path rules (disk checks), outside the service mutex, as one bounded call.
-2. Take the mutex. Re-read the rows; check the ID is free and repeat the lexical same-directory and overlap checks. A request that fails here has written no marker, so it cannot clobber another location's.
+2. Take the mutex and re-read the rows. For an update, `NOT_FOUND`, the `etag` check and the mask are applied **to the row read here**, so a concurrent change (such as losing `isDefault`) is not overwritten; this holds for every update, path or not. If that row now needs a path change that step 1 did not check, return `ABORTED`. For a create, check the ID is free. Repeat the lexical same-directory and overlap checks. A request that fails here has written no marker, so it cannot clobber another location's.
 3. `validateOnly` stops here.
 4. Write the marker (bounded). On failure, return the error and write no row.
 5. Insert or update in one DB transaction. If it fails, remove the marker just written (only if it holds this ID; skip this undo when the location already existed at that path).
-6. Release the mutex, then probe (bounded) so the response has a state.
+6. Still holding the mutex, give the location a new generation (§3.7). Release it, then probe (bounded) under that generation so the response has a state. The generation is part of the guard key, so this probe cannot join a ticker probe that read the marker before step 4 wrote it.
 
 A path change leaves the old directory's marker alone.
 
 **Default:** setting `isDefault: true` clears the previous default in the same transaction, bumping its revision and `update_time`. Do not auto-pick a default.
 
-**Delete**, through `settings.Update` as `Profiles.Delete` does, in one transaction: not found, etag, then `Usage` renditions > 0 is `FAILED_PRECONDITION` (`STORAGE_LOCATION_IN_USE`); if it is `transcoding.defaultStorageLocationId` then `FAILED_PRECONDITION` when the policy is `FIXED`, else clear the setting. After commit **and after releasing the mutex**, drop its monitor state and remove its marker: bounded, best effort, only if it is a regular file holding this ID. Never remove anything else.
+**Delete**, through `settings.Update` as `Profiles.Delete` does, in one transaction: not found, etag, then `Usage` renditions > 0 is `FAILED_PRECONDITION` (`STORAGE_LOCATION_IN_USE`); if it is `transcoding.defaultStorageLocationId` then `FAILED_PRECONDITION` when the policy is `FIXED`, else clear the setting. **With `validateOnly`, return here.** `settings.Update` rolls back a dry run and returns a nil error, so a nil error alone does not mean the row is gone. After a real commit **and after releasing the mutex**, drop its monitor state and remove its marker: bounded, best effort, only if it is a regular file holding this ID. Never remove anything else.
 
 **Output:** `capacityBytes`, `availableBytes` and `state` from the monitor; `usedBytes`, `renditionCount`, `pendingBytes` from `Usage`; `effectiveAvailableBytes = available - reserved - pending` (may be negative). The etag ignores monitor values.
 
@@ -290,7 +298,11 @@ A path change leaves the old directory's marker alone.
 
 A probe is a bounded call: timed out or still stuck is `UNREACHABLE`. Probe locations in parallel. Disabled ones are probed too. Log state changes with the cause.
 
-`Open` probes everything once, then starts the ticker. `Close` stops it, without waiting for stuck probes. Reads use cached state only. The monitor takes the mutex only to snapshot the list and store results; each location has an in-memory generation, bumped by create, path change, re-adopt and delete, and a result from an older generation is discarded (a re-adopt does not change the row revision).
+`Open` probes everything once, then starts the ticker. `Close` stops it, without waiting for stuck probes.
+
+**Cached state** (state, space, generation per location) has its own lock, `healthMu`, never held across a disk or database call. Get, List, `Paths` and `/readyz` take only that one: the service mutex can be held for a 5s marker write on a hung mount, and reads must not wait for it.
+
+**Generations** come from one counter, so a value is never reused, even by a deleted and recreated ID. Create, path change and re-adopt set a new one; delete drops the entry. The monitor takes the service mutex only to snapshot rows with their generations, and stores a result under `healthMu` only if the entry still has that generation (a re-adopt does not change the row revision).
 
 ### 3.8 Readiness and wiring
 
@@ -331,6 +343,12 @@ Use `t.TempDir()`, resolved with `EvalSymlinks`, holding a root and an `outside`
 | Bad links | directory holding a loop, an over-long target and a non-UTF-8 target: browse and complete return 200, each listed as dangling |
 | Guard | concurrent calls share one goroutine; a stuck key returns at once without a new call; recovers when released; `maxHung` |
 | Hung root | other roots still browse and list; `listRoots` shows it unreadable; a path under it is `UNAVAILABLE` |
+| Hung only root | a root sharing no parent with another, alone: it and paths under it are `UNAVAILABLE`, an unrelated path is the 403; a symlinked root that answered once and then hangs is `UNAVAILABLE` by its real path too |
+| Waiting budget | many links into one blocked directory, with a short per-call timeout and budget: browse and complete return 200, and no further calls are made once the budget is spent |
+| Stale probe | block a ticker probe after its marker read (marker gone), re-adopt, expect `OK` in the response; release the old probe, state stays `OK` |
+| Dry-run delete | after `validateOnly` delete: row, default setting and marker remain, state is still `OK` |
+| Reads during a hung write | with a marker write blocked, Get, List and `/readyz` return at once |
+| Concurrent update | two updates from one etag: one is `ABORTED`; an update without an etag does not restore a lost `isDefault` |
 | Hung entry or link target | browsing its parent returns 200 with it listed |
 | Hung location | with one location's directory blocked: validate, create, update and delete of another succeed, and delete of the hung one succeeds; a nested path is still refused lexically |
 | Validate | each issue code, with fake library and storage funcs |
@@ -363,12 +381,15 @@ The issue says "use your recommendations", so these were decided without asking.
 - **Unbounded calls slipping in.** Any direct `os` call outside a guarded function, on a request path or under the mutex, brings the hang back.
 - **Stuck calls hold OS threads** until the mount returns. The guard limits them to one per key and 64 per client-driven guard; at that limit new client disk calls fail until the mount recovers, healthy paths included.
 - **Skipped disk checks** for an unreachable location fall back to names, so a bind-mount alias of its directory would not be detected until it is back.
+- **Delete then recreate:** marker removal runs outside the mutex, so a create reusing the same ID and path at that moment can lose its marker. It shows `UNREACHABLE`, and `updateMask=path` fixes it.
 - **A late write** from a timed-out marker call can leave a marker for an ID with no row. It is harmless and the next write replaces it.
 - **`os.Root` and search-only directories:** it may need read permission on intermediate directories. Report that as unreadable; do not fall back to plain `os.Open`.
 - **One unplugged drive takes `/readyz` to 503**, so a load balancer may stop routing. This follows the spec and is worth mentioning in the report.
 - **Tests as root** ignore permission bits; CI does not run as root, so check both behave.
 
 ## 8. Plan review findings
+
+First review:
 
 | Finding | Addressed in |
 |---|---|
@@ -377,3 +398,14 @@ The issue says "use your recommendations", so these were decided without asking.
 | 3. A hung mount still hung requests | §3.1 (per-root), §3.2 (guard), §3.3 overlap, §3.6 (mutex, delete), hang tests |
 | 4. Browse and complete on symlinks were contradictory | §3.3 two-phase listing and error rule, tests "Order and paging with links", "Bad links" |
 | 5. Wrong task numbers | §1, §3.8, §3.9 |
+
+Second review:
+
+| Finding | Addressed in |
+|---|---|
+| 1. A hung only root gave 403 | §3.1 (hung set, prefixes as waypoints), test "Hung only root" |
+| 2. Probe after re-adopt could join a stale one | §3.2 (generation in the key), §3.6 step 6, §3.7, test "Stale probe" |
+| 3. `validateOnly` delete could remove the marker | §3.6 Delete, test "Dry-run delete" |
+| Links into a dead submount could 503 a listing | §3.3 waiting budget, which also covers entry stats and child counts |
+| Reads could wait on the service mutex | §3.7 `healthMu` |
+| Update could overwrite a concurrent change | §3.6 step 2 |
