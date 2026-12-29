@@ -16,6 +16,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/api"
 	"github.com/ringmaster217/fractal/internal/auth"
 	"github.com/ringmaster217/fractal/internal/config"
+	"github.com/ringmaster217/fractal/internal/operation"
 	"github.com/ringmaster217/fractal/internal/store"
 	"github.com/ringmaster217/fractal/internal/webui"
 )
@@ -54,6 +55,12 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 	)
 	logTools(log, cfg)
 
+	// The operations are recovered once the database is migrated, and the
+	// server is not ready until then.
+	rd := api.NewReadiness(db, log)
+	opsStarted := rd.Starting("operations")
+	ops := operation.New(db, operation.Options{Log: log})
+
 	// No read or write timeout: media uploads and downloads can take a long
 	// time.
 	srv := &http.Server{
@@ -62,9 +69,10 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			CORSOrigins:    cfg.CORSOrigins,
 			TrustedProxies: cfg.TrustedProxies,
 			UI:             webui.Handler(),
-			Readiness:      api.NewReadiness(db, log),
+			Readiness:      rd,
 			DB:             db,
 			Auth:           auth.New(db, auth.Options{Log: log}),
+			Operations:     ops,
 			Version:        version,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -82,14 +90,30 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 	var migrateErr error
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		if err := db.Migrate(ctx); err != nil && ctx.Err() == nil {
-			migrateErr = fmt.Errorf("migrating database: %w", err)
+		if err := db.Migrate(ctx); err != nil {
+			if ctx.Err() == nil {
+				migrateErr = fmt.Errorf("migrating database: %w", err)
+				cancel()
+			}
+			return
+		}
+		err := ops.Open(ctx)
+		opsStarted(err)
+		if err != nil && ctx.Err() == nil {
+			migrateErr = fmt.Errorf("recovering operations: %w", err)
 			cancel()
 		}
 	})
 	err = serveUntil(ctx, srv, ln, shutdownGrace, log)
 	cancel()
 	wg.Wait()
+	// The requests are over: stop the operations that are left, and record them,
+	// before the database closes.
+	closeCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
+	defer stop()
+	if err := ops.Close(closeCtx); err != nil {
+		log.Warn("stopping operations", "error", err)
+	}
 	return errors.Join(migrateErr, err)
 }
 

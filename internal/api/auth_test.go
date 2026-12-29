@@ -20,6 +20,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	"github.com/ringmaster217/fractal/internal/auth"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
+	"github.com/ringmaster217/fractal/internal/operation"
 	"github.com/ringmaster217/fractal/internal/store"
 	"github.com/ringmaster217/fractal/internal/store/storetest"
 )
@@ -50,6 +51,7 @@ type authEnv struct {
 	svc   *auth.Service
 	clock *testClock
 	h     http.Handler
+	ops   *operation.Runner
 }
 
 type envOptions struct {
@@ -67,17 +69,31 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 		// Cheap, so that the tests are fast even with the race detector.
 		Hash: auth.HashParams{Memory: 64, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32},
 	})
-	opts := Options{DB: db, Auth: svc, Version: "1.2.3"}
+	ops := operation.New(db, operation.Options{Now: clock.Now, ProgressInterval: -1})
+	if err := ops.Open(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// Registered after storetest.Open, so it runs before the database closes.
+	// Not t.Context(): that is already cancelled when cleanups run.
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := ops.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	opts := Options{DB: db, Auth: svc, Version: "1.2.3", Operations: ops}
 	rt := NewRouter()
 	registerServerInfo(rt, opts)
 	registerAuth(rt, opts)
 	registerUsers(rt, opts)
 	registerSessions(rt, opts)
 	registerAPIKeys(rt, opts)
+	registerOperations(rt, opts)
 	if eo.routes != nil {
 		eo.routes(rt, svc)
 	}
-	return &authEnv{t: t, db: db, svc: svc, clock: clock, h: Root(opts, rt)}
+	return &authEnv{t: t, db: db, svc: svc, clock: clock, h: Root(opts, rt), ops: ops}
 }
 
 type response struct {

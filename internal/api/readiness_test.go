@@ -222,6 +222,47 @@ func TestStartingGate(t *testing.T) {
 	}
 }
 
+func TestReadinessStarting(t *testing.T) {
+	var log bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&log, nil))
+	rd := NewReadiness(&fakeDatabase{status: migrated}, logger)
+	done := rd.Starting("operations")
+	rt := NewRouter()
+	rt.Handle("GET", "/v1/things", Unary(NoBody, func(*http.Request, *emptypb.Empty) (*emptypb.Empty, error) {
+		return &emptypb.Empty{}, nil
+	}))
+	h := Root(Options{Readiness: rd}, rt)
+
+	if got := summary(t, serveRequest(t, rd, "GET", "/readyz")); got != "unready database=OK migrations=OK operations=RUNNING" {
+		t.Error(got)
+	}
+	if w := serveRequest(t, h, "GET", "/v1/things"); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), `"status":"UNAVAILABLE"`) {
+		t.Errorf("while starting: %d %s", w.Code, w.Body)
+	}
+	done(nil)
+	if got := summary(t, serveRequest(t, rd, "GET", "/readyz")); got != "ready database=OK migrations=OK operations=OK" {
+		t.Error(got)
+	}
+	if w := serveRequest(t, h, "GET", "/v1/things"); w.Code != http.StatusOK {
+		t.Errorf("after: %d %s", w.Code, w.Body)
+	}
+
+	log.Reset()
+	failing := NewReadiness(&fakeDatabase{status: migrated}, logger)
+	failing.Starting("operations")(errors.New("disk on fire"))
+	w := serveRequest(t, failing, "GET", "/readyz")
+	if got := summary(t, w); got != "unready database=OK migrations=OK operations=FAILED" {
+		t.Error(got)
+	}
+	if strings.Contains(w.Body.String(), "disk") || !strings.Contains(log.String(), "disk on fire") {
+		t.Errorf("detail shown: %s; logged: %s", w.Body, log.String())
+	}
+	h = Root(Options{Readiness: failing}, rt)
+	if w := serveRequest(t, h, "GET", "/v1/things"); w.Code != http.StatusServiceUnavailable {
+		t.Errorf("after a failed step: %d", w.Code)
+	}
+}
+
 // With the real database, from before its migration to after it is closed.
 func TestReadinessWithStore(t *testing.T) {
 	db := storetest.Open(t)

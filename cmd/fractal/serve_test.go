@@ -11,11 +11,16 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/anypb"
+
 	"github.com/ringmaster217/fractal/internal/config"
+	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
 	"github.com/ringmaster217/fractal/internal/store"
 )
 
@@ -102,6 +107,126 @@ func TestServe(t *testing.T) {
 	}
 	if len(entries) != 1 || entries[0].Name() != "fractal.db" {
 		t.Errorf("data directory holds %v, want fractal.db alone", entries)
+	}
+}
+
+// startServer runs serve on cfg until the test ends or stop is called. It returns
+// the server's URL and a stop function that waits for serve to return.
+func startServer(t *testing.T, cfg config.Config) (url string, stop func() error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	addr := make(chan net.Addr, 1)
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, cfg, discard, func(a net.Addr) { addr <- a }) }()
+	select {
+	case a := <-addr:
+		url = "http://" + a.String()
+	case err := <-done:
+		t.Fatalf("serve: %v", err)
+	}
+	return url, func() error {
+		cancel()
+		return wait(t, done)
+	}
+}
+
+// send makes a request with an optional bearer token and body.
+func send(t *testing.T, method, url, token, body string) (string, error) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, url, strings.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	res, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = res.Body.Close() }()
+	out, err := io.ReadAll(res.Body)
+	return string(out), err
+}
+
+// An operation that a stop left unfinished is failed by the next start, before
+// the server answers requests: nothing resumes it.
+func TestServeFailsInterruptedOperations(t *testing.T) {
+	cfg := config.Config{Listen: "127.0.0.1:0", DataDir: filepath.Join(t.TempDir(), "data")}
+
+	url, stop := startServer(t, cfg)
+	waitReady(t, url)
+	body, err := send(t, "POST", url+"/v1/auth:setup", "",
+		`{"username":"aaron","password":"correct horse","serverName":"Home","deviceName":"Laptop"}`)
+	var signedIn struct {
+		AccessToken string
+		User        struct{ ID string }
+	}
+	if err != nil || json.Unmarshal([]byte(body), &signedIn) != nil || signedIn.AccessToken == "" {
+		t.Fatalf("setup: %q, %v", body, err)
+	}
+	if err := stop(); err != nil {
+		t.Fatalf("serve: %v", err)
+	}
+
+	// What a crash leaves: an unfinished row, owned by that user.
+	db, err := store.Open(t.Context(), filepath.Join(cfg.DataDir, "fractal.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	md, err := anypb.New(&fractalv1.ScanLibraryMetadata{LibraryId: "movies", FilesDiscovered: 1204, FilesProcessed: 377})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob, err := proto.Marshal(md)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = db.Write(t.Context(), func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(t.Context(),
+			"INSERT INTO operations (id, user_id, metadata, create_time, update_time) VALUES ('op_crashed', ?, ?, 1, 1)",
+			signedIn.User.ID, blob)
+		return err
+	})
+	if err := errors.Join(err, db.Close()); err != nil {
+		t.Fatal(err)
+	}
+
+	url, stop = startServer(t, cfg)
+	waitReady(t, url)
+	body, err = send(t, "GET", url+"/v1/operations/op_crashed", signedIn.AccessToken, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var op struct {
+		Done  bool
+		Error struct {
+			Code    int
+			Message string
+		}
+		Metadata map[string]any
+	}
+	if err := json.Unmarshal([]byte(body), &op); err != nil {
+		t.Fatalf("%q: %v", body, err)
+	}
+	if !op.Done || op.Error.Code != 10 || op.Error.Message != "The server restarted before the operation finished. Start it again." ||
+		op.Metadata["filesProcessed"] != float64(377) {
+		t.Errorf("operation %s", body)
+	}
+	ready, err := get(t.Context(), url+"/readyz")
+	var report struct {
+		Checks []struct{ Name, Status string }
+	}
+	if err != nil || json.Unmarshal([]byte(ready), &report) != nil {
+		t.Fatalf("GET /readyz = %q, %v", ready, err)
+	}
+	if !slices.Contains(report.Checks, struct{ Name, Status string }{"operations", "OK"}) {
+		t.Errorf("GET /readyz = %s, want an operations check that is OK", ready)
+	}
+	if err := stop(); err != nil {
+		t.Errorf("serve: %v", err)
 	}
 }
 

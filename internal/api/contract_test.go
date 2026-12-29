@@ -30,7 +30,8 @@ func of[T any, P interface {
 // examples gives, per spec heading, the message type of each JSON example under
 // it, in document order. A top-level array decodes element by element.
 var examples = map[string][]func() proto.Message{
-	"### 2.16 Errors (AIP-193)": {of[fractalv1.ErrorResponse]()},
+	"### 2.15 Long-running operations (AIP-151)": {of[fractalv1.Operation]()},
+	"### 2.16 Errors (AIP-193)":                  {of[fractalv1.ErrorResponse]()},
 	"### 3.4 Authentication methods": {
 		of[fractalv1.SignInRequest](), of[fractalv1.SignInResponse](),
 	},
