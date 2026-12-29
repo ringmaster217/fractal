@@ -127,6 +127,11 @@ func Unavailable() *apierr.Error {
 	return apierr.New(code.Code_UNAVAILABLE, "the filesystem did not answer in time")
 }
 
+func isUnavailable(err error) bool {
+	var e *apierr.Error
+	return errors.As(err, &e) && e.Code == code.Code_UNAVAILABLE
+}
+
 // Request runs fn, the disk work of one client request, within the request
 // timeout. A filesystem that does not answer is UNAVAILABLE. The key names the
 // method and all its arguments, and the result is shared and read-only.

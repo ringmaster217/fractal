@@ -46,7 +46,7 @@ func (f *FS) listError(err error) error {
 	return errUnreadable(err)
 }
 
-// entries reads a directory that resolve has confined.
+// readDir reads a directory that resolve has confined.
 func (f *FS) readDir(ctx context.Context, res resolved) ([]fs.DirEntry, error) {
 	dir, err := openDir(res.root, res.path)
 	if err != nil {
@@ -102,9 +102,10 @@ func (f *FS) Browse(ctx context.Context, q BrowseQuery) (*fractalv1.BrowseFilesy
 			return page{}, err
 		}
 		if !q.IncludeFiles {
-			// A link that leaves the roots stays: what it is, is not known.
+			// A link that leaves the roots, or does not answer, stays: what
+			// it is, is not known.
 			items = slices.DeleteFunc(items, func(it item) bool {
-				return it.typ != fractalv1.FilesystemEntry_DIRECTORY && it.link != outside
+				return it.typ != fractalv1.FilesystemEntry_DIRECTORY && it.link != outside && it.link != unanswered
 			})
 		}
 		slices.SortFunc(items, compareItems)

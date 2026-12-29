@@ -2,6 +2,7 @@ package fsaccess
 
 import (
 	"context"
+	"errors"
 	"os"
 	"slices"
 	"strconv"
@@ -57,10 +58,13 @@ func (f *FS) Complete(ctx context.Context, prefix string, limit int) (*fractalv1
 		}
 		entries, err := f.readDir(ctx, res)
 		if err != nil {
-			if ctx.Err() != nil {
+			switch {
+			case ctx.Err() != nil:
 				return nil, ctx.Err()
+			case errors.Is(err, errTooManyEntries):
+				return nil, f.listError(err)
 			}
-			return nil, f.listError(err)
+			return none, nil
 		}
 		l := &listing{f: f, rs: rs}
 		items, err := l.classify(ctx, res.path, entries, func(name string) bool {

@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,10 +47,11 @@ func compareCursors(a, b Cursor) int {
 type linkState int
 
 const (
-	notLink  linkState = iota
-	linked             // a link to something inside the roots
-	outside            // a link that leaves the roots
-	dangling           // a link that leads nowhere the server can tell
+	notLink    linkState = iota
+	linked               // a link to something inside the roots
+	outside              // a link that leaves the roots
+	dangling             // a link that leads nowhere the server can tell
+	unanswered           // a link that could not be followed in time
 )
 
 // item is an entry that has been classified but not looked at further.
@@ -99,13 +101,21 @@ func entryCall[T any](ctx context.Context, l *listing, key, path string, fn func
 	}
 	start := time.Now()
 	v, err := Do(ctx, l.f.entries, key, path, l.f.timeouts.Entry, fn)
-	if errors.Is(err, ErrHung) {
+	if noAnswer(err) {
 		l.waited += time.Since(start)
 	}
 	return v, err
 }
 
-// readEntries reads the names in an open directory.
+// noAnswer reports that a call failed for want of an answer, so that nothing is
+// known about what it asked.
+func noAnswer(err error) bool {
+	// fn's own deadline can pass a moment before the guard's timer.
+	return errors.Is(err, ErrHung) || errors.Is(err, context.DeadlineExceeded)
+}
+
+// readEntries reads the entries of an open directory, sorted by name, so that
+// the same ones are reached each time when the waiting budget runs out.
 func readEntries(ctx context.Context, dir *os.File, limit int) ([]fs.DirEntry, error) {
 	var out []fs.DirEntry
 	for {
@@ -118,6 +128,7 @@ func readEntries(ctx context.Context, dir *os.File, limit int) ([]fs.DirEntry, e
 			return nil, errTooManyEntries
 		}
 		if errors.Is(err, io.EOF) {
+			slices.SortFunc(out, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
 			return out, nil
 		}
 		if err != nil {
@@ -154,6 +165,9 @@ func (l *listing) classify(ctx context.Context, dir string, entries []fs.DirEntr
 			it.link = outside
 		case ctx.Err() != nil:
 			return nil, ctx.Err()
+		// Under a root that does not answer, resolve says UNAVAILABLE.
+		case noAnswer(err) || isUnavailable(err):
+			it.link = unanswered
 		case err != nil || res.info == nil:
 			it.link = dangling
 		default:
@@ -181,7 +195,7 @@ func (l *listing) describe(ctx context.Context, root, dir string, it item, count
 		Hidden:              strings.HasPrefix(it.name, "."),
 		ChildDirectoryCount: -1,
 	}
-	if it.link == outside || it.link == dangling {
+	if it.link == outside || it.link == dangling || it.link == unanswered {
 		// Nothing about the target: only the link's own time.
 		info, err := entryCall(ctx, l, "lstat\x00"+path, path, func(context.Context) (fs.FileInfo, error) {
 			return statIn(root, path)

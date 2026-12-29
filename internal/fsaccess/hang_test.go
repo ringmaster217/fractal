@@ -111,6 +111,59 @@ func TestHungEntries(t *testing.T) {
 	if e := resp.Entries[2]; e.Type != fractalv1.FilesystemEntry_OTHER || e.Readable {
 		t.Errorf("hung link target: %v", e)
 	}
+	// Its type is not known, so it is not left out with the files.
+	resp, _, err = f.Browse(t.Context(), BrowseQuery{Path: filepath.Join(root, "dir"), Size: 10})
+	if err != nil || names(resp.Entries) != "mount ok into" {
+		t.Error(resp, err)
+	}
+}
+
+// Without includeFiles, links that do not answer stay listed, among them the
+// healthy ones that come after the waiting budget is spent.
+func TestHungLinksDirectoriesOnly(t *testing.T) {
+	root, other := tempDir(t), tempDir(t)
+	blocked, dir := filepath.Join(root, "blocked"), filepath.Join(root, "dir")
+	mkdir(t, blocked, filepath.Join(dir, "c-dir"), filepath.Join(root, "target"), filepath.Join(other, "target"))
+	write(t, filepath.Join(dir, "d-file"), "")
+	for _, name := range []string{"a1", "a2", "a3"} {
+		link(t, "../blocked/"+name, filepath.Join(dir, name))
+	}
+	link(t, "../target", filepath.Join(dir, "b-healthy"))
+	h := newHanger(t)
+	h.block(blocked)
+	f := New(Options{Roots: []string{root}, Timeouts: shortTimeouts, BeforeIO: h.beforeIO})
+
+	list := func(f *FS) []*fractalv1.FilesystemEntry {
+		t.Helper()
+		resp, _, err := f.Browse(t.Context(), BrowseQuery{Path: dir, Size: 100})
+		if err != nil || resp.GetTotalSize() != int32(len(resp.Entries)) {
+			t.Fatal(resp, err)
+		}
+		return resp.Entries
+	}
+	entries := list(f)
+	if got, want := names(entries), "c-dir a1 a2 a3 b-healthy"; got != want {
+		t.Fatalf("%q, want %q", got, want)
+	}
+	for _, e := range entries[1:] {
+		if e.Type != fractalv1.FilesystemEntry_OTHER || !e.IsSymlink || e.Readable {
+			t.Errorf("unanswered link: %v", e)
+		}
+	}
+
+	// A link into a root that does not answer is the same.
+	link(t, filepath.Join(other, "target"), filepath.Join(dir, "e-other"))
+	h = newHanger(t)
+	h.block(other)
+	f = New(Options{Roots: []string{root, other}, Timeouts: shortTimeouts, BeforeIO: h.beforeIO})
+	entries = list(f)
+	// a1 to a3 answer this time, lead nowhere and are left out.
+	if got, want := names(entries), "b-healthy c-dir e-other"; got != want {
+		t.Fatalf("%q, want %q", got, want)
+	}
+	if e := entries[2]; e.Type != fractalv1.FilesystemEntry_OTHER || e.Readable {
+		t.Errorf("link into a hung root: %v", e)
+	}
 }
 
 func TestHungDirectory(t *testing.T) {
