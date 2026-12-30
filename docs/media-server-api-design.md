@@ -958,6 +958,12 @@ Episodes carry `guest_stars` only; series regulars live on the parent show and t
 
 Seasons are neither creatable nor deletable independently; deleting a show cascades.
 
+**What a catalog read shows.** A caller sees the movies and episodes whose files are present in libraries they may see; a show or a season while it has such an episode; and a person with such a credit (a caller who is not limited to libraries sees every person). Counts, rollups, `credit_count` and credit lists count only those. A season's credits are not repeated in `ListPersonCredits`.
+
+`BatchGetMovies` returns `BASIC` unless asked otherwise, takes at most 1000 IDs, and is `NOT_FOUND` if any one of them is. Reads accept `-` for either parent of a season or episode; writes need the real ones.
+
+`metadata_locked` keeps a metadata lookup from writing over a title; it does not stop edits. Deleting a catalog entry leaves its source file, so the next scan adds it again.
+
 ### 4.6 Search
 
 Search is the most-used interaction in any media client. `GET /v1/movies?filter=title:"cranston"` is not a substitute: AIP-160 filtering is exact substring matching against one field of one collection, so it cannot tolerate a typo, cannot rank, cannot match a person's name against the shows they appear in, and cannot answer the actual query a user types — one box, one string, results of every kind.

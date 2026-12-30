@@ -87,12 +87,8 @@ func scanLibrary(sc store.Scanner) (libraryRow, error) {
 	}
 	out.CreateTime = timestamppb.New(time.UnixMicro(created))
 	out.UpdateTime = timestamppb.New(time.UnixMicro(update))
-	out.Etag = libraryETag(out.Id, created, revision)
+	out.Etag = entityTag(out.Id, created, revision)
 	return libraryRow{out: &out, revision: revision, createdUs: created}, nil
-}
-
-func libraryETag(id string, created, revision int64) string {
-	return codec.ETag(id, strconv.FormatInt(created, 10), strconv.FormatInt(revision, 10))
 }
 
 func errLibraryNotFound(id string) error { return apierr.NotFound("library %q not found", id) }
@@ -299,7 +295,7 @@ func (s *Service) CreateLibrary(ctx context.Context, id string, in *fractalv1.Li
 		return nil, internal(err)
 	}
 	l.CreateTime, l.UpdateTime = timestamppb.New(now), timestamppb.New(now)
-	l.Etag = libraryETag(id, now.UnixMicro(), 1)
+	l.Etag = entityTag(id, now.UnixMicro(), 1)
 	if !validateOnly {
 		s.announceLibrary(fractalv1.Event_RESOURCE_CREATED, l)
 	}
@@ -353,7 +349,7 @@ func (s *Service) UpdateLibrary(ctx context.Context, id string, in *fractalv1.Li
 		}
 		now := s.now()
 		next.UpdateTime = timestamppb.New(now)
-		next.Etag = libraryETag(id, cur.createdUs, cur.revision+1)
+		next.Etag = entityTag(id, cur.createdUs, cur.revision+1)
 		if validateOnly {
 			return nil
 		}
@@ -386,6 +382,7 @@ func (s *Service) DeleteLibrary(ctx context.Context, id, etag string, validateOn
 	if !validateOnly {
 		s.cancelScan(ctx, id)
 	}
+	var movies, shows []string
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		cur, err := readLibrary(ctx, tx, id)
 		if err != nil {
@@ -397,6 +394,17 @@ func (s *Service) DeleteLibrary(ctx context.Context, id, etag string, validateOn
 		if validateOnly {
 			return nil
 		}
+		scanID := func(sc store.Scanner) (string, error) {
+			var v string
+			return v, sc.Scan(&v)
+		}
+		if movies, err = collect(ctx, tx, "SELECT id FROM items WHERE library_id = ? AND kind = 1 AND missing_since IS NULL",
+			[]any{id}, scanID); err != nil {
+			return err
+		}
+		if shows, err = collect(ctx, tx, "SELECT id FROM tv_shows WHERE library_id = ?", []any{id}, scanID); err != nil {
+			return err
+		}
 		// A user limited to this library keeps its ID in their list: an
 		// emptied list would let them see everything.
 		_, err = tx.ExecContext(ctx, "DELETE FROM libraries WHERE id = ?", id)
@@ -406,6 +414,7 @@ func (s *Service) DeleteLibrary(ctx context.Context, id, etag string, validateOn
 		return internal(err)
 	}
 	if !validateOnly {
+		s.publishRemovedItems(id, movies, shows)
 		s.events.Publish(events.Event{
 			Topics: []string{events.LibraryTopic(id), events.TopicLibraries}, Type: fractalv1.Event_RESOURCE_DELETED,
 			ResourceType: "Library", ResourceID: id, LibraryID: id, Payload: &fractalv1.ResourceDeletedPayload{Id: id},
@@ -443,5 +452,15 @@ func (s *Service) cancelScan(ctx context.Context, id string) {
 	}
 	if err := s.ops.Wait(ctx, op); err != nil {
 		s.log.Debug("waiting for a scan to stop", "library", id, "operation", op, "error", err)
+	}
+}
+
+// publishRemovedItems tells catalog subscribers what went with a library.
+func (s *Service) publishRemovedItems(libraryID string, movies, shows []string) {
+	for _, id := range movies {
+		s.publishDeleted(movieTopics(id), "Movie", id, libraryID)
+	}
+	for _, id := range shows {
+		s.publishDeleted(showTopics, "TvShow", id, libraryID)
 	}
 }

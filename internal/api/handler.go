@@ -87,6 +87,7 @@ func NewHandler(opts Options) http.Handler {
 		}
 		if opts.Catalog != nil {
 			registerLibraries(rt, opts)
+			registerCatalog(rt, opts)
 		}
 		if opts.Events != nil {
 			registerEvents(rt, opts)

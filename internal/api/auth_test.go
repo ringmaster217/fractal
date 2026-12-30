@@ -168,6 +168,7 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	registerFilesystem(rt, opts)
 	registerEvents(rt, opts)
 	registerLibraries(rt, opts)
+	registerCatalog(rt, opts)
 	if eo.routes != nil {
 		eo.routes(rt, svc)
 	}
