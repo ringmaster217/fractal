@@ -50,7 +50,7 @@ func Probe(_ context.Context, id, path string) Health {
 		return unreachable(err)
 	}
 	out := Health{State: fractalv1.StorageLocation_OK, CapacityBytes: total, AvailableBytes: available}
-	if err := writeProbe(path); err != nil && !isFull(err) {
+	if err := writeProbe(path); err != nil && !fsaccess.DiskFull(err) {
 		out.State, out.Cause = fractalv1.StorageLocation_DEGRADED, err
 	}
 	return out

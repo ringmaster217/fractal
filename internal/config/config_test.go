@@ -57,6 +57,7 @@ func TestDefaultDataDir(t *testing.T) {
 		want string // empty for an error
 	}{
 		{"XDG_DATA_HOME", map[string]string{"HOME": "/home/u", "XDG_DATA_HOME": "/xdg"}, "/xdg/fractal"},
+		{"LOCALAPPDATA", map[string]string{"HOME": "/home/u", "LOCALAPPDATA": "/appdata"}, "/appdata/fractal"},
 		{"relative XDG_DATA_HOME", map[string]string{"HOME": "/home/u", "XDG_DATA_HOME": "xdg"}, "/home/u/.local/share/fractal"},
 		{"neither", nil, ""},
 	}

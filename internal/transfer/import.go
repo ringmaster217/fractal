@@ -50,13 +50,25 @@ func (s *Service) source(ctx context.Context, uri string) (*url.URL, error) {
 		if (u.Host != "" && u.Host != "localhost") || u.Path == "" {
 			return nil, apierr.InvalidField(sourceField, "must be file:///path")
 		}
-		if _, err := s.o.FS.Canonical(ctx, sourceField, u.Path); err != nil {
+		if _, err := s.o.FS.Canonical(ctx, sourceField, filePath(u.Path)); err != nil {
 			return nil, err
 		}
 	default:
 		return nil, apierr.InvalidField(sourceField, "must be an http, https or file URI")
 	}
 	return u, nil
+}
+
+// filePath is the file that the path of a file URI names. On Windows the URI of
+// C:\x is file:///C:/x, whose path has a slash too many.
+func filePath(p string) string {
+	if len(p) > 0 && filepath.VolumeName(p[1:]) != "" {
+		p = p[1:]
+	}
+	if filepath.VolumeName(p) != "" {
+		return filepath.FromSlash(p)
+	}
+	return p
 }
 
 // fetch puts the archive that u names at dest.
@@ -79,7 +91,7 @@ func (s *Service) fetch(ctx context.Context, u *url.URL, dest string) error {
 	}
 	if u.Scheme == "file" {
 		// Resolved again: it may have moved since the request.
-		real, err := s.o.FS.Canonical(ctx, sourceField, u.Path)
+		real, err := s.o.FS.Canonical(ctx, sourceField, filePath(u.Path))
 		if err != nil {
 			return err
 		}

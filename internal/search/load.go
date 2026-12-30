@@ -51,9 +51,10 @@ func rows(ctx context.Context, tx *sql.Tx, query string, args []any, scan func(f
 // relative is the path of a file as someone who put it there knows it: from its
 // library's directory, without the extension.
 func relative(directories []string, path string) string {
+	path = filepath.ToSlash(path)
 	best := path
 	for _, dir := range directories {
-		if rest, ok := strings.CutPrefix(path, strings.TrimSuffix(dir, "/")+"/"); ok && len(rest) < len(best) {
+		if rest, ok := strings.CutPrefix(path, strings.TrimSuffix(filepath.ToSlash(dir), "/")+"/"); ok && len(rest) < len(best) {
 			best = rest
 		}
 	}

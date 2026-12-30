@@ -80,7 +80,7 @@ A library holds films or shows, not both, and may have several folders. When sev
 
 The server needs `ffmpeg` and `ffprobe` (7 or newer). Intro detection needs `fpcalc` (Chromaprint), and transcription needs `whisper-cli` ([whisper.cpp](https://github.com/ggml-org/whisper.cpp)); without them, those are not offered.
 
-Release archives hold the `fractal` binary for Linux on amd64 and arm64. To build it yourself you need Go 1.27.5 or newer and Node 26:
+Release archives hold the `fractal` binary for Linux (`.tar.gz`) and Windows (`.zip`), on amd64 and arm64. To build it yourself you need Go 1.27.5 or newer and Node 26:
 
 ```sh
 make build          # writes bin/fractal, with the web app inside
@@ -109,6 +109,16 @@ Restart=on-failure
 WantedBy=multi-user.target
 ```
 
+### Windows
+
+Unzip the release and put the programs above on your `PATH`, or name them with `--ffmpeg-path` and the flags like it. Then, in PowerShell:
+
+```powershell
+.\fractal.exe serve --browse-roots "D:\Media;E:\Transcodes"
+```
+
+`--browse-roots` is separated by `;` on Windows, and the data goes in `%LOCALAPPDATA%\fractal` unless `--data-dir` says otherwise. The program does not install itself as a service. The Windows build is checked only for starting up, so expect rough edges and please report them.
+
 ## Configuration
 
 Most settings are in the web app, under *Admin > Server Settings*. What the program needs before it can start is given by flag or environment variable; a flag wins. `fractal serve -h` and `fractal worker -h` list them.
@@ -118,8 +128,8 @@ Most settings are in the web app, under *Admin > Server Settings*. What the prog
 | Variable | Flag | Default | |
 | --- | --- | --- | --- |
 | `FRACTAL_LISTEN` | `--listen` | `:8080` | Address to listen on. |
-| `FRACTAL_DATA_DIR` | `--data-dir` | `~/.local/share/fractal` | Database, artwork, subtitles, logs. |
-| `FRACTAL_BROWSE_ROOTS` | `--browse-roots` | none | Folders the server may use, separated by `:`. |
+| `FRACTAL_DATA_DIR` | `--data-dir` | `~/.local/share/fractal`, on Windows `%LOCALAPPDATA%\fractal` | Database, artwork, subtitles, logs. |
+| `FRACTAL_BROWSE_ROOTS` | `--browse-roots` | none | Folders the server may use, separated by `:` (`;` on Windows). |
 | `FRACTAL_TRUSTED_PROXIES` | `--trusted-proxies` | none | Proxies whose `X-Forwarded-*` headers are believed. |
 | `FRACTAL_CORS_ORIGINS` | `--cors-origins` | same origin | Other web origins that may call the API. |
 | `FRACTAL_MODELS_DIR` | `--models-dir` | `<data dir>/models` | whisper.cpp models of the built-in worker. |
@@ -142,7 +152,7 @@ Most settings are in the web app, under *Admin > Server Settings*. What the prog
 | `FRACTAL_SERVER` | `--server` | required | The server's address. |
 | `FRACTAL_TOKEN`, `FRACTAL_TOKEN_FILE` | `--token`, `--token-file` | required | Registration or enrollment token. |
 | `FRACTAL_MAX_TASKS` | `--max-tasks` | `1` | Tasks run at once. |
-| `FRACTAL_WORK_DIR` | `--work-dir` | `~/.cache/fractal-worker` | Downloads and work in progress. |
+| `FRACTAL_WORK_DIR` | `--work-dir` | `~/.cache/fractal-worker`, on Windows `%LOCALAPPDATA%\fractal-worker` | Downloads and work in progress. |
 | `FRACTAL_CACHE_SIZE` | `--cache-size` | 50 GiB, in bytes | Downloaded sources kept. |
 | `FRACTAL_MODELS_DIR` | `--models-dir` | `<work dir>/models` | whisper.cpp models. |
 | `FRACTAL_NAME` | `--name` | host name | Name of a pool's worker. |

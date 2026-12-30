@@ -52,7 +52,7 @@ func ParseWorker(args []string, lookupEnv func(string) (string, bool), out io.Wr
 	define("token-file", "`file` holding the token", &stringValue{&tokenFile, checkNotEmpty})
 	define("name", "display `name` of an ephemeral worker (default the host name)", &stringValue{&cfg.Name, checkNotEmpty})
 	define("max-tasks", "`number` of tasks run at once", &countValue{&cfg.MaxTasks})
-	define("work-dir", "`directory` for downloads and work in progress (default $XDG_CACHE_HOME/fractal-worker or ~/.cache/fractal-worker)",
+	define("work-dir", "`directory` for downloads and work in progress (default $XDG_CACHE_HOME/fractal-worker or ~/.cache/fractal-worker; %LOCALAPPDATA%\\fractal-worker on Windows)",
 		&stringValue{&cfg.WorkDir, checkNotEmpty})
 	define("cache-size", "most `bytes` of downloaded sources to keep", &sizeValue{&cfg.CacheSize})
 	define("models-dir", "`directory` of whisper.cpp models (default <work-dir>/models)", &stringValue{&cfg.ModelsDir, checkNotEmpty})
@@ -120,6 +120,9 @@ func ParseWorker(args []string, lookupEnv func(string) (string, bool), out io.Wr
 
 func defaultWorkDir(lookupEnv func(string) (string, bool)) (string, error) {
 	if dir, _ := lookupEnv("XDG_CACHE_HOME"); filepath.IsAbs(dir) {
+		return filepath.Join(dir, "fractal-worker"), nil
+	}
+	if dir, _ := lookupEnv("LOCALAPPDATA"); filepath.IsAbs(dir) {
 		return filepath.Join(dir, "fractal-worker"), nil
 	}
 	if home, _ := lookupEnv("HOME"); home != "" {

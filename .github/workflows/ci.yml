@@ -24,6 +24,28 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: make check
 
+  # The release has Windows binaries: check that one starts, without the web
+  # app, and the code that only Windows builds.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - run: go test ./internal/fsaccess ./internal/store -run '^(TestDiskUsage|TestURIPath)$'
+        shell: bash
+      - name: Start the server
+        shell: bash
+        run: |
+          go build -o fractal.exe ./cmd/fractal
+          ./fractal.exe serve --listen 127.0.0.1:8080 > server.log 2>&1 &
+          trap 'kill $!' EXIT
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/readyz ||
+            { cat server.log; exit 1; }
+          test -f "$LOCALAPPDATA/fractal/fractal.db"
+
   e2e:
     runs-on: ubuntu-latest
     steps:

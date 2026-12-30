@@ -18,7 +18,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"google.golang.org/genproto/googleapis/rpc/code"
@@ -26,6 +25,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	"github.com/ringmaster217/fractal/internal/catalog"
 	"github.com/ringmaster217/fractal/internal/filter"
+	"github.com/ringmaster217/fractal/internal/fsaccess"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
 )
 
@@ -143,7 +143,7 @@ func complete(typ fractalv1.TranscodeTask_Type, files map[string]int64) error {
 }
 
 func diskError(err error) error {
-	if errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) {
+	if fsaccess.DiskFull(err) {
 		return apierr.ResourceExhausted("the storage location is full")
 	}
 	return apierr.Internal(err)

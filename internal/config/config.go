@@ -66,7 +66,7 @@ func Parse(args []string, lookupEnv func(string) (string, bool), out io.Writer) 
 		fs.Var(value, name, fmt.Sprintf("%s (env %s)", usage, envName(name)))
 	}
 	define("listen", "`address` to listen on", &stringValue{&cfg.Listen, checkListen})
-	define("data-dir", "`directory` for the database and other server data (default $XDG_DATA_HOME/fractal or ~/.local/share/fractal)",
+	define("data-dir", "`directory` for the database and other server data (default $XDG_DATA_HOME/fractal or ~/.local/share/fractal; %LOCALAPPDATA%\\fractal on Windows)",
 		&stringValue{&cfg.DataDir, checkNotEmpty})
 	define("browse-roots", fmt.Sprintf("`directories` clients may browse, separated by %q; none if unset", filepath.ListSeparator),
 		&listValue[string]{&cfg.BrowseRoots, filepath.SplitList, parseBrowseRoot})
@@ -153,6 +153,10 @@ func envName(flagName string) string {
 func defaultDataDir(lookupEnv func(string) (string, bool)) (string, error) {
 	// The XDG specification says to ignore relative paths.
 	if dir, _ := lookupEnv("XDG_DATA_HOME"); filepath.IsAbs(dir) {
+		return filepath.Join(dir, "fractal"), nil
+	}
+	// Set on Windows, where HOME usually is not.
+	if dir, _ := lookupEnv("LOCALAPPDATA"); filepath.IsAbs(dir) {
 		return filepath.Join(dir, "fractal"), nil
 	}
 	if home, _ := lookupEnv("HOME"); home != "" {

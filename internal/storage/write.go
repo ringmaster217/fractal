@@ -74,7 +74,7 @@ func (s *Service) checkPath(ctx context.Context, path, except string, writeTest 
 		}
 		if writeTest {
 			// access(2) does not see everything that stops a write.
-			if err := writeProbe(report.Canonical); err != nil && !isFull(err) {
+			if err := writeProbe(report.Canonical); err != nil && !fsaccess.DiskFull(err) {
 				e := apierr.FailedPrecondition("the server cannot write to the directory")
 				e.Cause = err
 				return "", e
