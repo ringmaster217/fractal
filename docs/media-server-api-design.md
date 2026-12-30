@@ -2173,7 +2173,7 @@ message ScanSettings {
   bool scan_on_startup = 1;                         // default true
   google.protobuf.Duration scan_interval = 2;       // 0 = no periodic scan; default 6h
   bool watch_filesystem = 3;                        // default false
-  repeated string ignored_patterns = 4;             // default []; the syntax is the scanner's (§6)
+  repeated string ignored_patterns = 4;             // default []; see §7.7
 }
 
 message ImageCacheSettings {
@@ -2226,6 +2226,10 @@ message Library {
 ```
 
 `content_type` is immutable; `directories` is replaced wholesale when in the `updateMask` (AIP-144). `POST /v1/libraries/{library}:scan` returns an `Operation` and also broadcasts on the `libraries/{id}` event topic. Scan metadata now includes `subtitlesImported` and `subtitlesExtracted` counters.
+
+`item_count` is the number of movies or episodes that are not hidden.
+
+**What a scan reads.** Video files by extension, skipping names that begin with `.` and whatever `ScanSettings.ignored_patterns` matches. In a pattern `*` and `?` match within a name and `**` across names, in either case; a pattern with a `/` is matched against the path below the library directory, any other against each file and directory name. A movie's title and year come from its file or folder name; an episode needs a marker such as `S01E05`, `1x05`, or a number inside a `Season N` or `Specials` folder, and a file without one is left out. A symbolic link is followed only within the browse roots.
 
 **A missing file is not a deletion.** If any of a library's directories cannot be read, or holds no media files although the catalog has items under it, the scan fails with `scan_state = FAILED` and `last_scan_error` set, and nothing is removed or hidden: an unmounted drive must not empty the library. Otherwise an item whose source file has gone is hidden from catalog reads, search, and continue watching, but keeps its ID, watch history, subtitles, and markers. It is restored if the file returns, or if the same title (the same movie, or the same episode of the same show) appears at a new path.
 

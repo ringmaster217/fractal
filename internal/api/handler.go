@@ -11,6 +11,7 @@ import (
 
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	"github.com/ringmaster217/fractal/internal/auth"
+	"github.com/ringmaster217/fractal/internal/catalog"
 	"github.com/ringmaster217/fractal/internal/events"
 	"github.com/ringmaster217/fractal/internal/fsaccess"
 	"github.com/ringmaster217/fractal/internal/operation"
@@ -52,6 +53,8 @@ type Options struct {
 	Replay *ReplayCache
 	// Events serves /v1/events:*. Nil: no such routes.
 	Events *events.Hub
+	// Catalog serves the libraries and what is in them. Nil: no such routes.
+	Catalog *catalog.Service
 }
 
 // NewHandler returns the server's root handler.
@@ -81,6 +84,9 @@ func NewHandler(opts Options) http.Handler {
 		}
 		if opts.Filesystem != nil {
 			registerFilesystem(rt, opts)
+		}
+		if opts.Catalog != nil {
+			registerLibraries(rt, opts)
 		}
 		if opts.Events != nil {
 			registerEvents(rt, opts)

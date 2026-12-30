@@ -15,6 +15,7 @@ import (
 
 	"github.com/ringmaster217/fractal/internal/api"
 	"github.com/ringmaster217/fractal/internal/auth"
+	"github.com/ringmaster217/fractal/internal/catalog"
 	"github.com/ringmaster217/fractal/internal/config"
 	"github.com/ringmaster217/fractal/internal/events"
 	"github.com/ringmaster217/fractal/internal/fsaccess"
@@ -90,16 +91,20 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 		}
 	})
 	profiles := transcode.NewProfiles(db, transcode.ProfileOptions{Settings: cfgSvc})
-	// Two hooks are not wired yet, as what they read does not exist:
-	// fsaccess.Options.LibraryDirectories (libraries, task 12) and
+	// One hook is not wired yet, as what it reads does not exist:
 	// storage.Options.Usage (pending bytes, task 16; renditions, task 21).
 	var locations *storage.Service
+	var library *catalog.Service
 	fsys := fsaccess.New(fsaccess.Options{
-		Roots:            cfg.BrowseRoots,
-		StorageLocations: func(ctx context.Context) ([]fsaccess.StoragePath, error) { return locations.Paths(ctx) },
+		Roots:              cfg.BrowseRoots,
+		LibraryDirectories: func(ctx context.Context) ([]string, error) { return library.Directories(ctx) },
+		StorageLocations:   func(ctx context.Context) ([]fsaccess.StoragePath, error) { return locations.Paths(ctx) },
 	})
 	locations = storage.New(db, storage.Options{Settings: cfgSvc, FS: fsys, Log: log, Events: hub})
 	rd.Register(locations.Checks)
+	library = catalog.New(db, catalog.Options{
+		FS: fsys, Settings: cfgSvc, Operations: ops, Events: hub, FFprobe: cfg.FFprobePath, Log: log,
+	})
 
 	// No read or write timeout: media uploads and downloads can take a long
 	// time.
@@ -113,6 +118,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			DB:             db,
 			Auth:           authSvc,
 			Events:         hub,
+			Catalog:        library,
 			Operations:     ops,
 			Settings:       cfgSvc,
 			Profiles:       profiles,
@@ -164,6 +170,9 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			return
 		}
 		err = ops.Open(ctx)
+		if err == nil {
+			err = library.Open(ctx)
+		}
 		opsStarted(err)
 		if err != nil && ctx.Err() == nil {
 			migrateErr = fmt.Errorf("recovering operations: %w", err)

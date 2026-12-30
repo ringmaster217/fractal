@@ -20,6 +20,7 @@ import (
 
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	"github.com/ringmaster217/fractal/internal/auth"
+	"github.com/ringmaster217/fractal/internal/catalog"
 	"github.com/ringmaster217/fractal/internal/events"
 	"github.com/ringmaster217/fractal/internal/fsaccess"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
@@ -52,17 +53,20 @@ func (c *testClock) Advance(d time.Duration) {
 
 // authEnv is a server with the auth routes, a database and a clock.
 type authEnv struct {
-	t     *testing.T
-	db    *store.DB
-	svc   *auth.Service
-	clock *testClock
-	h     http.Handler
-	ops   *operation.Runner
-	cfg   *settings.Service
-	hub   *events.Hub
+	t       *testing.T
+	db      *store.DB
+	svc     *auth.Service
+	clock   *testClock
+	h       http.Handler
+	ops     *operation.Runner
+	cfg     *settings.Service
+	hub     *events.Hub
+	library *catalog.Service
 }
 
 type envOptions struct {
+	// probe replaces ffprobe for the scanner.
+	probe catalog.ProbeFunc
 	// settings, when set, overrides the AuthSettings that auth sees.
 	settings func(context.Context) (*fractalv1.AuthSettings, error)
 	routes   func(rt *Router, svc *auth.Service)
@@ -130,21 +134,26 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 		}
 	})
 	var locations *storage.Service
+	var library *catalog.Service
 	fsys := fsaccess.New(fsaccess.Options{
-		Roots:            eo.browseRoots,
-		StorageLocations: func(ctx context.Context) ([]fsaccess.StoragePath, error) { return locations.Paths(ctx) },
+		Roots:              eo.browseRoots,
+		LibraryDirectories: func(ctx context.Context) ([]string, error) { return library.Directories(ctx) },
+		StorageLocations:   func(ctx context.Context) ([]fsaccess.StoragePath, error) { return locations.Paths(ctx) },
 	})
 	locations = storage.New(db, storage.Options{Settings: cfg, FS: fsys, Log: eo.log, Now: clock.Now, Usage: eo.usage, Events: hub})
 	if err := locations.Open(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(locations.Close)
+	library = catalog.New(db, catalog.Options{
+		FS: fsys, Settings: cfg, Operations: ops, Events: hub, Log: eo.log, Now: clock.Now, Probe: eo.probe,
+	})
 	rd := NewReadiness(db, eo.log)
 	rd.Register(locations.Checks)
 	opts := Options{
 		Log: eo.log, DB: db, Auth: svc, Version: "1.2.3", Operations: ops, Settings: cfg, Profiles: profiles,
 		Storage: locations, Filesystem: fsys, FilesystemLimiter: NewRateLimiter(filesystemBurst, filesystemPerSecond, clock.Now),
-		Readiness: rd, Events: hub,
+		Readiness: rd, Events: hub, Catalog: library,
 	}
 	rt := NewRouter()
 	registerServerInfo(rt, opts)
@@ -158,10 +167,11 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	registerStorageLocations(rt, opts)
 	registerFilesystem(rt, opts)
 	registerEvents(rt, opts)
+	registerLibraries(rt, opts)
 	if eo.routes != nil {
 		eo.routes(rt, svc)
 	}
-	return &authEnv{t: t, db: db, svc: svc, clock: clock, h: Root(opts, rt), ops: ops, cfg: cfg, hub: hub}
+	return &authEnv{t: t, db: db, svc: svc, clock: clock, h: Root(opts, rt), ops: ops, cfg: cfg, hub: hub, library: library}
 }
 
 type response struct {

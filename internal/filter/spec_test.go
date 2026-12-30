@@ -18,8 +18,8 @@ import (
 	"github.com/ringmaster217/fractal/internal/store/storetest"
 )
 
-// The schemas here stand in for those of the list methods, which do not exist
-// yet. They are not binding: see package filtertest.
+// The schemas here stand in for those of the list methods, over tables of
+// their own (x_…). They are not binding: see package filtertest.
 
 // standIn is the schema of one resource and the tables it reads.
 type standIn struct {
@@ -39,13 +39,13 @@ func standIns() map[string]standIn {
 				"releaseDate":      {Column: "m.release_date", Type: filter.Date, Sortable: true},
 				"genres":           {Column: "g.value", Type: filter.String, List: &filter.List{From: "json_each(m.genres) AS g"}},
 				"userState.played": {Column: "coalesce(w.played, 0)", Type: filter.Bool, NotNull: true},
-				"cast.personId":    {Column: "c.person_id", Type: filter.String, List: &filter.List{From: "movie_cast AS c", Where: "c.movie_id = m.id", Member: true}},
+				"cast.personId":    {Column: "c.person_id", Type: filter.String, List: &filter.List{From: "x_movie_cast AS c", Where: "c.movie_id = m.id", Member: true}},
 			},
 			Key: []string{"m.id"},
 		},
 		id: "m.id",
 		from: filter.SQL{
-			Text: "movies AS m LEFT JOIN watch_states AS w ON w.item_id = m.id AND w.user_id = ?",
+			Text: "x_movies AS m LEFT JOIN x_watch_states AS w ON w.item_id = m.id AND w.user_id = ?",
 			Args: []any{caller},
 		},
 	}
@@ -60,7 +60,7 @@ func standIns() map[string]standIn {
 				Key: []string{"e.id"},
 			},
 			id:   "e.id",
-			from: filter.SQL{Text: "episodes AS e"},
+			from: filter.SQL{Text: "x_episodes AS e"},
 		},
 		"transcodeJobs": {
 			schema: &filter.Schema{
@@ -72,7 +72,7 @@ func standIns() map[string]standIn {
 				Key: []string{"j.id"},
 			},
 			id:   "j.id",
-			from: filter.SQL{Text: "jobs AS j"},
+			from: filter.SQL{Text: "x_jobs AS j"},
 		},
 		"transcodeTasks": {
 			schema: &filter.Schema{
@@ -83,7 +83,7 @@ func standIns() map[string]standIn {
 				Key: []string{"t.id"},
 			},
 			id:   "t.id",
-			from: filter.SQL{Text: "tasks AS t"},
+			from: filter.SQL{Text: "x_tasks AS t"},
 		},
 		"workers": {
 			schema: &filter.Schema{
@@ -99,7 +99,7 @@ func standIns() map[string]standIn {
 				Key: []string{"w.id"},
 			},
 			id:   "w.id",
-			from: filter.SQL{Text: "workers AS w"},
+			from: filter.SQL{Text: "x_workers AS w"},
 		},
 		"playbackSessions": {
 			schema: &filter.Schema{
@@ -116,22 +116,22 @@ func standIns() map[string]standIn {
 				Key: []string{"p.id"},
 			},
 			id:   "p.id",
-			from: filter.SQL{Text: "playback_sessions AS p"},
+			from: filter.SQL{Text: "x_playback_sessions AS p"},
 		},
 	}
 }
 
 const standInTables = `
-CREATE TABLE movies (id TEXT PRIMARY KEY, title TEXT NOT NULL, release_date TEXT,
+CREATE TABLE x_movies (id TEXT PRIMARY KEY, title TEXT NOT NULL, release_date TEXT,
 	genres TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(genres))) STRICT;
-CREATE TABLE movie_cast (movie_id TEXT NOT NULL REFERENCES movies, person_id TEXT NOT NULL) STRICT;
-CREATE TABLE watch_states (item_id TEXT NOT NULL, user_id TEXT NOT NULL, played INTEGER NOT NULL) STRICT;
-CREATE TABLE episodes (id TEXT PRIMARY KEY, air_date TEXT) STRICT;
-CREATE TABLE jobs (id TEXT PRIMARY KEY, state INTEGER NOT NULL, batch_id TEXT NOT NULL DEFAULT '',
+CREATE TABLE x_movie_cast (movie_id TEXT NOT NULL REFERENCES x_movies, person_id TEXT NOT NULL) STRICT;
+CREATE TABLE x_watch_states (item_id TEXT NOT NULL, user_id TEXT NOT NULL, played INTEGER NOT NULL) STRICT;
+CREATE TABLE x_episodes (id TEXT PRIMARY KEY, air_date TEXT) STRICT;
+CREATE TABLE x_jobs (id TEXT PRIMARY KEY, state INTEGER NOT NULL, batch_id TEXT NOT NULL DEFAULT '',
 	pinned_worker_id TEXT NOT NULL DEFAULT '') STRICT;
-CREATE TABLE tasks (id TEXT PRIMARY KEY, type INTEGER NOT NULL, state INTEGER NOT NULL) STRICT;
-CREATE TABLE workers (id TEXT PRIMARY KEY, state INTEGER NOT NULL, capabilities TEXT) STRICT;
-CREATE TABLE playback_sessions (id TEXT PRIMARY KEY, state INTEGER NOT NULL, user_id TEXT NOT NULL,
+CREATE TABLE x_tasks (id TEXT PRIMARY KEY, type INTEGER NOT NULL, state INTEGER NOT NULL) STRICT;
+CREATE TABLE x_workers (id TEXT PRIMARY KEY, state INTEGER NOT NULL, capabilities TEXT) STRICT;
+CREATE TABLE x_playback_sessions (id TEXT PRIMARY KEY, state INTEGER NOT NULL, user_id TEXT NOT NULL,
 	movie_id TEXT NOT NULL DEFAULT '') STRICT;
 `
 
@@ -167,30 +167,30 @@ func standInDB(t *testing.T) *store.DB {
 		}
 		exec(standInTables)
 
-		exec(`INSERT INTO movies VALUES
+		exec(`INSERT INTO x_movies VALUES
 			('m_7f3kq9', 'The Cranston Affair', '2021-03-01', '["Science Fiction","Drama"]'),
 			('m_b', 'Alien', '1979-05-25', '["Science Fiction"]'),
 			('m_c', 'Heat', '2020-01-01', '["Crime"]'),
 			('m_d', 'Unknown', NULL, '[]'),
 			('m_e', 'Cranston', '2010-01-01', '["Science Fiction Comedy"]')`)
-		exec(`INSERT INTO movie_cast VALUES ('m_b', 'p_other'), ('m_b', 'p_3k9a1x'), ('m_c', 'p_other')`)
+		exec(`INSERT INTO x_movie_cast VALUES ('m_b', 'p_other'), ('m_b', 'p_3k9a1x'), ('m_c', 'p_other')`)
 		// m_b is unplayed by the caller though played by another.
-		exec(`INSERT INTO watch_states VALUES ('m_7f3kq9', ?, 1), ('m_b', 'u_other', 1), ('m_c', ?, 0)`, caller, caller)
+		exec(`INSERT INTO x_watch_states VALUES ('m_7f3kq9', ?, 1), ('m_b', 'u_other', 1), ('m_c', ?, 0)`, caller, caller)
 
-		exec(`INSERT INTO episodes VALUES ('ep_old', '2008-01-20'), ('ep_edge', '2020-01-01'), ('ep_new', '2024-06-01'), ('ep_none', NULL)`)
+		exec(`INSERT INTO x_episodes VALUES ('ep_old', '2008-01-20'), ('ep_edge', '2020-01-01'), ('ep_new', '2024-06-01'), ('ep_none', NULL)`)
 
-		exec(`INSERT INTO jobs VALUES ('j_queued', ?, '…', ''), ('j_running', ?, 'b_1', 'w_gpu01'), ('j_failed', ?, '', 'w_gpu02')`,
+		exec(`INSERT INTO x_jobs VALUES ('j_queued', ?, '…', ''), ('j_running', ?, 'b_1', 'w_gpu01'), ('j_failed', ?, '', 'w_gpu02')`,
 			queued, run, failed)
 
-		exec(`INSERT INTO tasks VALUES ('t_1', ?, ?), ('t_2', ?, ?), ('t_3', ?, ?)`,
+		exec(`INSERT INTO x_tasks VALUES ('t_1', ?, ?), ('t_2', ?, ?), ('t_3', ?, ?)`,
 			fractalv1.TranscodeTask_TRANSCRIPTION, fractalv1.TranscodeTask_FAILED,
 			fractalv1.TranscodeTask_TRANSCRIPTION, fractalv1.TranscodeTask_RUNNING,
 			fractalv1.TranscodeTask_RENDITION, fractalv1.TranscodeTask_FAILED)
 
-		exec(`INSERT INTO workers VALUES ('w_match', ?, ?), ('w_busy', ?, ?), ('w_qsv', ?, ?), ('w_cpu', ?, ?), ('w_new', ?, NULL)`,
+		exec(`INSERT INTO x_workers VALUES ('w_match', ?, ?), ('w_busy', ?, ?), ('w_qsv', ?, ?), ('w_cpu', ?, ?), ('w_new', ?, NULL)`,
 			idle, capabilities(qsv, nvenc), busy, capabilities(nvenc), idle, capabilities(qsv), idle, capabilities(), idle)
 
-		exec(`INSERT INTO playback_sessions VALUES ('ps_start', ?, 'u_k91xa2', 'm_7f3kq9'), ('ps_play', ?, ?, 'm_other'),
+		exec(`INSERT INTO x_playback_sessions VALUES ('ps_start', ?, 'u_k91xa2', 'm_7f3kq9'), ('ps_play', ?, ?, 'm_other'),
 			('ps_pause', ?, 'u_other', ''), ('ps_end', ?, 'u_k91xa2', 'm_7f3kq9')`,
 			fractalv1.PlaybackSession_STARTING, fractalv1.PlaybackSession_PLAYING, caller,
 			fractalv1.PlaybackSession_PAUSED, fractalv1.PlaybackSession_ENDED)
