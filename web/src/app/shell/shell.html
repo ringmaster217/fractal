@@ -100,6 +100,9 @@
     @if (manages()) {
       <app-health-dot />
     }
+    @if (notices()) {
+      <app-bell />
+    }
     @if (server.info(); as info) {
       <span class="font-mono text-[11px] text-muted max-sm:hidden">{{ info.version }}</span>
     }
@@ -117,6 +120,11 @@
     </button>
     <ng-template #userMenu>
       <div cdkMenu class="menu">
+        @for (entry of accountMenu; track entry.tab) {
+          <a cdkMenuItem class="menu-item" routerLink="/account" [queryParams]="{ tab: entry.tab }">
+            {{ entry.label }}
+          </a>
+        }
         <button type="button" cdkMenuItem class="menu-item" (cdkMenuItemTriggered)="signOut()">
           <app-icon name="signOut" [size]="14" />
           Sign out

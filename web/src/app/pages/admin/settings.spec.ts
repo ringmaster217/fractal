@@ -187,11 +187,9 @@ describe('server settings', () => {
     await app.fill('serverName', 'Attic');
 
     // The navigation waits for the answer, so the page is never stable meanwhile.
-    const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
     const router = TestBed.inject(Router);
     const leaving = router.navigateByUrl('/admin/users');
-    await tick();
-    expect(app.text()).toContain('Leave without saving?');
+    await vi.waitFor(() => expect(app.text()).toContain('Leave without saving?'));
     app.button('Cancel').click();
     expect(await leaving).toBe(false);
     await app.settle();

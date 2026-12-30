@@ -85,6 +85,13 @@ export class Auth {
     return this.loading;
   }
 
+  /** Takes in the signed-in user as the server has just answered with them. */
+  update(user: User): void {
+    if (user.id === this.tokens.credentials()?.userId) {
+      this.loaded.set(user);
+    }
+  }
+
   can(permission: Permission): boolean {
     return this.user()?.permissions.includes(permission) ?? false;
   }

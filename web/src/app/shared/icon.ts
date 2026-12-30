@@ -10,6 +10,7 @@ const PATHS = {
   settings: ['M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12', 'M16 4v4M10 10v4M18 16v4'],
   menu: ['M4 6h16M4 12h16M4 18h16'],
   signOut: ['M9 21H5V3h4', 'm16 17 5-5-5-5', 'M21 12H9'],
+  bell: ['M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2z', 'M10 21h4'],
   check: ['M20 6 9 17l-5-5'],
   close: ['M18 6 6 18M6 6l12 12'],
   play: ['M6 4l14 8-14 8V4z'],

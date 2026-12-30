@@ -16,9 +16,11 @@ import { PlayerView } from '../player/player-view';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
 import { Logo } from '../shared/logo';
+import { Bell } from './bell';
 import { Counts } from './counts';
 import { HealthDot } from './health-dot';
 import { sectionOf, visibleSections } from './nav';
+import { Notices } from './notices';
 import { SearchBox } from './search-box';
 
 const COUNT_AGAIN_AFTER_MS = 3000;
@@ -28,6 +30,7 @@ const COUNT_AGAIN_AFTER_MS = 3000;
   selector: 'app-shell',
   imports: [
     Avatar,
+    Bell,
     CdkMenu,
     CdkMenuItem,
     CdkMenuTrigger,
@@ -55,6 +58,15 @@ export class Shell {
   protected readonly server = inject(Server);
   protected readonly player = inject(Player);
   protected readonly counts = inject(Counts).counts;
+  /** Made with the shell, so that it listens from the start. */
+  protected readonly notices = inject(Notices).possible;
+  protected readonly accountMenu = [
+    { tab: 'profile', label: 'Account' },
+    { tab: 'preferences', label: 'Preferences' },
+    { tab: 'devices', label: 'Devices' },
+    { tab: 'keys', label: 'API keys' },
+    { tab: 'about', label: 'About Fractal' },
+  ];
 
   protected readonly user = this.auth.user;
   protected readonly signedIn = this.auth.signedIn;

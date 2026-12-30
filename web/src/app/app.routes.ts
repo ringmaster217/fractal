@@ -141,6 +141,12 @@ const userPage: Route = {
   loadComponent: () => import('./pages/admin/user-page').then((m) => m.UserPage),
 };
 
+const account: Route = {
+  path: 'account',
+  title: 'Account',
+  loadComponent: () => import('./pages/account/account').then((m) => m.Account),
+};
+
 /** Set by the build: false in production, where the page is left out. */
 declare const ngDevMode: unknown;
 
@@ -180,6 +186,7 @@ export const routes: Routes = [
       worker,
       storagePage,
       userPage,
+      account,
       ...development,
       { path: 'admin', redirectTo: 'admin/libraries', pathMatch: 'full' },
       { path: '**', redirectTo: '' },
