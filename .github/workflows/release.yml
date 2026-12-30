@@ -24,6 +24,10 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: make release VERSION="$GITHUB_REF_NAME"
+      # Installs update only from a release signed with this key.
+      - run: go run ./internal/update/sign dist/SHA256SUMS
+        env:
+          FRACTAL_SIGNING_KEY: ${{ secrets.FRACTAL_SIGNING_KEY }}
       - run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes --verify-tag
         env:
           GH_TOKEN: ${{ github.token }}

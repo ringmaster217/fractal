@@ -118,6 +118,9 @@ func methodIndex() []apiMethod {
 		{56, "POST /v1/imports", needs, mayManage},
 		{57, "GET /v1/imports/{import}", needs, mayManage},
 		{58, "GET /v1/imports", needs, mayManage},
+		{211, "GET /v1/softwareUpdate", needs, mayManage},
+		{212, "POST /v1/softwareUpdate:check", needs, mayManage},
+		{213, "POST /v1/softwareUpdate:install", needs, mayManage},
 
 		// Search and catalog.
 		{59, "GET /v1:search", needs, mayRead},
@@ -433,7 +436,7 @@ func TestEveryMethodIsServed(t *testing.T) {
 			t.Errorf("#%d %s is served by %s %s", m.n, m.route, found.method, found.pattern)
 		}
 	}
-	for n := 1; n <= 210; n++ {
+	for n := 1; n <= 213; n++ {
 		if !numbers[n] {
 			t.Errorf("method #%d is missing from the table", n)
 		}

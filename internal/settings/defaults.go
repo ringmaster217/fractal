@@ -29,7 +29,12 @@ func Defaults() *fractalv1.Settings {
 		Trickplay:        defaultTrickplay(),
 		Markers:          defaultMarkers(),
 		Search:           defaultSearch(),
+		Updates:          defaultUpdates(),
 	}
+}
+
+func defaultUpdates() *fractalv1.SoftwareUpdateSettings {
+	return &fractalv1.SoftwareUpdateSettings{InstallAutomatically: true, CheckInterval: dur(6 * time.Hour)}
 }
 
 func dur(d time.Duration) *durationpb.Duration { return durationpb.New(d) }
@@ -263,6 +268,10 @@ func normalise(s *fractalv1.Settings) {
 
 	if s.Scanning == nil {
 		s.Scanning = defaultScanning()
+	}
+
+	if s.Updates == nil {
+		s.Updates = defaultUpdates()
 	}
 
 	if s.ImageCache == nil {

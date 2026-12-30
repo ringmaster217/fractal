@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+package fractal.v1;
+
+import "google/api/field_behavior.proto";
+import "google/protobuf/timestamp.proto";
+import "google/rpc/status.proto";
+
+// The releases of Fractal as this server knows them, a singleton (§7.12).
+message SoftwareUpdate {
+  enum State {
+    STATE_UNSPECIFIED = 0; // not known: no check has found a release
+    UP_TO_DATE = 1;
+    AVAILABLE = 2; // latest_version is not installed, and nothing is under way
+    DOWNLOADING = 3;
+    WAITING_FOR_IDLE = 4; // downloaded; installs once nothing is being watched or worked on
+    RESTARTING = 5;
+  }
+  // Why the server cannot install a release itself.
+  enum Blocker {
+    BLOCKER_UNSPECIFIED = 0; // nothing: it can
+    NOT_A_RELEASE = 1; // a development build, which also never checks
+    CONTAINER = 2; // upgrade the image
+    NO_SIGNING_KEY = 3; // built without a key to verify releases with
+    NOT_WRITABLE = 4; // the directory of the program is not writable
+  }
+  string current_version = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string latest_version = 2 [(google.api.field_behavior) = OUTPUT_ONLY]; // "" if not known
+  string release_url = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  State state = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  Blocker blocker = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Of the last check that succeeded.
+  google.protobuf.Timestamp last_check_time = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Why the last check or installation failed, if it did.
+  google.rpc.Status error = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// GetSoftwareUpdate (#211): GET /v1/softwareUpdate. No request message (no parameters).
+
+// CheckForSoftwareUpdate (#212): POST /v1/softwareUpdate:check. Returns SoftwareUpdate.
+message CheckForSoftwareUpdateRequest {}
+
+// InstallSoftwareUpdate (#213): POST /v1/softwareUpdate:install. Returns SoftwareUpdate.
+message InstallSoftwareUpdateRequest {}

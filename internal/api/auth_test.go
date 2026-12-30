@@ -39,6 +39,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/subtitles"
 	"github.com/ringmaster217/fractal/internal/transcode"
 	"github.com/ringmaster217/fractal/internal/transfer"
+	"github.com/ringmaster217/fractal/internal/update"
 )
 
 const password = "correct horse"
@@ -98,6 +99,9 @@ type envOptions struct {
 	bulkLimit int
 	// allowFetch is subtitles.Options.Allow.
 	allowFetch func(netip.Addr) bool
+	// updates replaces the updater, which is otherwise that of a development
+	// build and does nothing.
+	updates *update.Updater
 }
 
 func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
@@ -228,6 +232,7 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 		Storage: locations, Playback: playback, Filesystem: fsys, FilesystemLimiter: NewRateLimiter(filesystemBurst, filesystemPerSecond, clock.Now),
 		Readiness: rd, Events: hub, Catalog: library, Images: pictures, Subtitles: subs, Markers: found,
 		Search: finder, Transfer: archives,
+		Updates: cmp.Or(eo.updates, update.New(update.Options{Version: "dev", Releases: &update.Releases{}})),
 	}
 	rt := routes(&opts)
 	if eo.routes != nil {

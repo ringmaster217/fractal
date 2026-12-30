@@ -218,7 +218,7 @@ Several method tables below have no permission column. They follow this one:
 | All job and task methods, including `:transcode`, `:transcribe`, and `:generateTrickplay` (§8, §4.4) | `TRANSCODE_MANAGE` |
 | Get and list transcode profiles; `GET /v1/transcodeCapabilities` (§7.5, §7.8) | `TRANSCODE_MANAGE` |
 | Create, update, and delete of transcode profiles and libraries; `:scan` (§7.7, §7.8) | `SERVER_MANAGE` |
-| Settings and storage locations, reading included; image cache methods (§4.2, §7.1, §7.8) | `SERVER_MANAGE` |
+| Settings and storage locations, reading included; image cache methods (§4.2, §7.1, §7.8); software updates (§7.12) | `SERVER_MANAGE` |
 | Worker pool and administrative worker methods (§9.2, §9.4); `:drain` is also open to the worker itself | `SERVER_MANAGE` |
 | Get, list, cancel and delete of operations (§2.15) | Any signed-in user, for operations they started; `SERVER_MANAGE` for all, including those the server started itself. Another's operation is `NOT_FOUND` |
 
@@ -1917,6 +1917,7 @@ message Settings {
   TrickplaySettings     trickplay     = 17;
   MarkerSettings        markers       = 18;
   SearchSettings        search        = 19;
+  SoftwareUpdateSettings updates      = 20;  // §7.12
 
   google.protobuf.Timestamp update_time = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
   string etag = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -1930,7 +1931,7 @@ message Settings {
 
 **Defaults.** A new server has every default marked in §7.2–§7.6, and every sub-message is always present in a response. `GetSettings` and `UpdateSettings` need `SERVER_MANAGE`.
 
-**Unset means default.** Proto3 cannot tell an unset field from zero, and a masked field that the body leaves out is reset (§2.1). So when an update replaces a sub-message, each number, duration, enum and list in it that the body leaves unset takes its default, where the default is not zero: `updateMask=playback` with only `maxConcurrentStreamsTotal` keeps the session timeouts. Zero stays zero where it means something: the caps (0 = unlimited), `scanInterval` (0 = no periodic scan), `maxLeaseExtensions` and `imageCache.maxSizeBytes`. Booleans cannot be normalised and become `false`, so a client changes a flag by masking the leaf (`updateMask=trickplay.enabled`), as §13 does. A negative number is `INVALID_ARGUMENT`, except in `auth`, where a value of 0 or less means the default (§7.6).
+**Unset means default.** Proto3 cannot tell an unset field from zero, and a masked field that the body leaves out is reset (§2.1). So when an update replaces a sub-message, each number, duration, enum and list in it that the body leaves unset takes its default, where the default is not zero: `updateMask=playback` with only `maxConcurrentStreamsTotal` keeps the session timeouts. Zero stays zero where it means something: the caps (0 = unlimited), `scanInterval` (0 = no periodic scan), `maxLeaseExtensions`, `imageCache.maxSizeBytes` and `updates.checkInterval` (0 = never check). Booleans cannot be normalised and become `false`, so a client changes a flag by masking the leaf (`updateMask=trickplay.enabled`), as §13 does. A negative number is `INVALID_ARGUMENT`, except in `auth`, where a value of 0 or less means the default (§7.6).
 
 **Validation.** Each number and duration has a range; a value outside it is `INVALID_ARGUMENT` naming the field (`settings.transcoding.segmentDuration`), and nothing is written. Details that matter to a client: `transcoding.defaultProfileIds` must name existing `VIDEO` profiles and `defaultAudioProfileIds` existing `AUDIO` profiles, each without duplicates; `defaultStorageLocationId` is required when the placement policy is `FIXED` and, when set, must name an existing storage location (deleting that location clears it, §7.8); `hardwareAcceleration` with a `mode` other than `DISABLED` needs `hardwareDecode` or `hardwareEncode` on, since otherwise no hardware would be used; subtitle sidecar extensions are among `.srt`, `.vtt`, `.ass` and `.ssa`; `imageCache.path` is empty or a clean absolute path. `validateOnly` validates fully and writes nothing. A stale `etag` is `ABORTED`, and an update that changes nothing leaves the `etag` as it was.
 
@@ -2831,6 +2832,73 @@ message Health {
 The `imageCache` check writes a file in the cache directory, or above it if it has yet to be made. `status` is the worst of the checks, in the order `OK`, `DEGRADED`, `RUNNING`, `FAILED`. Online workers are those connected, draining ones included; offline are the enabled ones that are not. Sessions count until they end. A figure that cannot be read is left at zero.
 
 `GET /v1/serverInfo` remains the *client*-facing probe — a client checking whether the server is reachable and what it supports should read `serverInfo`, not `/healthz`.
+
+### 7.12 Software updates
+
+The server and its remote workers replace their own program with a newer release. A release is published as archives, a `SHA256SUMS` of them and `SHA256SUMS.sig`, an Ed25519 signature of that file by a key compiled into the program. Nothing is run that the signature does not cover, and the archive's name carries the version, so checksums signed for one release do not vouch for another.
+
+```proto
+message SoftwareUpdateSettings {
+  bool install_automatically = 1;               // default true
+  google.protobuf.Duration check_interval = 2;  // 1h to 7d, 0 = never check; default 6h
+}
+
+// The releases of Fractal as this server knows them, a singleton.
+message SoftwareUpdate {
+  enum State {
+    STATE_UNSPECIFIED = 0; // not known: no check has found a release
+    UP_TO_DATE = 1;
+    AVAILABLE = 2;         // latest_version is not installed, and nothing is under way
+    DOWNLOADING = 3;
+    WAITING_FOR_IDLE = 4;  // downloaded
+    RESTARTING = 5;
+  }
+  enum Blocker {           // why the server cannot install a release itself
+    BLOCKER_UNSPECIFIED = 0; // nothing: it can
+    NOT_A_RELEASE = 1;       // a development build, which also never checks
+    CONTAINER = 2;           // upgrade the image
+    NO_SIGNING_KEY = 3;      // built without a key to verify releases with
+    NOT_WRITABLE = 4;        // the directory of the program is not writable
+  }
+  string current_version = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string latest_version  = 2 [(google.api.field_behavior) = OUTPUT_ONLY]; // "" if not known
+  string release_url     = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  State state            = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  Blocker blocker        = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp last_check_time = 6 [(google.api.field_behavior) = OUTPUT_ONLY]; // that succeeded
+  google.rpc.Status error = 7 [(google.api.field_behavior) = OUTPUT_ONLY]; // of the last check or installation
+}
+
+// CheckForSoftwareUpdate (#212) and InstallSoftwareUpdate (#213) have no parameters.
+message CheckForSoftwareUpdateRequest {}
+message InstallSoftwareUpdateRequest {}
+```
+
+| Method | HTTP |
+|---|---|
+| `GetSoftwareUpdate` | `GET /v1/softwareUpdate` |
+| `CheckForSoftwareUpdate` | `POST /v1/softwareUpdate:check` |
+| `InstallSoftwareUpdate` | `POST /v1/softwareUpdate:install` |
+
+All three need `SERVER_MANAGE` and return `SoftwareUpdate`.
+
+```json
+{
+  "currentVersion": "v0.2.0",
+  "latestVersion": "v0.3.0",
+  "releaseUrl": "https://github.com/ringmaster217/fractal/releases/tag/v0.3.0",
+  "state": "WAITING_FOR_IDLE",
+  "lastCheckTime": "2026-08-04T17:32:00Z"
+}
+```
+
+**When it checks and installs.** The server checks when it starts and then every `updates.checkInterval`. With `installAutomatically` it downloads a newer release and installs it once no playback session is unended and no operation is running or waiting. It does not wait for transcoding: tasks of the built-in worker go back to the queue, and remote workers carry on through the restart. `:check` checks at once. `:install` installs the release that is available without waiting to be idle, returning before it has done so; it is `FAILED_PRECONDITION` if there is no newer release or `blocker` says the server cannot. The server never moves to an older release. A server started with `--auto-update=false` installs only on `:install`, whatever the setting says.
+
+**Installing.** The database is first copied to `<data dir>/backups` (the last two are kept), since migrations only go forward. The new program takes the old one's place, which is kept beside it with `.old` added, and the server shuts down as usual and starts again with the same arguments. A release that fails to start is not rolled back automatically.
+
+**Containers.** The container image never replaces its own program: it reports releases, and is upgraded by pulling a newer image.
+
+**Workers** run the server's version rather than the newest release. A remote worker reads `serverInfo.version` before it registers and every 5 minutes; when that is another release, newer or older, it finishes its tasks, taking no new ones, replaces its program and starts again. `--auto-update=false` turns this off. A server that is not a release build leaves its workers as they are.
 
 ---
 
@@ -3792,7 +3860,7 @@ It is not a control channel, and it is explicitly **not** the worker transport. 
 
 ## 12. Complete method index
 
-210 methods, spanning identity, configuration, catalog, search, watch state and playback sessions, derived media, transcoding, workers, delivery, events, and operations.
+213 methods, spanning identity, configuration, catalog, search, watch state and playback sessions, derived media, transcoding, workers, delivery, events, and operations.
 
 ### Identity (21)
 
@@ -3820,7 +3888,7 @@ It is not a control channel, and it is explicitly **not** the worker transport. 
 | 20 | `GetApiKey` | `GET /v1/users/{user}/apiKeys/{apiKey}` |
 | 21 | `DeleteApiKey` | `DELETE /v1/users/{user}/apiKeys/{apiKey}` |
 
-### Configuration, portability, and health (37)
+### Configuration, portability, and health (40)
 
 | # | Method | HTTP |
 |---|---|---|
@@ -3861,6 +3929,9 @@ It is not a control channel, and it is explicitly **not** the worker transport. 
 | 56 | `CreateImport` | `POST /v1/imports` |
 | 57 | `GetImport` | `GET /v1/imports/{import}` |
 | 58 | `ListImports` | `GET /v1/imports` |
+| 211 | `GetSoftwareUpdate` | `GET /v1/softwareUpdate` |
+| 212 | `CheckForSoftwareUpdate` | `POST /v1/softwareUpdate:check` |
+| 213 | `InstallSoftwareUpdate` | `POST /v1/softwareUpdate:install` |
 
 ### Search and catalog (31)
 

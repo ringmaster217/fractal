@@ -50,7 +50,15 @@ describe('server settings', () => {
         body: { transcodeProfiles: [{ id: 'p1', displayName: '720p', kind: 'VIDEO' }] },
       })
       .on('GET /v1/storageLocations', { body: {} })
-      .on('GET /v1/transcodeCapabilities', { body: {} });
+      .on('GET /v1/transcodeCapabilities', { body: {} })
+      .on('GET /v1/softwareUpdate', {
+        body: {
+          currentVersion: 'v1.0.0',
+          latestVersion: 'v1.1.0',
+          releaseUrl: 'https://releases.test/tag/v1.1.0',
+          state: 'WAITING_FOR_IDLE',
+        },
+      });
     TestBed.configureTestingModule({ providers: [...appConfig.providers, server.providers()] });
   });
 
@@ -179,6 +187,38 @@ describe('server settings', () => {
     await app.click(app.button('Save'));
     const [call] = server.called('PATCH /v1/settings');
     expect(call.query.get('updateMask')).toBe('tmdbApiKey');
+  });
+
+  it('shows the version there is and installs it when asked', async () => {
+    server.on('POST /v1/softwareUpdate:install', {
+      body: { currentVersion: 'v1.0.0', latestVersion: 'v1.1.0', state: 'RESTARTING' },
+    });
+    const app = await open('/admin/settings');
+    expect(app.text()).toContain('Running v1.0.0');
+    expect(app.text()).toContain('v1.1.0 release notes');
+    expect(app.text()).toContain('once nothing is being watched');
+
+    await app.click(app.button('Update now'));
+    expect(server.called('POST /v1/softwareUpdate:install')).toHaveLength(0);
+    await app.click(app.button('Update'));
+    expect(server.called('POST /v1/softwareUpdate:install')).toHaveLength(1);
+    expect(app.text()).toContain('Restarting into the new version');
+    expect(app.button('Update now')).toBeUndefined();
+  });
+
+  it('offers no installation to a server that cannot', async () => {
+    server
+      .on('GET /v1/softwareUpdate', {
+        body: { currentVersion: 'v1.0.0', state: 'AVAILABLE', blocker: 'CONTAINER' },
+      })
+      .on('POST /v1/softwareUpdate:check', {
+        body: { currentVersion: 'v1.0.0', state: 'UP_TO_DATE', blocker: 'CONTAINER' },
+      });
+    const app = await open('/admin/settings');
+    expect(app.text()).toContain('pull the new image');
+    expect(app.button('Update now')).toBeUndefined();
+    await app.click(app.button('Check now'));
+    expect(app.text()).toContain('This is the latest version.');
   });
 
   it('asks before leaving with changes not saved', async () => {

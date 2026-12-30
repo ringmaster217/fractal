@@ -218,6 +218,13 @@ func (r *Runner) Close(ctx context.Context) error {
 
 const writeTimeout = 10 * time.Second
 
+// Active is how many operations of this process are running or waiting to.
+func (r *Runner) Active() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.active)
+}
+
 // interruptAll ends every unfinished operation as interrupted and returns how
 // many there were.
 func (r *Runner) interruptAll(ctx context.Context) (int64, error) {

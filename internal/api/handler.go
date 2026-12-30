@@ -25,6 +25,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/subtitles"
 	"github.com/ringmaster217/fractal/internal/transcode"
 	"github.com/ringmaster217/fractal/internal/transfer"
+	"github.com/ringmaster217/fractal/internal/update"
 )
 
 // Options configures the server's root handler.
@@ -77,6 +78,8 @@ type Options struct {
 	Markers *markers.Service
 	// Search serves /v1:search and /v1:searchSuggest. Nil: no such routes.
 	Search *search.Service
+	// Updates serves /v1/softwareUpdate. Nil: no such routes.
+	Updates *update.Updater
 }
 
 // NewHandler returns the server's root handler.
@@ -103,6 +106,9 @@ func routes(opts *Options) *Router {
 		}
 		if opts.Settings != nil {
 			registerSettings(rt, *opts)
+		}
+		if opts.Updates != nil {
+			registerSoftwareUpdate(rt, *opts)
 		}
 		if opts.Profiles != nil {
 			registerTranscodeProfiles(rt, *opts)

@@ -41,6 +41,9 @@ type Engine struct {
 	mu    sync.Mutex
 	tasks map[string]context.CancelCauseFunc // by lease
 	done  sync.WaitGroup
+
+	finishing  chan struct{} // closed by Finish
+	finishOnce sync.Once
 }
 
 // New returns an engine.
@@ -51,8 +54,26 @@ func New(opts Options) *Engine {
 	}
 	return &Engine{
 		transport: opts.Transport, registration: opts.Registration, handlers: opts.Handlers, tools: opts.Tools,
-		log: log, tasks: map[string]context.CancelCauseFunc{},
+		log: log, tasks: map[string]context.CancelCauseFunc{}, finishing: make(chan struct{}),
 	}
+}
+
+// Finish has Run take no more work, finish the tasks it holds, deregister and
+// return. It does not wait for that. Cancelling Run's context still stops the
+// tasks.
+func (e *Engine) Finish() { e.finishOnce.Do(func() { close(e.finishing) }) }
+
+// untilFinishing is ctx, cancelled too once Finish is called.
+func (e *Engine) untilFinishing(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	go func() {
+		select {
+		case <-e.finishing:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, cancel
 }
 
 // Why a running task was stopped.
@@ -89,8 +110,10 @@ func pause(ctx context.Context, d time.Duration) bool {
 // returns an error if the server will not have the worker.
 func (e *Engine) Run(ctx context.Context) error {
 	takeover := e.registration.Takeover
+	wanted, stop := e.untilFinishing(ctx)
+	defer stop()
 	for {
-		reg, err := e.register(ctx, takeover)
+		reg, err := e.register(wanted, takeover)
 		switch {
 		case errors.Is(err, errShutdown):
 			return nil
@@ -103,7 +126,7 @@ func (e *Engine) Run(ctx context.Context) error {
 			return err
 		}
 		e.log.Warn("the session was lost; registering again")
-		if !pause(ctx, pollPause) {
+		if !pause(wanted, pollPause) {
 			return nil
 		}
 	}
@@ -143,24 +166,27 @@ func (e *Engine) session(ctx context.Context, reg *fractalv1.RegisterWorkerRespo
 	defer func() { stopBeat(); beating.Wait() }()
 
 	leaseTerm := reg.LeaseDuration.AsDuration()
+	// Finish ends the asking for work, and nothing else.
+	asking, stopAsking := e.untilFinishing(sctx)
+	defer stopAsking()
 	if len(e.handlers) == 0 {
-		<-sctx.Done() // nothing to ask for: an empty list would ask for anything
+		<-asking.Done() // nothing to ask for: an empty list would ask for anything
 	}
-	for sctx.Err() == nil {
+	for asking.Err() == nil {
 		started := time.Now()
-		out, err := e.transport.Lease(sctx, &fractalv1.LeaseTaskRequest{
+		out, err := e.transport.Lease(asking, &fractalv1.LeaseTaskRequest{
 			MaxTasks: 1, Wait: durationpb.New(reg.LeasePollTimeout.AsDuration()),
 			AcceptTypes: slices.Sorted(maps.Keys(e.handlers)),
 		})
 		switch {
-		case sctx.Err() != nil:
+		case asking.Err() != nil:
 		case codeOf(err) == code.Code_UNAUTHENTICATED:
 			lose(errSessionLost)
 		case err != nil:
 			e.log.Warn("asking for work", "error", err)
-			pause(sctx, pollPause)
+			pause(asking, pollPause)
 		case len(out.Leases) == 0:
-			pause(sctx, pollPause-time.Since(started))
+			pause(asking, pollPause-time.Since(started))
 		}
 		// Even while stopping: what was given must be handed back.
 		for _, lease := range out.GetLeases() {
@@ -172,12 +198,30 @@ func (e *Engine) session(ctx context.Context, reg *fractalv1.RegisterWorkerRespo
 		e.stopTasks(errLeaseLost)
 		return errSessionLost
 	}
-	bye, cancel := context.WithTimeout(context.WithoutCancel(ctx), farewell)
-	defer cancel()
-	if err := e.transport.Drain(bye); err != nil {
+	drain, drained := context.WithTimeout(context.WithoutCancel(ctx), farewell)
+	defer drained()
+	if err := e.transport.Drain(drain); err != nil {
 		e.log.Warn("draining", "error", err)
 	}
+	// Asked to finish, not to stop: the tasks run to their end.
+	if sctx.Err() == nil {
+		finished := make(chan struct{})
+		go func() {
+			e.done.Wait()
+			close(finished)
+		}()
+		select {
+		case <-finished:
+		case <-sctx.Done():
+			if errors.Is(context.Cause(sctx), errSessionLost) && ctx.Err() == nil {
+				e.stopTasks(errLeaseLost)
+				return nil
+			}
+		}
+	}
 	e.stopTasks(errShutdown)
+	bye, cancel := context.WithTimeout(context.WithoutCancel(ctx), farewell)
+	defer cancel()
 	if err := e.transport.Deregister(bye); err != nil {
 		e.log.Warn("deregistering", "error", err)
 	}

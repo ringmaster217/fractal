@@ -23,6 +23,11 @@
         (selectedChange)="choose($event)"
       />
     </div>
+    @if (selected().id === 'general') {
+      <div class="max-w-3xl px-5 pt-5">
+        <app-software-update />
+      </div>
+    }
     <form
       class="flex max-w-3xl flex-col gap-5 p-5"
       role="tabpanel"

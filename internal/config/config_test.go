@@ -40,6 +40,7 @@ func TestDefaults(t *testing.T) {
 		WhisperCLIPath:          "whisper-cli",
 		FpcalcPath:              "fpcalc",
 		ModelsDir:               "/home/u/.local/share/fractal/models",
+		AutoUpdate:              true,
 		EventConnections:        200,
 		EventConnectionsPerUser: 10,
 		LogLevel:                slog.LevelInfo,
@@ -99,6 +100,8 @@ func allSettings() map[string]string {
 		"models-dir":       "/opt/models",
 		"tmdb-url":         "http://127.0.0.1:9/3",
 		"tmdb-image-url":   "https://images.example/t",
+		"update-url":       "https://mirror.example/releases",
+		"auto-update":      "false",
 		"log-level":        "debug",
 		"log-format":       "json",
 	}
@@ -122,6 +125,7 @@ func wantAllSettings() Config {
 		ModelsDir:               "/opt/models",
 		TMDBURL:                 "http://127.0.0.1:9/3",
 		TMDBImageURL:            "https://images.example/t",
+		UpdateURL:               "https://mirror.example/releases",
 		EventConnections:        200,
 		EventConnectionsPerUser: 10,
 		LogLevel:                slog.LevelDebug,
@@ -132,7 +136,7 @@ func wantAllSettings() Config {
 func TestFlags(t *testing.T) {
 	var args []string
 	for name, value := range allSettings() {
-		args = append(args, "--"+name, value)
+		args = append(args, "--"+name+"="+value)
 	}
 	if got, want := parse(t, args, nil), wantAllSettings(); !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)

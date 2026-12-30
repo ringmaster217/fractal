@@ -126,6 +126,24 @@ func (db *DB) Close() error {
 	return errors.Join(db.read.Close(), db.write.Close())
 }
 
+// Backup writes a compact copy of the database to path, which must not exist.
+// It can be taken while the database is in use. The copy holds what the
+// database holds, password hashes too, and only the owner can read it.
+func (db *DB) Backup(ctx context.Context, path string) error {
+	// SQLite fills an empty file, and keeps its mode.
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if _, err := db.write.ExecContext(ctx, "VACUUM INTO ?", path); err != nil {
+		return errors.Join(err, os.Remove(path))
+	}
+	return nil
+}
+
 // Ping checks that the database can be read.
 func (db *DB) Ping(ctx context.Context) error {
 	var one int

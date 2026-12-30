@@ -5,6 +5,8 @@
 #   docker buildx build --platform linux/amd64,linux/arm64 -t fractal .
 
 # The web app and the binary are built on the build machine's own platform.
+# The binary is marked as one in an image, so it reports new releases and never
+# replaces itself: upgrading is pulling a newer image.
 FROM --platform=$BUILDPLATFORM node:26-trixie-slim AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
@@ -23,7 +25,8 @@ ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
-    -ldflags "-s -w -X main.version=$VERSION" -o /out/fractal ./cmd/fractal
+    -ldflags "-s -w -X main.version=$VERSION -X github.com/ringmaster217/fractal/internal/update.packaging=container" \
+    -o /out/fractal ./cmd/fractal
 
 # whisper.cpp is built for the target platform, without the build machine's
 # processor extensions.

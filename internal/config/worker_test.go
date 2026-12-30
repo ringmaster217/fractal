@@ -18,7 +18,7 @@ func TestParseWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.Token != "wet_secret" || got.MaxTasks != 3 || !got.Takeover || got.WorkDir != "/home/u/.cache/fractal-worker" ||
-		got.ModelsDir != "/home/u/.cache/fractal-worker/models" {
+		got.ModelsDir != "/home/u/.cache/fractal-worker/models" || !got.AutoUpdate || got.UpdateURL != "" {
 		t.Errorf("got %+v", got)
 	}
 	for name, args := range map[string][]string{
@@ -31,5 +31,17 @@ func TestParseWorker(t *testing.T) {
 		if _, err := ParseWorker(args, env(map[string]string{"HOME": "/home/u"}), io.Discard); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+func TestParseWorkerUpdates(t *testing.T) {
+	got, err := ParseWorker([]string{"--server", "http://host:8080", "--token", "t"}, env(map[string]string{
+		"HOME": "/home/u", "FRACTAL_AUTO_UPDATE": "false", "FRACTAL_UPDATE_URL": "https://mirror.example/releases",
+	}), io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.AutoUpdate || got.UpdateURL != "https://mirror.example/releases" {
+		t.Errorf("got %+v", got)
 	}
 }
