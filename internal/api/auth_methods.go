@@ -25,6 +25,10 @@ func registerAuth(rt *Router, opts Options) {
 		if err != nil {
 			return nil, err
 		}
+		user := userResource(t.User, t.ActiveSessions)
+		if err := addAvatars(r.Context(), opts, user); err != nil {
+			return nil, err
+		}
 		return &fractalv1.SignInResponse{
 			TokenType:             "Bearer",
 			AccessToken:           t.AccessToken,
@@ -32,7 +36,7 @@ func registerAuth(rt *Router, opts Options) {
 			RefreshToken:          t.RefreshToken,
 			RefreshTokenExpiresIn: durationpb.New(t.RefreshExpiresIn),
 			SessionId:             t.SessionID,
-			User:                  userResource(t.User, t.ActiveSessions),
+			User:                  user,
 		}, nil
 	}
 

@@ -59,12 +59,12 @@ func TestListMoviesQueries(t *testing.T) {
 		viewer Viewer
 		size   int
 		view   fractalv1.CatalogView
-		want   int // queries: the page, the count, and the credits of FULL
+		want   int // queries: the page, the count, the images, and the credits of FULL
 	}{
-		{Everything, 1, fractalv1.CatalogView_BASIC, 2},
-		{Everything, 1000, fractalv1.CatalogView_BASIC, 2},
-		{Viewer{LibraryIDs: []string{"films"}}, 1000, fractalv1.CatalogView_BASIC, 2},
-		{Everything, 1000, fractalv1.CatalogView_FULL, 3},
+		{Everything, 1, fractalv1.CatalogView_BASIC, 3},
+		{Everything, 1000, fractalv1.CatalogView_BASIC, 3},
+		{Viewer{LibraryIDs: []string{"films"}}, 1000, fractalv1.CatalogView_BASIC, 3},
+		{Everything, 1000, fractalv1.CatalogView_FULL, 4},
 	} {
 		q := &countingQuerier{Querier: db.Reader()}
 		rows, next, total, err := listMovies(t.Context(), q, test.viewer, ListQuery{Order: order, Size: test.size, View: test.view})

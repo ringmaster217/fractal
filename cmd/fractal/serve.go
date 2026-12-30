@@ -16,6 +16,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/api"
 	"github.com/ringmaster217/fractal/internal/auth"
 	"github.com/ringmaster217/fractal/internal/catalog"
+	"github.com/ringmaster217/fractal/internal/catalog/images"
 	"github.com/ringmaster217/fractal/internal/config"
 	"github.com/ringmaster217/fractal/internal/events"
 	"github.com/ringmaster217/fractal/internal/fsaccess"
@@ -102,8 +103,10 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 	})
 	locations = storage.New(db, storage.Options{Settings: cfgSvc, FS: fsys, Log: log, Events: hub})
 	rd.Register(locations.Checks)
+	pictures := images.New(db, images.Options{DataDir: cfg.DataDir, Settings: cfgSvc, Events: hub, Log: log})
 	library = catalog.New(db, catalog.Options{
-		FS: fsys, Settings: cfgSvc, Operations: ops, Events: hub, FFprobe: cfg.FFprobePath, Log: log,
+		Images: pictures,
+		FS:     fsys, Settings: cfgSvc, Operations: ops, Events: hub, FFprobe: cfg.FFprobePath, Log: log,
 	})
 	cfgSvc.OnChange(library.SettingsChanged)
 
@@ -120,6 +123,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			Auth:           authSvc,
 			Events:         hub,
 			Catalog:        library,
+			Images:         pictures,
 			Operations:     ops,
 			Settings:       cfgSvc,
 			Profiles:       profiles,
@@ -188,6 +192,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 	wg.Wait()
 	shutdownHub()
 	locations.Close()
+	pictures.Close()
 	// The requests are over: stop the operations that are left, and record them,
 	// before the database closes.
 	closeCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)

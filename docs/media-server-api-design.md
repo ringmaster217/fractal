@@ -799,6 +799,12 @@ message ImageSet {
 
 `PENDING` images are fetched through on demand: served on success, `202` on timeout, `404` on permanent failure, so a UI never blocks on cache warming.
 
+**IDs of images not yet fetched.** An image whose bytes are not stored yet has no content hash, so its `id` is a hash of its `source_uri`. Once it has been cached the resource reports the content hash, also after the cache drops it, and both IDs serve it.
+
+**Which image is shown.** A lookup offers up to ten alternates of a type and selects the provider's primary. `:setImage` takes an alternate by `image_id`, an uploaded file (JPEG, PNG, GIF or WebP, at most 20 MiB and 40 megapixels, stored as JPEG, or PNG where it has transparency), or neither, to show none; after that a lookup no longer changes the selection of that type. Movies and shows take `POSTER`, `BACKDROP`, `LOGO` and `BANNER`, seasons those but `LOGO`, and episodes `STILL`.
+
+**The cache.** `imageCache.maxSizeBytes` and `:purge` cover downloaded images and their resized copies; a dropped one is `PENDING` again and fetched when next asked for. Uploads are kept in the data directory and are never purged.
+
 ### 4.3 People, cast, and crew
 
 ```proto
@@ -3489,7 +3495,7 @@ Trickplay sheets are `image/jpeg` or `image/webp`, `Cache-Control: private, max-
 
 Export archives are `application/zstd`, range-capable so a 200 MB archive resumes, require `SERVER_MANAGE`, and 404 once the export has expired.
 
-Images: `size` accepts `w92`…`w1280` and `original`; variants are generated on first request and cached. `Cache-Control: public, max-age=31536000, immutable` is safe because IDs are content-addressed. Images are served as JPEG, or PNG where transparency matters; there is no format negotiation in v1. No credential is needed while `image_cache.allow_anonymous_images` is on, which is the default, because `<img>` tags cannot set headers. With it off, the request needs a bearer or delivery token and otherwise gets a bare `401`, so a client fetches images with `fetch` and its token.
+Images: `size` accepts `w92`, `w154`, `w185`, `w342`, `w500`, `w780`, `w1280` and `original` (the default), and never enlarges; variants are generated on first request and cached. `Cache-Control: public, max-age=31536000, immutable` is safe because IDs are content-addressed. Images are served as JPEG, or PNG where transparency matters; there is no format negotiation in v1. No credential is needed while `image_cache.allow_anonymous_images` is on, which is the default, because `<img>` tags cannot set headers. With it off, the request needs a bearer or delivery token and otherwise gets a bare `401`, so a client fetches images with `fetch` and its token.
 
 Task logs are `text/plain`, range-capable for tailing, and require `TRANSCODE_MANAGE`.
 

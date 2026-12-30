@@ -19,6 +19,7 @@ import (
 	"google.golang.org/genproto/googleapis/rpc/code"
 
 	"github.com/ringmaster217/fractal/internal/api/apierr"
+	"github.com/ringmaster217/fractal/internal/catalog/images"
 	"github.com/ringmaster217/fractal/internal/catalog/tmdb"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
 	"github.com/ringmaster217/fractal/internal/operation"
@@ -181,7 +182,13 @@ func (s *Service) ProcessMetadata(ctx context.Context) error {
 			}
 		}
 	}
-	return s.lookupPeople(ctx)
+	if err := s.lookupPeople(ctx); err != nil {
+		return err
+	}
+	if s.images != nil {
+		return s.images.Prefetch(ctx)
+	}
+	return nil
 }
 
 // setState returns how to mark pending titles of a table FAILED.
@@ -369,10 +376,54 @@ func names(list []tmdb.Named) (string, error) {
 	return jsonStrings(out)
 }
 
+// maxAlternates is how many pictures of a type are offered besides the first.
+const maxAlternates = 10
+
+// pictures lists the sources of one type: the provider's chosen one first.
+func (s *Service) pictures(typ fractalv1.Image_Type, primary string, others []tmdb.Picture) []images.Source {
+	var out []images.Source
+	if primary != "" {
+		main := images.Source{Type: typ, URI: s.tmdb.Image(primary)}
+		for _, p := range others {
+			if p.Path == primary {
+				main.Width, main.Height, main.Language = p.Width, p.Height, p.Language
+			}
+		}
+		out = append(out, main)
+	}
+	for _, p := range others {
+		if p.Path != primary && len(out) <= maxAlternates {
+			out = append(out, images.Source{Type: typ, URI: s.tmdb.Image(p.Path), Width: p.Width, Height: p.Height, Language: p.Language})
+		}
+	}
+	return out
+}
+
+// titlePictures are the pictures of a movie or show.
+func (s *Service) titlePictures(poster, backdrop string, all tmdb.Pictures) []images.Source {
+	logo := ""
+	if len(all.Logos) > 0 {
+		logo = all.Logos[0].Path
+	}
+	return slices.Concat(
+		s.pictures(fractalv1.Image_POSTER, poster, all.Posters),
+		s.pictures(fractalv1.Image_BACKDROP, backdrop, all.Backdrops),
+		s.pictures(fractalv1.Image_LOGO, logo, all.Logos),
+	)
+}
+
+func (s *Service) setPictures(ctx context.Context, tx *sql.Tx, owner string, sources []images.Source) error {
+	if s.images == nil {
+		return nil
+	}
+	return s.images.SetSources(ctx, tx, owner, sources)
+}
+
 // credit is a part or job to be recorded.
 type credit struct {
 	person     int64
 	name       string
+	profile    string // the path of their picture
 	knownFor   string
 	kind       int
 	character  string
@@ -396,7 +447,9 @@ func castCredits(cast []tmdb.CastCredit) []credit {
 		if len(roles) > 0 {
 			character = strings.Join(roles, " / ")
 		}
-		out = append(out, credit{person: c.ID, name: c.Name, knownFor: c.Department, kind: creditCast, character: character, order: i})
+		out = append(out, credit{
+			person: c.ID, name: c.Name, profile: c.ProfilePath, knownFor: c.Department, kind: creditCast, character: character, order: i,
+		})
 	}
 	return out
 }
@@ -411,7 +464,8 @@ func crewCredits(crew []tmdb.CrewCredit) []credit {
 		for _, job := range jobs {
 			if i := slices.Index(crewJobs, job); i >= 0 {
 				out = append(out, credit{
-					person: c.ID, name: c.Name, knownFor: c.KnownFor, kind: creditCrew, job: job, department: c.Department, order: i,
+					person: c.ID, name: c.Name, profile: c.ProfilePath, knownFor: c.KnownFor, kind: creditCrew, job: job,
+					department: c.Department, order: i,
 				})
 			}
 		}
@@ -457,6 +511,11 @@ func (s *Service) replaceCredits(ctx context.Context, tx *sql.Tx, owner creditOw
 		}
 		if err != nil {
 			return err
+		}
+		if c.profile != "" {
+			if err := s.setPictures(ctx, tx, personID, s.pictures(fractalv1.Image_PROFILE, c.profile, nil)); err != nil {
+				return err
+			}
 		}
 		if err := exec(ctx, tx, `INSERT INTO credits (credit_id, person_id, item_id, tv_show_id, season_number, credit_type,
 			character, job, department, credit_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -512,6 +571,9 @@ func (s *Service) applyMovie(ctx context.Context, id, libraryID, region string, 
 			metadata_state = ? WHERE id = ?`,
 			title, SortTitle(title), found.OriginalTitle, found.Overview, found.Tagline, dateText(found.ReleaseDate), length,
 			genres, studios, found.ContentRating(region), found.ID, imdb, stateMatched, id); err != nil {
+			return err
+		}
+		if err := s.setPictures(ctx, tx, id, s.titlePictures(found.PosterPath, found.BackdropPath, found.Images)); err != nil {
 			return err
 		}
 		owner := creditOwner{item: id}
@@ -643,6 +705,9 @@ func (s *Service) applyShow(ctx context.Context, id, libraryID, region string, f
 			s.now().UnixMicro(), id); err != nil {
 			return err
 		}
+		if err := s.setPictures(ctx, tx, id, s.titlePictures(found.PosterPath, found.BackdropPath, found.Images)); err != nil {
+			return err
+		}
 		credits := castCredits(found.Credits.Cast)
 		for _, c := range found.CreatedBy {
 			credits = append(credits, credit{person: c.ID, name: c.Name, kind: creditCrew, job: "Creator", department: "Writing"})
@@ -732,6 +797,10 @@ func (s *Service) applySeason(ctx context.Context, showID, libraryID string, num
 					title, found.Overview, dateText(found.AirDate), found.ID, s.now().UnixMicro(), showID, number); err != nil {
 					return err
 				}
+				if err := s.setPictures(ctx, tx, showID+"/"+strconv.Itoa(number),
+					s.pictures(fractalv1.Image_POSTER, found.PosterPath, nil)); err != nil {
+					return err
+				}
 				if err := s.replaceCredits(ctx, tx, creditOwner{show: showID, season: number}, castCredits(found.Credits.Cast)); err != nil {
 					return err
 				}
@@ -807,6 +876,9 @@ func (s *Service) applyEpisode(ctx context.Context, tx *sql.Tx, row episodeRow, 
 		WHERE id = ?`, title, strings.Join(overviews, "\n\n"), dateText(parts[0].AirDate), length, parts[0].ID, stateMatched, row.id); err != nil {
 		return err
 	}
+	if err := s.setPictures(ctx, tx, row.id, s.pictures(fractalv1.Image_STILL, parts[0].StillPath, nil)); err != nil {
+		return err
+	}
 	if err := s.replaceCredits(ctx, tx, creditOwner{item: row.id}, append(castCredits(guests), crewCredits(crew)...)); err != nil {
 		return err
 	}
@@ -849,6 +921,11 @@ loop:
 		}
 		failures = 0
 		err = s.db.Write(ctx, func(tx *sql.Tx) error {
+			if found.Profile != "" {
+				if err := s.setPictures(ctx, tx, p.id, s.pictures(fractalv1.Image_PROFILE, found.Profile, nil)); err != nil {
+					return err
+				}
+			}
 			return exec(ctx, tx, `UPDATE people SET
 				biography = iif(biography = '', ?, biography), birth_date = coalesce(birth_date, ?),
 				death_date = coalesce(death_date, ?), birth_place = iif(birth_place = '', ?, birth_place),

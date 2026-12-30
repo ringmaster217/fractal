@@ -12,6 +12,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	"github.com/ringmaster217/fractal/internal/auth"
 	"github.com/ringmaster217/fractal/internal/catalog"
+	"github.com/ringmaster217/fractal/internal/catalog/images"
 	"github.com/ringmaster217/fractal/internal/events"
 	"github.com/ringmaster217/fractal/internal/fsaccess"
 	"github.com/ringmaster217/fractal/internal/operation"
@@ -55,6 +56,8 @@ type Options struct {
 	Events *events.Hub
 	// Catalog serves the libraries and what is in them. Nil: no such routes.
 	Catalog *catalog.Service
+	// Images serves pictures and avatars. Nil: no such routes.
+	Images *images.Store
 }
 
 // NewHandler returns the server's root handler.
@@ -88,6 +91,9 @@ func NewHandler(opts Options) http.Handler {
 		if opts.Catalog != nil {
 			registerLibraries(rt, opts)
 			registerCatalog(rt, opts)
+			if opts.Images != nil {
+				registerImages(rt, opts)
+			}
 		}
 		if opts.Events != nil {
 			registerEvents(rt, opts)

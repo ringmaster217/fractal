@@ -22,6 +22,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	"github.com/ringmaster217/fractal/internal/auth"
 	"github.com/ringmaster217/fractal/internal/catalog"
+	"github.com/ringmaster217/fractal/internal/catalog/images"
 	"github.com/ringmaster217/fractal/internal/catalog/tmdb"
 	"github.com/ringmaster217/fractal/internal/events"
 	"github.com/ringmaster217/fractal/internal/fsaccess"
@@ -149,10 +150,13 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(locations.Close)
+	pictures := images.New(db, images.Options{DataDir: t.TempDir(), Settings: cfg, Events: hub, Log: eo.log, Now: clock.Now, Wait: 2 * time.Second})
+	t.Cleanup(pictures.Close)
 	library = catalog.New(db, catalog.Options{
-		FS: fsys, Settings: cfg, Operations: ops, Events: hub, Log: eo.log, Now: clock.Now, Probe: eo.probe,
+		Images: pictures,
+		FS:     fsys, Settings: cfg, Operations: ops, Events: hub, Log: eo.log, Now: clock.Now, Probe: eo.probe,
 		TMDB: &tmdb.Client{
-			BaseURL: cmp.Or(eo.tmdbURL, "http://127.0.0.1:1"), Interval: time.Nanosecond,
+			BaseURL: cmp.Or(eo.tmdbURL, "http://127.0.0.1:1"), ImageURL: cmp.Or(eo.tmdbURL, "http://127.0.0.1:1") + "/img", Interval: time.Nanosecond,
 			Sleep: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
 		},
 	})
@@ -162,7 +166,7 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	opts := Options{
 		Log: eo.log, DB: db, Auth: svc, Version: "1.2.3", Operations: ops, Settings: cfg, Profiles: profiles,
 		Storage: locations, Filesystem: fsys, FilesystemLimiter: NewRateLimiter(filesystemBurst, filesystemPerSecond, clock.Now),
-		Readiness: rd, Events: hub, Catalog: library,
+		Readiness: rd, Events: hub, Catalog: library, Images: pictures,
 	}
 	rt := NewRouter()
 	registerServerInfo(rt, opts)
@@ -178,6 +182,7 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	registerEvents(rt, opts)
 	registerLibraries(rt, opts)
 	registerCatalog(rt, opts)
+	registerImages(rt, opts)
 	if eo.routes != nil {
 		eo.routes(rt, svc)
 	}

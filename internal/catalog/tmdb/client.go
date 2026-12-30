@@ -16,8 +16,12 @@ import (
 	"time"
 )
 
-// DefaultBaseURL is the API of themoviedb.org.
-const DefaultBaseURL = "https://api.themoviedb.org/3"
+// DefaultBaseURL is the API of themoviedb.org, and DefaultImageBaseURL where
+// its pictures are.
+const (
+	DefaultBaseURL      = "https://api.themoviedb.org/3"
+	DefaultImageBaseURL = "https://image.tmdb.org/t/p/original"
+)
 
 const (
 	// DefaultInterval spaces requests, well within TMDB's limit.
@@ -38,6 +42,7 @@ type Client struct {
 	// Key returns the API key or read access token, "" if there is none.
 	Key      func() string
 	BaseURL  string        // "" = DefaultBaseURL
+	ImageURL string        // "" = DefaultImageBaseURL
 	HTTP     *http.Client  // nil = one with a timeout
 	Interval time.Duration // between requests; 0 = DefaultInterval
 	// Sleep waits or returns the context's error; tests replace it.
@@ -168,6 +173,45 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, out any
 	return last
 }
 
+// Image is the URL of the picture at a path TMDB gives, "" for none.
+func (c *Client) Image(path string) string {
+	if !strings.HasPrefix(path, "/") {
+		return ""
+	}
+	base := c.ImageURL
+	if base == "" {
+		base = DefaultImageBaseURL
+	}
+	return strings.TrimSuffix(base, "/") + path
+}
+
+// Picture is one of the pictures TMDB has of a title.
+type Picture struct {
+	Path     string `json:"file_path"`
+	Width    int    `json:"width"`
+	Height   int    `json:"height"`
+	Language string `json:"iso_639_1"`
+}
+
+// Pictures are those of a title.
+type Pictures struct {
+	Posters   []Picture `json:"posters"`
+	Backdrops []Picture `json:"backdrops"`
+	Logos     []Picture `json:"logos"`
+}
+
+// imageLanguages asks for pictures in the language and those without words.
+func imageLanguages(language string) string {
+	lang, _, _ := strings.Cut(language, "-")
+	switch lang {
+	case "":
+		return "en,null"
+	case "en":
+		return "en,null"
+	}
+	return lang + ",en,null"
+}
+
 func query(language string, kv ...string) url.Values {
 	q := url.Values{}
 	if language != "" {
@@ -241,6 +285,7 @@ type CastCredit struct {
 	Roles      []struct {
 		Character string `json:"character"`
 	} `json:"roles"` // aggregate credits
+	ProfilePath string `json:"profile_path"`
 }
 
 // CrewCredit is a job on a title.
@@ -253,6 +298,7 @@ type CrewCredit struct {
 	Jobs       []struct {
 		Job string `json:"job"`
 	} `json:"jobs"` // aggregate credits
+	ProfilePath string `json:"profile_path"`
 }
 
 // Credits are the cast and crew of a title.
@@ -275,16 +321,19 @@ type AlternativeTitle struct {
 
 // Movie is the details of a movie.
 type Movie struct {
-	ID            int64   `json:"id"`
-	Title         string  `json:"title"`
-	OriginalTitle string  `json:"original_title"`
-	Overview      string  `json:"overview"`
-	Tagline       string  `json:"tagline"`
-	ReleaseDate   string  `json:"release_date"`
-	Runtime       int     `json:"runtime"` // minutes
-	Genres        []Named `json:"genres"`
-	Companies     []Named `json:"production_companies"`
-	Credits       Credits `json:"credits"`
+	ID            int64    `json:"id"`
+	Title         string   `json:"title"`
+	OriginalTitle string   `json:"original_title"`
+	Overview      string   `json:"overview"`
+	Tagline       string   `json:"tagline"`
+	ReleaseDate   string   `json:"release_date"`
+	Runtime       int      `json:"runtime"` // minutes
+	PosterPath    string   `json:"poster_path"`
+	BackdropPath  string   `json:"backdrop_path"`
+	Images        Pictures `json:"images"`
+	Genres        []Named  `json:"genres"`
+	Companies     []Named  `json:"production_companies"`
+	Credits       Credits  `json:"credits"`
 	ReleaseDates  struct {
 		Results []struct {
 			Country  string `json:"iso_3166_1"`
@@ -318,21 +367,25 @@ func (m *Movie) ContentRating(country string) string {
 func (c *Client) Movie(ctx context.Context, language string, id int64) (*Movie, error) {
 	out := &Movie{}
 	err := c.get(ctx, "/movie/"+strconv.FormatInt(id, 10),
-		query(language, "append_to_response", "credits,external_ids,release_dates,alternative_titles"), out)
+		query(language, "append_to_response", "credits,external_ids,release_dates,alternative_titles,images",
+			"include_image_language", imageLanguages(language)), out)
 	return out, err
 }
 
 // Show is the details of a show.
 type Show struct {
-	ID           int64   `json:"id"`
-	Name         string  `json:"name"`
-	OriginalName string  `json:"original_name"`
-	Overview     string  `json:"overview"`
-	FirstAirDate string  `json:"first_air_date"`
-	LastAirDate  string  `json:"last_air_date"`
-	Status       string  `json:"status"`
-	Genres       []Named `json:"genres"`
-	Networks     []Named `json:"networks"`
+	ID           int64    `json:"id"`
+	Name         string   `json:"name"`
+	OriginalName string   `json:"original_name"`
+	Overview     string   `json:"overview"`
+	FirstAirDate string   `json:"first_air_date"`
+	LastAirDate  string   `json:"last_air_date"`
+	Status       string   `json:"status"`
+	PosterPath   string   `json:"poster_path"`
+	BackdropPath string   `json:"backdrop_path"`
+	Images       Pictures `json:"images"`
+	Genres       []Named  `json:"genres"`
+	Networks     []Named  `json:"networks"`
 	CreatedBy    []struct {
 		ID   int64  `json:"id"`
 		Name string `json:"name"`
@@ -364,7 +417,8 @@ func (s *Show) ContentRating(country string) string {
 func (c *Client) Show(ctx context.Context, language string, id int64) (*Show, error) {
 	out := &Show{}
 	err := c.get(ctx, "/tv/"+strconv.FormatInt(id, 10),
-		query(language, "append_to_response", "aggregate_credits,external_ids,content_ratings,alternative_titles"), out)
+		query(language, "append_to_response", "aggregate_credits,external_ids,content_ratings,alternative_titles,images",
+			"include_image_language", imageLanguages(language)), out)
 	return out, err
 }
 
@@ -376,18 +430,20 @@ type Episode struct {
 	Overview   string       `json:"overview"`
 	AirDate    string       `json:"air_date"`
 	Runtime    int          `json:"runtime"`
+	StillPath  string       `json:"still_path"`
 	Crew       []CrewCredit `json:"crew"`
 	GuestStars []CastCredit `json:"guest_stars"`
 }
 
 // Season is the details of a season.
 type Season struct {
-	ID       int64     `json:"id"`
-	Name     string    `json:"name"`
-	Overview string    `json:"overview"`
-	AirDate  string    `json:"air_date"`
-	Episodes []Episode `json:"episodes"`
-	Credits  Credits   `json:"credits"`
+	ID         int64     `json:"id"`
+	Name       string    `json:"name"`
+	Overview   string    `json:"overview"`
+	AirDate    string    `json:"air_date"`
+	PosterPath string    `json:"poster_path"`
+	Episodes   []Episode `json:"episodes"`
+	Credits    Credits   `json:"credits"`
 }
 
 // Season reads a season of a show.
@@ -406,6 +462,7 @@ type Person struct {
 	BirthPlace string `json:"place_of_birth"`
 	Department string `json:"known_for_department"`
 	IMDbID     string `json:"imdb_id"`
+	Profile    string `json:"profile_path"`
 }
 
 // Person reads a person.

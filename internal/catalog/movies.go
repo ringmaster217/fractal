@@ -15,6 +15,7 @@ import (
 
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	"github.com/ringmaster217/fractal/internal/api/codec"
+	"github.com/ringmaster217/fractal/internal/catalog/images"
 	"github.com/ringmaster217/fractal/internal/filter"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
 	"github.com/ringmaster217/fractal/internal/store"
@@ -162,14 +163,25 @@ func visibleItems(v Viewer) filter.SQL {
 	return filter.And(filter.SQL{Text: "i.missing_since IS NULL"}, v.Libraries("i.library_id"))
 }
 
-// fillMovies adds what the full view holds and a row does not.
+// fillMovies adds what a row does not hold: the images, and in the full view
+// the credits.
 func fillMovies(ctx context.Context, q store.Querier, view fractalv1.CatalogView, movies []*fractalv1.Movie) error {
-	if !full(view) || len(movies) == 0 {
+	if len(movies) == 0 {
 		return nil
 	}
 	ids := make([]string, len(movies))
 	for i, m := range movies {
 		ids[i] = m.Id
+	}
+	sets, err := images.Load(ctx, q, ids, full(view))
+	if err != nil {
+		return err
+	}
+	for _, m := range movies {
+		m.Images = sets[m.Id]
+	}
+	if !full(view) {
+		return nil
 	}
 	credits, err := itemCredits(ctx, q, ids)
 	if err != nil {

@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/ringmaster217/fractal/internal/api/apierr"
+	"github.com/ringmaster217/fractal/internal/catalog/images"
 	"github.com/ringmaster217/fractal/internal/filter"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
 	"github.com/ringmaster217/fractal/internal/store"
@@ -64,7 +65,53 @@ func loadCredits[K comparable](ctx context.Context, q store.Querier, key, where 
 		}
 		out[k] = c
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	_ = rows.Close()
+	return out, addProfiles(ctx, q, out)
+}
+
+// addProfiles gives each cast and crew member their picture.
+func addProfiles[K comparable](ctx context.Context, q store.Querier, credits map[K]castAndCrew) error {
+	var people []string
+	for _, c := range credits {
+		for _, m := range c.cast {
+			people = append(people, m.PersonId)
+		}
+		for _, m := range c.crew {
+			people = append(people, m.PersonId)
+		}
+	}
+	pictures, err := images.One(ctx, q, people)
+	if err != nil {
+		return err
+	}
+	for _, c := range credits {
+		for _, m := range c.cast {
+			m.ProfileImage = pictures[m.PersonId]
+		}
+		for _, m := range c.crew {
+			m.ProfileImage = pictures[m.PersonId]
+		}
+	}
+	return nil
+}
+
+// fillPeople adds the pictures of people.
+func fillPeople(ctx context.Context, q store.Querier, people []*fractalv1.Person) error {
+	ids := make([]string, len(people))
+	for i, p := range people {
+		ids[i] = p.Id
+	}
+	pictures, err := images.One(ctx, q, ids)
+	if err != nil {
+		return err
+	}
+	for _, p := range people {
+		p.ProfileImage = pictures[p.Id]
+	}
+	return nil
 }
 
 func stringKey(k *string) []any { return []any{k} }
@@ -148,7 +195,7 @@ func person(ctx context.Context, q store.Querier, v Viewer, id string) (*fractal
 	if len(rows) == 0 {
 		return nil, errPersonNotFound(id)
 	}
-	return rows[0], nil
+	return rows[0], fillPeople(ctx, q, rows)
 }
 
 // GetPerson returns someone that the viewer may see, or NOT_FOUND.
@@ -167,7 +214,10 @@ func (s *Service) ListPeople(ctx context.Context, v Viewer, in ListQuery) (
 			Where:  []filter.SQL{visiblePeople(v), in.Filter},
 			Order:  in.Order,
 		}, in.After, in.Size, scanPerson)
-		return err
+		if err != nil {
+			return err
+		}
+		return fillPeople(ctx, tx, rows)
 	})
 	if err != nil {
 		return nil, nil, 0, internal(err)

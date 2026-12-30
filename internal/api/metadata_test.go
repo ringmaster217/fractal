@@ -1,8 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,11 +25,40 @@ type fakeTMDB struct {
 	busy     int // answers to give with 429 before serving
 }
 
+func pngImage(width, height int, c color.NRGBA) []byte {
+	img := image.NewNRGBA(image.Rect(0, 0, width, height))
+	for y := range height {
+		for x := range width {
+			img.SetNRGBA(x, y, c)
+		}
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		panic(err)
+	}
+	return b.Bytes()
+}
+
 const testKey = "0123456789abcdef"
 
 func (f *fakeTMDB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if name, ok := strings.CutPrefix(r.URL.Path, "/img/"); ok {
+		// Pictures need no key. Their colour and size come from the name, as
+		// "red-400x600.png"; "gone" is not there.
+		var w1, h int
+		colour, size, _ := strings.Cut(strings.TrimSuffix(name, ".png"), "-")
+		if _, err := fmt.Sscanf(size, "%dx%d", &w1, &h); err != nil || colour == "gone" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(pngImage(w1, h, map[string]color.NRGBA{
+			"red": {R: 200, A: 255}, "green": {G: 200, A: 255}, "blue": {B: 200, A: 255}, "clear": {B: 200, A: 100},
+		}[colour]))
+		return
+	}
 	q := r.URL.Query()
 	if q.Get("api_key") != testKey {
 		w.WriteHeader(http.StatusUnauthorized)

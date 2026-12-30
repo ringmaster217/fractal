@@ -24,6 +24,7 @@ import (
 
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	"github.com/ringmaster217/fractal/internal/auth"
+	"github.com/ringmaster217/fractal/internal/catalog/images"
 	"github.com/ringmaster217/fractal/internal/catalog/tmdb"
 	"github.com/ringmaster217/fractal/internal/events"
 	"github.com/ringmaster217/fractal/internal/filter"
@@ -46,6 +47,7 @@ type Options struct {
 	Events     *events.Hub       // nil tells nobody
 	FFprobe    string            // the ffprobe program; "" = "ffprobe"
 	Probe      ProbeFunc         // nil probes with FFprobe; tests replace it
+	Images     *images.Store     // nil records no pictures
 	// TMDB looks metadata up; its Key is set from Settings. nil = themoviedb.org.
 	TMDB *tmdb.Client
 	Log  *slog.Logger     // nil discards
@@ -66,6 +68,7 @@ type Service struct {
 	mu    sync.Mutex
 	scans map[string]string // library ID to the operation that scans it
 
+	images   *images.Store
 	tmdb     *tmdb.Client
 	metadata sync.Mutex // one lookup of pending titles at a time
 	kick     chan struct{}
@@ -77,7 +80,7 @@ func New(db *store.DB, opts Options) *Service {
 	s := &Service{
 		db: db, fs: opts.FS, settings: opts.Settings, ops: opts.Operations, events: opts.Events,
 		probe: opts.Probe, log: opts.Log, nowFn: opts.Now, scans: map[string]string{},
-		tmdb: opts.TMDB, kick: make(chan struct{}, 1),
+		images: opts.Images, tmdb: opts.TMDB, kick: make(chan struct{}, 1),
 	}
 	if s.tmdb == nil {
 		s.tmdb = &tmdb.Client{}

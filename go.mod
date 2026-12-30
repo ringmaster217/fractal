@@ -8,6 +8,7 @@ require (
 	github.com/coder/websocket v1.8.17
 	github.com/pressly/goose/v3 v3.29.0
 	golang.org/x/crypto v0.62.0
+	golang.org/x/image v0.49.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.45.0
 	google.golang.org/genproto v0.0.0-20261221170044-6871568f69e5

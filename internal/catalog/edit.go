@@ -22,6 +22,7 @@ import (
 
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	"github.com/ringmaster217/fractal/internal/api/codec"
+	"github.com/ringmaster217/fractal/internal/catalog/images"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
 	"github.com/ringmaster217/fractal/internal/store"
 )
@@ -228,6 +229,7 @@ func (s *Service) DeleteMovie(ctx context.Context, v Viewer, id, etag string) er
 		return cur.Source.LibraryId, prunePeople(ctx, tx)
 	})
 	if err == nil {
+		s.collectImages(ctx)
 		s.publishDeleted(movieTopics(id), "Movie", id, libraryID)
 	}
 	return err
@@ -340,6 +342,7 @@ func (s *Service) DeleteTvShow(ctx context.Context, v Viewer, id, etag string) e
 		return libraryID, prunePeople(ctx, tx)
 	})
 	if err == nil {
+		s.collectImages(ctx)
 		for _, episodeID := range episodes {
 			s.publishDeleted(episodeTopics(episodeID), "Episode", episodeID, libraryID)
 		}
@@ -466,6 +469,7 @@ func (s *Service) DeleteEpisode(ctx context.Context, v Viewer, showID, seasonID,
 		return struct{}{}, prunePeople(ctx, tx)
 	})
 	if err == nil {
+		s.collectImages(ctx)
 		s.publishDeleted(episodeTopics(id), "Episode", id, libraryID)
 	}
 	return err
@@ -514,4 +518,170 @@ func (s *Service) UpdatePerson(ctx context.Context, v Viewer, id string, in *fra
 		}
 		return person(ctx, tx, v, id)
 	})
+}
+
+// The types of image each kind of title has.
+var (
+	titleImages   = []fractalv1.Image_Type{fractalv1.Image_POSTER, fractalv1.Image_BACKDROP, fractalv1.Image_LOGO, fractalv1.Image_BANNER}
+	seasonImages  = []fractalv1.Image_Type{fractalv1.Image_POSTER, fractalv1.Image_BACKDROP, fractalv1.Image_BANNER}
+	episodeImages = []fractalv1.Image_Type{fractalv1.Image_STILL}
+)
+
+// imageChange checks what SetImage was asked for and reads any upload, before
+// the transaction, which should not wait for the decoding.
+func (s *Service) imageChange(req *fractalv1.SetImageRequest, allowed []fractalv1.Image_Type) (*images.Upload, error) {
+	if s.images == nil {
+		return nil, apierr.FailedPrecondition("images are not stored")
+	}
+	if !slices.Contains(allowed, req.Type) {
+		return nil, apierr.InvalidField("type", "must be one of %v", allowed)
+	}
+	if _, ok := req.Source.(*fractalv1.SetImageRequest_Content); !ok {
+		return nil, nil
+	}
+	upload, err := images.Prepare(req.GetContent(), 0)
+	if err != nil {
+		return nil, apierr.InvalidField("content", "%s", err)
+	}
+	return upload, nil
+}
+
+func (s *Service) selectImage(ctx context.Context, tx *sql.Tx, owner string, req *fractalv1.SetImageRequest, upload *images.Upload) error {
+	err := s.images.Select(ctx, tx, owner, req.Type, req.GetImageId(), upload)
+	if errors.Is(err, images.ErrNotFound) {
+		return apierr.InvalidField("imageId", "is not an image of this title")
+	}
+	return err
+}
+
+// collectImages drops the pictures that a change left unused.
+func (s *Service) collectImages(ctx context.Context) {
+	if s.images == nil {
+		return
+	}
+	if err := s.images.Collect(context.WithoutCancel(ctx)); err != nil {
+		s.log.Warn("removing unused images", "error", err)
+	}
+}
+
+// SetMovieImage chooses, uploads or removes an image of a movie.
+func (s *Service) SetMovieImage(ctx context.Context, v Viewer, id string, req *fractalv1.SetImageRequest) (*fractalv1.Movie, error) {
+	upload, err := s.imageChange(req, titleImages)
+	if err != nil {
+		return nil, err
+	}
+	out, err := write(ctx, s, func(tx *sql.Tx) (*fractalv1.Movie, error) {
+		if _, err := movie(ctx, tx, v, fractalv1.CatalogView_BASIC, id); err != nil {
+			return nil, err
+		}
+		if err := s.selectImage(ctx, tx, id, req, upload); err != nil {
+			return nil, err
+		}
+		if err := s.touchItem(ctx, tx, id); err != nil {
+			return nil, err
+		}
+		return movie(ctx, tx, v, fractalv1.CatalogView_FULL, id)
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.collectImages(ctx)
+	s.publishItem(ctx, fractalv1.Event_RESOURCE_UPDATED, out.Source.LibraryId, id)
+	return out, nil
+}
+
+// SetEpisodeImage chooses, uploads or removes the still of an episode.
+func (s *Service) SetEpisodeImage(ctx context.Context, v Viewer, showID, seasonID, id string, req *fractalv1.SetImageRequest,
+) (*fractalv1.Episode, error) {
+	upload, err := s.imageChange(req, episodeImages)
+	if err != nil {
+		return nil, err
+	}
+	out, err := write(ctx, s, func(tx *sql.Tx) (*fractalv1.Episode, error) {
+		if _, err := episode(ctx, tx, v, fractalv1.CatalogView_BASIC, showID, seasonID, id); err != nil {
+			return nil, err
+		}
+		if err := s.selectImage(ctx, tx, id, req, upload); err != nil {
+			return nil, err
+		}
+		if err := s.touchItem(ctx, tx, id); err != nil {
+			return nil, err
+		}
+		return episode(ctx, tx, v, fractalv1.CatalogView_FULL, showID, seasonID, id)
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.collectImages(ctx)
+	s.publishItem(ctx, fractalv1.Event_RESOURCE_UPDATED, out.Source.LibraryId, id)
+	return out, nil
+}
+
+// SetTvShowImage chooses, uploads or removes an image of a show.
+func (s *Service) SetTvShowImage(ctx context.Context, v Viewer, id string, req *fractalv1.SetImageRequest) (*fractalv1.TvShow, error) {
+	upload, err := s.imageChange(req, titleImages)
+	if err != nil {
+		return nil, err
+	}
+	var libraryID string
+	out, err := write(ctx, s, func(tx *sql.Tx) (*fractalv1.TvShow, error) {
+		if _, err := show(ctx, tx, v, fractalv1.CatalogView_BASIC, id); err != nil {
+			return nil, err
+		}
+		if err := s.selectImage(ctx, tx, id, req, upload); err != nil {
+			return nil, err
+		}
+		if err := exec(ctx, tx, "UPDATE tv_shows SET revision = revision + 1, update_time = ? WHERE id = ?", s.now().UnixMicro(), id); err != nil {
+			return nil, err
+		}
+		var err error
+		if libraryID, err = libraryOfShow(ctx, tx, id); err != nil {
+			return nil, err
+		}
+		return show(ctx, tx, v, fractalv1.CatalogView_FULL, id)
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.collectImages(ctx)
+	s.publishShow(ctx, libraryID, id)
+	return out, nil
+}
+
+// SetSeasonImage chooses, uploads or removes an image of a season.
+func (s *Service) SetSeasonImage(ctx context.Context, v Viewer, showID, id string, req *fractalv1.SetImageRequest,
+) (*fractalv1.Season, error) {
+	upload, err := s.imageChange(req, seasonImages)
+	if err != nil {
+		return nil, err
+	}
+	var libraryID string
+	out, err := write(ctx, s, func(tx *sql.Tx) (*fractalv1.Season, error) {
+		cur, err := season(ctx, tx, v, fractalv1.CatalogView_BASIC, showID, id)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.selectImage(ctx, tx, showID+"/"+cur.Id, req, upload); err != nil {
+			return nil, err
+		}
+		if err := exec(ctx, tx, "UPDATE seasons SET revision = revision + 1, update_time = ? WHERE tv_show_id = ? AND season_number = ?",
+			s.now().UnixMicro(), showID, cur.SeasonNumber); err != nil {
+			return nil, err
+		}
+		if libraryID, err = libraryOfShow(ctx, tx, showID); err != nil {
+			return nil, err
+		}
+		return season(ctx, tx, v, fractalv1.CatalogView_FULL, showID, id)
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.collectImages(ctx)
+	basic := proto.CloneOf(out)
+	basic.Cast, basic.Crew = nil, nil
+	if basic.Images != nil {
+		basic.Images.Alternates = nil
+	}
+	s.publishSeason(libraryID, basic)
+	return out, nil
 }

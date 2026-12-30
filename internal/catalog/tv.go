@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/ringmaster217/fractal/internal/api/apierr"
+	"github.com/ringmaster217/fractal/internal/catalog/images"
 	"github.com/ringmaster217/fractal/internal/filter"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
 	"github.com/ringmaster217/fractal/internal/store"
@@ -100,7 +101,12 @@ func fillShows(ctx context.Context, q store.Querier, view fractalv1.CatalogView,
 			return err
 		}
 	}
+	sets, err := images.Load(ctx, q, ids, full(view))
+	if err != nil {
+		return err
+	}
 	for _, t := range shows {
+		t.Images = sets[t.Id]
 		t.PlaybackRollup = &fractalv1.PlaybackRollup{}
 		if c := byID[t.Id]; c != nil {
 			t.SeasonCount, t.EpisodeCount, t.PlaybackRollup = c.seasons, c.episodes, &c.playback
@@ -231,7 +237,16 @@ func fillSeasons(ctx context.Context, q store.Querier, view fractalv1.CatalogVie
 			return err
 		}
 	}
-	for _, sn := range seasons {
+	owners := make([]string, len(seasons))
+	for i, sn := range seasons {
+		owners[i] = sn.TvShowId + "/" + sn.Id
+	}
+	sets, err := images.Load(ctx, q, owners, full(view))
+	if err != nil {
+		return err
+	}
+	for i, sn := range seasons {
+		sn.Images = sets[owners[i]]
 		key := seasonKey{sn.TvShowId, sn.SeasonNumber}
 		sn.PlaybackRollup = &fractalv1.PlaybackRollup{}
 		if c := byKey[key]; c != nil {
@@ -367,12 +382,22 @@ func episodeScanner(view fractalv1.CatalogView) func(store.Scanner) (*fractalv1.
 }
 
 func fillEpisodes(ctx context.Context, q store.Querier, view fractalv1.CatalogView, episodes []*fractalv1.Episode) error {
-	if !full(view) || len(episodes) == 0 {
+	if len(episodes) == 0 {
 		return nil
 	}
 	ids := make([]string, len(episodes))
 	for i, e := range episodes {
 		ids[i] = e.Id
+	}
+	sets, err := images.Load(ctx, q, ids, full(view))
+	if err != nil {
+		return err
+	}
+	for _, e := range episodes {
+		e.Images = sets[e.Id]
+	}
+	if !full(view) {
+		return nil
 	}
 	credits, err := itemCredits(ctx, q, ids)
 	if err != nil {

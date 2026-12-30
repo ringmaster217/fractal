@@ -416,6 +416,7 @@ func (s *Service) DeleteLibrary(ctx context.Context, id, etag string, validateOn
 		return internal(err)
 	}
 	if !validateOnly {
+		s.collectImages(ctx)
 		s.publishRemovedItems(id, movies, shows)
 		s.events.Publish(events.Event{
 			Topics: []string{events.LibraryTopic(id), events.TopicLibraries}, Type: fractalv1.Event_RESOURCE_DELETED,
