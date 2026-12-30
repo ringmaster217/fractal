@@ -1,1 +1,100 @@
+@import '@fontsource-variable/inter';
 @import 'tailwindcss';
+
+/* The palette of docs/design/guidelines/Guidelines.md. */
+@theme {
+  --font-sans: 'Inter Variable', system-ui, sans-serif;
+
+  --color-rail: #0b0e15;
+  --color-panel: #111720;
+  --color-surface: #161d2b;
+  --color-card: #1c2538;
+  --color-card-hover: #212d42;
+  --color-line: rgb(255 255 255 / 0.07);
+  --color-faint: rgb(226 232 248 / 0.1);
+  --color-fg: #e2e8f8;
+  /* Lighter than the guidelines' 45%, which is hard to read on the cards. */
+  --color-muted: rgb(226 232 248 / 0.6);
+  --color-accent: #6366f1;
+  --color-accent-soft: rgb(99 102 241 / 0.14);
+  /* The accent as text, light enough to read on the dark grounds. */
+  --color-accent-fg: #a5a8fa;
+  --color-success: #34c97a;
+  --color-warn: #e8a23a;
+  --color-danger: #e05252;
+
+  --radius: 4px;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  body {
+    background: var(--color-surface);
+    color: var(--color-fg);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent-fg);
+    outline-offset: 1px;
+  }
+
+  /* Focused by script, to move the reader there. */
+  main:focus {
+    outline: none;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded border border-line px-3 py-1.5 text-xs font-medium disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply border-accent bg-accent text-white enabled:hover:brightness-110;
+  }
+
+  .btn-ghost {
+    @apply border-transparent enabled:hover:bg-faint;
+  }
+
+  .btn-icon {
+    @apply size-8 p-0;
+  }
+
+  .card {
+    @apply rounded border border-line bg-card;
+  }
+
+  .field {
+    @apply flex flex-col gap-1;
+  }
+
+  .field-label {
+    @apply text-xs font-medium;
+  }
+
+  .field-hint {
+    @apply text-[11px] text-muted;
+  }
+
+  .field-error {
+    @apply text-xs text-danger;
+  }
+
+  .input {
+    @apply w-full rounded border border-line bg-panel px-2.5 py-1.5 text-fg placeholder:text-muted aria-[invalid=true]:border-danger;
+  }
+
+  .group-label {
+    @apply text-[10px] font-semibold uppercase tracking-[0.07em] text-muted;
+  }
+}
