@@ -1,0 +1,96 @@
+<div class="flex flex-col gap-3 rounded border border-line bg-panel p-3" data-testid="timing">
+  @if (error()) {
+    <p class="field-error" role="alert">{{ error() }}</p>
+  }
+  <div class="flex flex-wrap items-end gap-3">
+    <label class="field w-32">
+      <span class="field-label">Offset in seconds</span>
+      <input
+        class="input font-mono"
+        name="offset"
+        inputmode="decimal"
+        [value]="offset()"
+        (input)="offset.set($any($event.target).value)"
+      />
+    </label>
+    <div class="flex gap-1" role="group" aria-label="Shift the subtitles">
+      @for (by of [-1, -0.1, 0.1, 1]; track by) {
+        <button type="button" class="btn" (click)="nudge(by)">{{ describe(by) }}</button>
+      }
+    </div>
+    <label class="field">
+      <span class="field-label">Speed correction</span>
+      <select class="input" name="rate" (change)="rate.set(+$any($event.target).value)">
+        @for (option of rates(); track option.value) {
+          <option [value]="option.value" [selected]="option.value === rate()">
+            {{ option.label }}
+          </option>
+        }
+      </select>
+    </label>
+  </div>
+  <p class="field-hint">
+    A negative offset shows lines earlier. A speed correction is for lines that start right and
+    drift further off as the video goes on.
+  </p>
+
+  <div class="flex flex-col gap-2">
+    <label class="flex items-center gap-2 text-xs text-muted">
+      Lines from
+      <input
+        class="input w-28 font-mono"
+        name="lookAt"
+        [value]="lookAt()"
+        (change)="lookAt.set($any($event.target).value)"
+      />
+    </label>
+    @if (loading()) {
+      <p class="text-muted" role="status">Loading…</p>
+    } @else if (cuesError()) {
+      <p class="field-error" role="alert">{{ cuesError() }}</p>
+    } @else {
+      <table class="table">
+        <thead>
+          <tr>
+            <th scope="col">In the file</th>
+            <th scope="col">Shown at</th>
+            <th scope="col">Line</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (line of lines(); track $index) {
+            <tr data-testid="cue">
+              <td class="font-mono text-muted">{{ line.file }}</td>
+              <td class="font-mono">{{ timecode(line.at) }}</td>
+              <td>{{ line.text }}</td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="3" class="text-muted">This track has no lines.</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+  </div>
+
+  <div class="flex flex-wrap items-center gap-2">
+    <button type="button" class="btn btn-primary" [disabled]="busy() || !draft()" (click)="save()">
+      Save
+    </button>
+    <button
+      type="button"
+      class="btn"
+      [disabled]="busy() || !draft() || !playable() || !track().enabled"
+      (click)="tryIt()"
+    >
+      Save and try in the player
+    </button>
+    <button type="button" class="btn btn-ghost" (click)="closed.emit()">Close</button>
+    @if (!playable()) {
+      <span class="field-hint">Trying it needs a transcoded copy of the video.</span>
+    } @else if (!track().enabled) {
+      <span class="field-hint">Turn the track on to try it.</span>
+    }
+  </div>
+</div>

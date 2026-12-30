@@ -13,6 +13,7 @@ import { LiveCatalog } from '../library/live';
 import { PlayButtons } from '../../player/play-buttons';
 import { ArtworkDialog, type ArtworkRequest } from './artwork-dialog';
 import { Credits } from './credits';
+import { DerivedMedia } from './editors/derived';
 import { EditDialog, type EditRequest } from './edit-dialog';
 import {
   dateValue,
@@ -41,7 +42,7 @@ export function episodePath(episode: Episode): string {
 
 @Component({
   selector: 'app-episode-page',
-  imports: [PlayButtons, Actions, Credits, Icon, MediaDetails, TitleHeader],
+  imports: [PlayButtons, Actions, Credits, DerivedMedia, Icon, MediaDetails, TitleHeader],
   templateUrl: './episode.html',
 })
 export class EpisodePage extends ItemPage {
@@ -79,6 +80,18 @@ export class EpisodePage extends ItemPage {
     ...(this.show()?.cast ?? []),
     ...(this.data.value()?.guestStars ?? []),
   ]);
+
+  protected readonly ref = computed(() => {
+    const episode = this.data.value();
+    return episode
+      ? {
+          kind: 'episode' as const,
+          id: episode.id,
+          path: url`/v1/episodes/${episode.id}`,
+          jobPath: episodePath(episode),
+        }
+      : null;
+  });
 
   protected readonly menu = computed(() => {
     const actions: MenuAction[] = [];

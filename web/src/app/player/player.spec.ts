@@ -180,6 +180,29 @@ describe('the player', () => {
     expect(engines[0].text).toBe(chosen);
   });
 
+  it('tries subtitles out without moving where the viewer had got to', async () => {
+    const p = player();
+    await p.tryOut({ kind: 'movie', id: 'm_heat' }, 42, 'sub_fr');
+    expect(engines[0].start).toBe(42);
+    expect(p.heading().subtitle).toBe('Trying out · 1995');
+    engines[0].subtitles = [
+      { id: 'sub_en', lang: 'en', label: 'English' },
+      { id: 'sub_fr', lang: 'fr', label: 'French' },
+    ];
+    engines[0].events.ready();
+    expect(engines[0].text).toBe('sub_fr');
+
+    await fire(p, 'playing', { paused: false, currentTime: 50 });
+    await fire(p, 'seeked', { currentTime: 90 });
+    expect(last(SESSION).body).toEqual({ position: '90s' });
+    await p.close();
+    expect(server.called(STATE)).toHaveLength(0);
+
+    // Playing it afterwards is watching again, from the saved place.
+    await p.play({ kind: 'movie', id: 'm_heat' });
+    expect(engines[1].start).toBe(120);
+  });
+
   it('starts from the start when asked', async () => {
     await player().play({ kind: 'movie', id: 'm_heat' }, { fromStart: true });
     expect(engines[0].start).toBe(0);

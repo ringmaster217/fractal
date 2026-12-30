@@ -77,6 +77,12 @@ interface Item {
   userState?: WatchState;
 }
 
+/** What is being tried out, rather than watched. */
+interface Trial {
+  /** The subtitle track to show. */
+  subtitles?: string;
+}
+
 /** One playback session, from asking for it to its end. */
 interface Stream {
   target: Target;
@@ -90,6 +96,7 @@ interface Stream {
   over: boolean;
   /** Whether it has already been begun again after timing out. */
   again: boolean;
+  trial?: Trial;
   /** Left for the next episode: what remained of it counts as seen. */
   finished: boolean;
   /** Another device has had the title since this one last played it. */
@@ -233,7 +240,7 @@ export class Player {
   /** Plays a title from where it was left, or from the start. */
   async play(target: Target, options: { fromStart?: boolean } = {}): Promise<void> {
     const current = this.stream;
-    if (current && !current.over && same(current.target, target)) {
+    if (current && !current.over && !current.trial && same(current.target, target)) {
       this.mode.set('full');
       if (options.fromStart) {
         this.seek(0);
@@ -244,11 +251,20 @@ export class Player {
     await this.begin(target, options.fromStart ? 0 : undefined);
   }
 
+  /**
+   * Plays from a point to try out subtitles or a marker that have just been
+   * edited, reading both anew. Where the viewer had got to is left as it was.
+   */
+  async tryOut(target: Target, at: number, subtitles?: string): Promise<void> {
+    this.mode.set('full');
+    await this.begin(target, Math.max(0, at), false, { subtitles });
+  }
+
   /** Plays the same title again, after a problem. */
   async retry(): Promise<void> {
     const target = this.target();
     if (target) {
-      await this.begin(target, this.position() || undefined);
+      await this.begin(target, this.position() || undefined, false, this.stream?.trial);
     }
   }
 
@@ -370,7 +386,7 @@ export class Player {
     void this.video.play()?.catch(() => undefined);
   }
 
-  private async begin(target: Target, at?: number, again = false): Promise<void> {
+  private async begin(target: Target, at?: number, again = false, trial?: Trial): Promise<void> {
     void this.end();
     const stream: Stream = {
       target,
@@ -379,6 +395,7 @@ export class Player {
       started: false,
       over: false,
       again,
+      trial,
       finished: false,
       elsewhere: false,
       ticks: 0,
@@ -423,7 +440,11 @@ export class Player {
     if (this.stream !== stream) {
       return;
     }
-    this.heading.set(item.heading);
+    this.heading.set(
+      stream.trial
+        ? { ...item.heading, subtitle: `Trying out · ${item.heading.subtitle}` }
+        : item.heading,
+    );
     this.duration.set(seconds(item.playback?.duration) || seconds(item.source?.duration));
     const cannot = unsupported(item.playback, browserSupports);
     if (cannot) {
@@ -497,7 +518,7 @@ export class Player {
     if (item.playback?.trickplay?.sets.length && token) {
       take(readThumbnails(this.api, item.playback, token), (t) => this.thumbnails.set(t));
     }
-    if (item.episode) {
+    if (item.episode && !stream.trial) {
       take(episodeAfter(this.api, item.episode), (next) =>
         this.next.set(
           next && {
@@ -556,12 +577,16 @@ export class Player {
     if (!text.length) {
       return;
     }
-    // What was chosen for this title, or else what is chosen for them all.
-    const chosen = saved?.lastPlayedTime
-      ? saved.subtitlesEnabled
-        ? text.find((t) => t.id === saved.subtitleTrackId)
-        : undefined
-      : defaultSubtitles(text, preferences, wanted?.lang);
+    // What is being tried out, or what was chosen for this title, or else what
+    // is chosen for them all.
+    const trial = text.find((t) => t.id === stream.trial?.subtitles);
+    const chosen = trial
+      ? trial
+      : saved?.lastPlayedTime
+        ? saved.subtitlesEnabled
+          ? text.find((t) => t.id === saved.subtitleTrackId)
+          : undefined
+        : defaultSubtitles(text, preferences, wanted?.lang);
     engine.selectText(chosen?.id ?? null);
     this.textTrack.set(chosen?.id ?? '');
   }
@@ -658,6 +683,17 @@ export class Player {
   /** Keeps the watch state, and with it the session's position. */
   private async report(stream: Stream, options: { keepalive?: boolean } = {}): Promise<void> {
     if (!stream.started || stream.over || stream.elsewhere) {
+      return;
+    }
+    // Trying something out keeps the session alive and nothing else.
+    if (stream.trial) {
+      await this.patchSession(
+        stream.sessionId,
+        { position: duration(this.video.currentTime) },
+        ['position'],
+        stream,
+        options.keepalive,
+      );
       return;
     }
     const { kind, id } = stream.target;
@@ -766,7 +802,7 @@ export class Player {
    */
   private follow(stream: Stream, state: WatchState): void {
     const video = this.video;
-    if (this.stream !== stream || stream.over || !stream.started) {
+    if (this.stream !== stream || stream.over || !stream.started || stream.trial) {
       return;
     }
     if (!video.paused || video.ended || state.lastDeviceId === device(this.storage).deviceId) {
@@ -814,7 +850,7 @@ export class Player {
     if (timedOut && !stream.again) {
       // Left paused overnight, say: take up again where it was.
       stream.over = true;
-      void this.begin(stream.target, this.video.currentTime || stream.startAt, true);
+      void this.begin(stream.target, this.video.currentTime || stream.startAt, true, stream.trial);
       return;
     }
     const text = REASONS[reason] ?? 'Playback was stopped.';

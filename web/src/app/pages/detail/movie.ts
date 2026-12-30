@@ -15,6 +15,7 @@ import { LiveCatalog } from '../library/live';
 import { PlayButtons } from '../../player/play-buttons';
 import { type ArtworkRequest, ArtworkDialog } from './artwork-dialog';
 import { Credits } from './credits';
+import { DerivedMedia } from './editors/derived';
 import { EditDialog, type EditRequest } from './edit-dialog';
 import {
   dateValue,
@@ -33,7 +34,7 @@ import { follow, Loaded } from './resource';
 
 @Component({
   selector: 'app-movie-page',
-  imports: [PlayButtons, Actions, Credits, Icon, MediaDetails, TitleHeader],
+  imports: [PlayButtons, Actions, Credits, DerivedMedia, Icon, MediaDetails, TitleHeader],
   templateUrl: './movie.html',
 })
 export class MoviePage extends ItemPage {
@@ -68,6 +69,12 @@ export class MoviePage extends ItemPage {
       query: { genre },
     })),
   );
+
+  protected readonly ref = computed(() => {
+    const movie = this.data.value();
+    const path = movie && url`/v1/movies/${movie.id}`;
+    return movie ? { kind: 'movie' as const, id: movie.id, path: path!, jobPath: path! } : null;
+  });
 
   protected readonly menu = computed(() => {
     const actions: MenuAction[] = [];

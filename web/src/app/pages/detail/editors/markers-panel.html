@@ -1,0 +1,163 @@
+<section aria-labelledby="markers-heading" class="flex flex-col gap-3">
+  <div class="flex flex-wrap items-center gap-2">
+    <h2 id="markers-heading" class="group-label mr-auto">Markers</h2>
+    @if (detect()) {
+      <button type="button" class="btn" (click)="look()">Detect markers</button>
+    }
+    @if (edit()) {
+      <button type="button" class="btn" (click)="add()">Add marker</button>
+    }
+  </div>
+
+  @if (data.value(); as list) {
+    <div class="card p-3">
+      @if (length()) {
+        <div
+          class="relative h-5 rounded bg-faint"
+          role="group"
+          aria-label="Markers on the timeline"
+        >
+          @for (bar of bars(); track bar.marker.id) {
+            <button
+              type="button"
+              class="absolute inset-y-0 rounded-sm disabled:cursor-default"
+              [class]="bar.color"
+              [class.opacity-40]="!bar.marker.enabled"
+              [style.left.%]="bar.left"
+              [style.width.%]="bar.width"
+              [attr.aria-label]="bar.label"
+              [title]="bar.label"
+              [disabled]="!edit()"
+              (click)="open(bar.marker)"
+            ></button>
+          }
+          @if (draft()) {
+            <div
+              class="pointer-events-none absolute -inset-y-1 rounded-sm border-2 border-fg"
+              aria-hidden="true"
+              [style.left.%]="(times().start / length()) * 100"
+              [style.width.%]="((times().end - times().start) / length()) * 100"
+            ></div>
+          }
+        </div>
+        <div class="mt-1 flex justify-between font-mono text-[10px] text-muted">
+          <span>0:00</span>
+          <span>{{ timecode(length()) }}</span>
+        </div>
+      }
+
+      <ul class="mt-2 divide-y divide-line">
+        @for (marker of list; track marker.id) {
+          <li class="flex flex-wrap items-center gap-2 py-2 text-xs" data-testid="marker">
+            <div class="mr-auto">
+              <p [class.text-muted]="!marker.enabled">{{ describe(marker) }}</p>
+              <p class="text-[11px] text-muted">{{ origin(marker) }}</p>
+            </div>
+            @if (edit()) {
+              <app-toggle
+                [checked]="marker.enabled"
+                [label]="'Offer ' + describe(marker)"
+                (checkedChange)="enable(marker, $event)"
+              />
+              <button type="button" class="btn" (click)="open(marker)">Edit</button>
+              <button type="button" class="btn btn-ghost" (click)="delete(marker)">Delete</button>
+            }
+          </li>
+        } @empty {
+          <li class="py-2 text-xs text-muted">No markers yet.</li>
+        }
+      </ul>
+    </div>
+  } @else if (data.error()) {
+    <p class="field-error" role="alert">{{ data.error() }}</p>
+  } @else {
+    <p class="text-muted" role="status">Loading…</p>
+  }
+
+  @if (draft(); as current) {
+    <form
+      class="card flex flex-col gap-3 p-3"
+      data-testid="marker-editor"
+      (submit)="$event.preventDefault(); save()"
+    >
+      <h3 class="text-xs font-semibold">{{ current.marker ? 'Edit marker' : 'New marker' }}</h3>
+      @if (error()) {
+        <p class="field-error" role="alert">{{ error() }}</p>
+      }
+      <label class="field w-44">
+        <span class="field-label">Kind</span>
+        <select class="input" name="type" (change)="change({ type: +$any($event.target).value })">
+          @for (type of types; track type) {
+            <option [value]="type" [selected]="type === current.type">{{ typeNames[type] }}</option>
+          }
+        </select>
+      </label>
+      @for (end of ['start', 'end']; track end) {
+        <div class="flex flex-wrap items-end gap-2">
+          <label class="field w-32">
+            <span class="field-label">{{ end === 'start' ? 'Starts at' : 'Ends at' }}</span>
+            <input
+              class="input font-mono"
+              [name]="end"
+              [value]="end === 'start' ? current.start : current.end"
+              (change)="
+                change(
+                  end === 'start'
+                    ? { start: $any($event.target).value }
+                    : { end: $any($event.target).value }
+                )
+              "
+            />
+          </label>
+          <input
+            type="range"
+            class="range min-w-40 flex-1"
+            min="0"
+            step="0.5"
+            [max]="length()"
+            [value]="end === 'start' ? times().start : times().end"
+            [attr.aria-label]="end === 'start' ? 'Start on the timeline' : 'End on the timeline'"
+            (input)="
+              change(
+                end === 'start'
+                  ? { start: timecode(+$any($event.target).value) }
+                  : { end: timecode(+$any($event.target).value) }
+              )
+            "
+          />
+          @if (at() !== null) {
+            <button
+              type="button"
+              class="btn"
+              (click)="
+                change(end === 'start' ? { start: timecode(at()!) } : { end: timecode(at()!) })
+              "
+            >
+              Use player position
+            </button>
+          }
+        </div>
+      }
+      <label class="field w-44">
+        <span class="field-label">Skipping lands at</span>
+        <input
+          class="input font-mono"
+          name="skipTo"
+          placeholder="The end"
+          [value]="current.skipTo"
+          (change)="change({ skipTo: $any($event.target).value })"
+        />
+      </label>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="submit" class="btn btn-primary" [disabled]="busy()">Save</button>
+        <button type="button" class="btn" [disabled]="busy() || !playable()" (click)="tryIt()">
+          Save and try in the player
+        </button>
+        <button type="button" class="btn btn-ghost" (click)="draft.set(null)">Close</button>
+        @if (!playable()) {
+          <span class="field-hint">Trying it needs a transcoded copy of the video.</span>
+        }
+      </div>
+    </form>
+  }
+</section>

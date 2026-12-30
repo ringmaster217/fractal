@@ -49,6 +49,12 @@
       [deletable]="may.remove()"
       (deleteProfile)="removeCopies($event)"
     />
+    <app-derived-media
+      [item]="ref()!"
+      [source]="episode.source"
+      [playback]="episode.playback"
+      [version]="episode"
+    />
     <app-credits [cast]="cast()" [crew]="episode.crew" />
   </div>
 } @else if (data.error()) {

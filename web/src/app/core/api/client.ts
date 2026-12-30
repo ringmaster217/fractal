@@ -71,6 +71,16 @@ export class ApiClient {
     });
   }
 
+  /** Sends a form that may hold files, as multipart/form-data. */
+  upload<R extends DescMessage>(
+    response: R,
+    path: string,
+    form: FormData,
+    options?: RequestOptions,
+  ): Promise<MessageShape<R>> {
+    return this.call(response, 'POST', path, form, options);
+  }
+
   /** A response that is not a message, such as an image. */
   raw(path: string, options?: RequestOptions): Promise<Response> {
     return this.send('GET', path, undefined, options);
@@ -84,7 +94,7 @@ export class ApiClient {
     schema: R,
     method: string,
     path: string,
-    body: string | undefined,
+    body: string | FormData | undefined,
     options?: RequestOptions,
   ): Promise<MessageShape<R>> {
     const response = await this.send(method, path, body, options);
@@ -99,7 +109,7 @@ export class ApiClient {
   private async send(
     method: string,
     path: string,
-    body: string | undefined,
+    body: string | FormData | undefined,
     options: RequestOptions = {},
   ): Promise<Response> {
     const url = withQuery(path, options.query);
@@ -108,7 +118,8 @@ export class ApiClient {
       if (token) {
         headers.set('Authorization', `Bearer ${token}`);
       }
-      if (body !== undefined) {
+      // The browser names a form's type itself, with its boundary.
+      if (typeof body === 'string') {
         headers.set('Content-Type', 'application/json');
       }
       try {

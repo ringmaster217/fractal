@@ -1,4 +1,5 @@
 import { Component, computed, effect, inject, input, untracked } from '@angular/core';
+import { DetectSeasonMarkersRequestSchema } from '@gen/fractal/v1/marker_pb';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { Title } from '@angular/platform-browser';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -21,6 +22,7 @@ import {
 } from '@gen/fractal/v1/tv_pb';
 
 import { ApiClient, url } from '../../core/api/client';
+import { errorMessage } from '../../core/api/errors';
 import { Dialogs } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
 import { AppImage } from '../../shared/image';
@@ -158,14 +160,15 @@ export class ShowPage {
     return actions;
   });
 
-  protected readonly seasonMenu = computed(() =>
-    this.may.edit()
+  protected readonly seasonMenu = computed(() => [
+    ...(this.may.edit()
       ? [
           { id: 'edit', label: 'Edit season' },
           { id: 'artwork', label: 'Choose season artwork' },
         ]
-      : [],
-  );
+      : []),
+    ...(this.may.transcode() ? [{ id: 'markers', label: 'Detect intros and credits' }] : []),
+  ]);
 
   constructor() {
     const live = inject(LiveCatalog);
@@ -339,8 +342,26 @@ export class ShowPage {
   protected chooseForSeason(season: Season, action: string): void {
     if (action === 'edit') {
       this.editSeason(season);
+    } else if (action === 'markers') {
+      void this.detectMarkers(season);
     } else {
       this.seasonArtwork(season);
+    }
+  }
+
+  private async detectMarkers(season: Season): Promise<void> {
+    try {
+      const { jobsCreated } = await this.api.post(
+        TranscodeFanOutResponseSchema,
+        `${url`/v1/tvShows/${this.show()}/seasons/${season.seasonNumber}`}:detectMarkers`,
+        { schema: DetectSeasonMarkersRequestSchema, value: {} },
+      );
+      this.toasts.show(
+        `Queued marker detection for ${jobsCreated} ${jobsCreated === 1 ? 'episode' : 'episodes'}.`,
+        'success',
+      );
+    } catch (error) {
+      this.toasts.show(errorMessage(error), 'error');
     }
   }
 
