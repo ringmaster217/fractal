@@ -42,8 +42,9 @@ type Usage struct {
 	Renditions int32
 	UsedBytes  int64 // of those renditions
 	// PendingBytes is the estimated output of the jobs placed there that have
-	// not finished.
+	// not finished, and PendingJobs how many there are.
 	PendingBytes int64
+	PendingJobs  int32
 }
 
 // Service stores storage locations and watches their health.
@@ -333,4 +334,35 @@ func CheckDefaultLocation(ctx context.Context, q store.Querier, st *fractalv1.Se
 		return apierr.InvalidField("settings.transcoding.defaultStorageLocationId", "%q is not a storage location", id)
 	}
 	return err
+}
+
+// Candidate is what placing a job needs to know of a location.
+type Candidate struct {
+	ID        string
+	IsDefault bool
+	// Usable: enabled, and OK at the last probe.
+	Usable bool
+	// EffectiveAvailable is the free space less what is reserved and pending.
+	EffectiveAvailable int64
+}
+
+// Candidates returns every location, by ID, as placement sees it now.
+func (s *Service) Candidates(ctx context.Context, q store.Querier) ([]Candidate, error) {
+	rows, err := allRows(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	usage, err := s.usage(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Candidate, len(rows))
+	for i, r := range rows {
+		res := s.resource(r, usage[r.id])
+		out[i] = Candidate{
+			ID: r.id, IsDefault: r.isDefault, EffectiveAvailable: res.EffectiveAvailableBytes,
+			Usable: r.enabled && res.State == fractalv1.StorageLocation_OK,
+		}
+	}
+	return out, nil
 }

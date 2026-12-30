@@ -1,4 +1,4 @@
-// Package transcode manages transcode profiles, jobs, placement, scheduling and
-// leases. Today it holds the profiles (spec section 7.8): their validation,
-// storage, and the four that a new server starts with.
+// Package transcode manages transcode profiles, jobs and their tasks, and
+// where their output goes (spec sections 7.2.2, 7.8 and 8). Scheduling and
+// leases are to come.
 package transcode

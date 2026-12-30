@@ -382,7 +382,10 @@ func (s *Service) DeleteLibrary(ctx context.Context, id, etag string, validateOn
 	if !validateOnly {
 		s.cancelScan(ctx, id)
 	}
-	var movies, shows []string
+	var (
+		movies, shows []string
+		after         func(context.Context)
+	)
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		cur, err := readLibrary(ctx, tx, id)
 		if err != nil {
@@ -394,15 +397,14 @@ func (s *Service) DeleteLibrary(ctx context.Context, id, etag string, validateOn
 		if validateOnly {
 			return nil
 		}
-		scanID := func(sc store.Scanner) (string, error) {
-			var v string
-			return v, sc.Scan(&v)
-		}
 		if movies, err = collect(ctx, tx, "SELECT id FROM items WHERE library_id = ? AND kind = 1 AND missing_since IS NULL",
 			[]any{id}, scanID); err != nil {
 			return err
 		}
 		if shows, err = collect(ctx, tx, "SELECT id FROM tv_shows WHERE library_id = ?", []any{id}, scanID); err != nil {
+			return err
+		}
+		if after, err = s.deleteItems(ctx, tx, "SELECT id FROM items WHERE library_id = ?", id); err != nil {
 			return err
 		}
 		// A user limited to this library keeps its ID in their list: an
@@ -416,6 +418,7 @@ func (s *Service) DeleteLibrary(ctx context.Context, id, etag string, validateOn
 		return internal(err)
 	}
 	if !validateOnly {
+		after(ctx)
 		s.collectImages(ctx)
 		s.publishRemovedItems(id, movies, shows)
 		s.events.Publish(events.Event{

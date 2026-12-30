@@ -2990,6 +2990,14 @@ Transcription and rendition tasks within a job have **no ordering dependency** a
 | `GetTranscodeTask` / `ListTranscodeTasks` | `GET /v1/transcodeJobs/{transcodeJob}/tasks[/{task}]` |
 | `CancelTranscodeTask` / `RetryTranscodeTask` | `POST /v1/transcodeJobs/{job}/tasks/{task}:cancel` / `:retry` |
 
+All need `TRANSCODE_MANAGE`, and a job for an item of a library the caller cannot see is `NOT_FOUND`.
+
+- **Priority** can change only while the job is `QUEUED`; nothing else of a job can.
+- **Cancel** stops what has not finished: a job or task that is cancelled already stays so, and one that has finished is `FAILED_PRECONDITION` (violation `WRONG_STATE`, as for the next two).
+- **Retry** takes a `FAILED` or `CANCELLED` job or task and queues what failed or was cancelled again, with its attempts counted afresh.
+- **Delete** removes a job in any state, and a worker that holds one of its tasks loses the lease. **Purge** removes only finished jobs that match the filter. Neither touches renditions already made. Deleting an item deletes its jobs.
+- **Lists.** Jobs filter and sort by `state`, `priority`, `progressPercent` and the times, and filter by `id`, `movieId`, `episodeId`, `batchId`, `creatorId`, `pinnedWorkerId` and `storageLocationId`; the newest come first unless told otherwise. Tasks filter by `id`, `type`, `state`, `profileId`, `assignedWorkerId` and `attemptCount`, and come in the order of their job.
+
 ### 8.5 Queueing
 
 ```json
@@ -3029,6 +3037,17 @@ Convenience forms:
 - `POST /v1/movies/{movie}:transcribe` — a job containing only a transcription task.
 - `POST /v1/transcodeJobs:batchCreate` — explicit list, atomic, max 1000 (AIP-233).
 - `POST /v1/tvShows/{tvShow}:transcode`, `POST /v1/tvShows/{tvShow}/seasons/{season}:transcode`, `POST /v1/movies:transcode` — server-side fan-out with `skipExisting`, `seasonNumbers`, `filter`, `validateOnly`. Created jobs share a `batch_id`; the inline response caps at 100 and the full set is retrieved by `?filter=batchId = "…"`.
+
+**What a job holds.**
+
+- With no `profileIds` a job takes the default video and audio profiles, leaving out disabled ones. A disabled profile named in the request is `FAILED_PRECONDITION` (violation `PROFILE_DISABLED`), and an unknown one `INVALID_ARGUMENT`.
+- An `include…` flag left unset follows its `…_by_default` setting, and is off while the feature is disabled in settings. A flag set in the request wins.
+- A profile with `skip_if_source_smaller` is `SKIPPED` (`SOURCE_SMALLER_THAN_PROFILE`) when the source is narrower and lower than the profile's box, so that a 1920×800 film still gets its 1080p rung.
+- Commentary and descriptive tracks are known by their title. When `BY_LANGUAGE` matches no track, the default track is encoded, so that no rendition is silent.
+- A request that leaves nothing to do is `FAILED_PRECONDITION` (violation `NOTHING_TO_DO`). A job whose tasks are all skipped is `SUCCEEDED` at once.
+- Placement failures (§7.2.2) carry the violation `NO_STORAGE_LOCATION`, or `STORAGE_LOCATION_UNAVAILABLE` for a named or fixed location. A location that unfinished jobs are placed on cannot be deleted (`STORAGE_LOCATION_IN_USE`).
+
+**Fan-outs** make all their jobs or none. An item with nothing to do gets none. `skipExisting` leaves out of each job what is already queued, running or made, and what would only be skipped. With `validateOnly` the response is what would be created; `batchId` then names nothing.
 
 Fan-out requires server-side expansion rather than `batchCreate` because the client cannot enumerate the episode set atomically, and the set can change between the read and the write.
 

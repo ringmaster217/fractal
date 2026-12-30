@@ -92,8 +92,6 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 		}
 	})
 	profiles := transcode.NewProfiles(db, transcode.ProfileOptions{Settings: cfgSvc})
-	// One hook is not wired yet, as what it reads does not exist:
-	// storage.Options.Usage (pending bytes, task 16; renditions, task 21).
 	var locations *storage.Service
 	var library *catalog.Service
 	fsys := fsaccess.New(fsaccess.Options{
@@ -101,7 +99,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 		LibraryDirectories: func(ctx context.Context) ([]string, error) { return library.Directories(ctx) },
 		StorageLocations:   func(ctx context.Context) ([]fsaccess.StoragePath, error) { return locations.Paths(ctx) },
 	})
-	locations = storage.New(db, storage.Options{Settings: cfgSvc, FS: fsys, Log: log, Events: hub})
+	locations = storage.New(db, storage.Options{Settings: cfgSvc, FS: fsys, Log: log, Events: hub, Usage: transcode.Usage})
 	rd.Register(locations.Checks)
 	pictures := images.New(db, images.Options{DataDir: cfg.DataDir, Settings: cfgSvc, Events: hub, Log: log})
 	library = catalog.New(db, catalog.Options{
@@ -109,6 +107,10 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 		FS:     fsys, Settings: cfgSvc, Operations: ops, Events: hub, FFprobe: cfg.FFprobePath, Log: log,
 	})
 	cfgSvc.OnChange(library.SettingsChanged)
+	jobs := transcode.NewJobs(db, transcode.JobOptions{
+		Settings: cfgSvc, Locations: locations, Events: hub, ItemsChanged: library.ItemsChanged, Log: log,
+	})
+	library.OnDeleting(jobs.ItemsDeleting)
 
 	// No read or write timeout: media uploads and downloads can take a long
 	// time.
@@ -127,6 +129,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			Operations:     ops,
 			Settings:       cfgSvc,
 			Profiles:       profiles,
+			Jobs:           jobs,
 			Storage:        locations,
 			Filesystem:     fsys,
 			Version:        version,

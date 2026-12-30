@@ -73,6 +73,8 @@ type Service struct {
 	metadata sync.Mutex // one lookup of pending titles at a time
 	kick     chan struct{}
 	requeue  atomic.Bool
+
+	deleting []DeletingFunc
 }
 
 // New returns a Service on db. Call Open once the database is migrated.

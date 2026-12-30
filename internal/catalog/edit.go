@@ -215,6 +215,7 @@ func (s *Service) touchItem(ctx context.Context, tx *sql.Tx, id string) error {
 
 // DeleteMovie removes a movie from the catalog.
 func (s *Service) DeleteMovie(ctx context.Context, v Viewer, id, etag string) error {
+	var after func(context.Context)
 	libraryID, err := write(ctx, s, func(tx *sql.Tx) (string, error) {
 		cur, err := movie(ctx, tx, v, fractalv1.CatalogView_BASIC, id)
 		if err != nil {
@@ -223,12 +224,13 @@ func (s *Service) DeleteMovie(ctx context.Context, v Viewer, id, etag string) er
 		if err := codec.CheckETag(cur.Etag, etag); err != nil {
 			return "", err
 		}
-		if err := exec(ctx, tx, "DELETE FROM items WHERE id = ?", id); err != nil {
+		if after, err = s.deleteItems(ctx, tx, "SELECT id FROM items WHERE id = ?", id); err != nil {
 			return "", err
 		}
 		return cur.Source.LibraryId, prunePeople(ctx, tx)
 	})
 	if err == nil {
+		after(ctx)
 		s.collectImages(ctx)
 		s.publishDeleted(movieTopics(id), "Movie", id, libraryID)
 	}
@@ -311,7 +313,10 @@ func (s *Service) UpdateTvShow(ctx context.Context, v Viewer, id string, in *fra
 
 // DeleteTvShow removes a show, its seasons and its episodes from the catalog.
 func (s *Service) DeleteTvShow(ctx context.Context, v Viewer, id, etag string) error {
-	var episodes []string
+	var (
+		episodes []string
+		after    func(context.Context)
+	)
 	libraryID, err := write(ctx, s, func(tx *sql.Tx) (string, error) {
 		cur, err := show(ctx, tx, v, fractalv1.CatalogView_BASIC, id)
 		if err != nil {
@@ -333,7 +338,7 @@ func (s *Service) DeleteTvShow(ctx context.Context, v Viewer, id, etag string) e
 			return "", err
 		}
 		// Items first: the show cascades to its episodes, not to their items.
-		if err := exec(ctx, tx, "DELETE FROM items WHERE id IN (SELECT id FROM episodes WHERE tv_show_id = ?)", id); err != nil {
+		if after, err = s.deleteItems(ctx, tx, "SELECT id FROM episodes WHERE tv_show_id = ?", id); err != nil {
 			return "", err
 		}
 		if err := exec(ctx, tx, "DELETE FROM tv_shows WHERE id = ?", id); err != nil {
@@ -342,6 +347,7 @@ func (s *Service) DeleteTvShow(ctx context.Context, v Viewer, id, etag string) e
 		return libraryID, prunePeople(ctx, tx)
 	})
 	if err == nil {
+		after(ctx)
 		s.collectImages(ctx)
 		for _, episodeID := range episodes {
 			s.publishDeleted(episodeTopics(episodeID), "Episode", episodeID, libraryID)
@@ -453,7 +459,10 @@ func (s *Service) UpdateEpisode(ctx context.Context, v Viewer, showID, seasonID,
 
 // DeleteEpisode removes an episode from the catalog.
 func (s *Service) DeleteEpisode(ctx context.Context, v Viewer, showID, seasonID, id, etag string) error {
-	var libraryID string
+	var (
+		libraryID string
+		after     func(context.Context)
+	)
 	_, err := write(ctx, s, func(tx *sql.Tx) (struct{}, error) {
 		cur, err := episode(ctx, tx, v, fractalv1.CatalogView_BASIC, showID, seasonID, id)
 		if err != nil {
@@ -463,12 +472,13 @@ func (s *Service) DeleteEpisode(ctx context.Context, v Viewer, showID, seasonID,
 			return struct{}{}, err
 		}
 		libraryID = cur.Source.LibraryId
-		if err := exec(ctx, tx, "DELETE FROM items WHERE id = ?", id); err != nil {
+		if after, err = s.deleteItems(ctx, tx, "SELECT id FROM items WHERE id = ?", id); err != nil {
 			return struct{}{}, err
 		}
 		return struct{}{}, prunePeople(ctx, tx)
 	})
 	if err == nil {
+		after(ctx)
 		s.collectImages(ctx)
 		s.publishDeleted(episodeTopics(id), "Episode", id, libraryID)
 	}

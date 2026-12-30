@@ -443,6 +443,9 @@ func (s *Service) Delete(ctx context.Context, id, etag string, validateOnly bool
 				if usage[id].Renditions > 0 {
 					return violation("STORAGE_LOCATION_IN_USE", id, "the storage location still holds renditions")
 				}
+				if usage[id].PendingJobs > 0 {
+					return violation("STORAGE_LOCATION_IN_USE", id, "unfinished transcode jobs are placed on the storage location")
+				}
 				if cur.Transcoding.DefaultStorageLocationId == id {
 					if cur.Transcoding.StoragePlacementPolicy == fractalv1.TranscodingSettings_FIXED {
 						return violation("DEFAULT_STORAGE_LOCATION", id, "the settings place every job on this storage location")

@@ -80,6 +80,8 @@ type envOptions struct {
 	// browseRoots and usage are for the filesystem and storage routes.
 	browseRoots []string
 	usage       func(context.Context, store.Querier) (map[string]storage.Usage, error)
+	// diskProbe replaces the probe of storage locations.
+	diskProbe storage.ProbeFunc
 }
 
 func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
@@ -145,7 +147,10 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 		LibraryDirectories: func(ctx context.Context) ([]string, error) { return library.Directories(ctx) },
 		StorageLocations:   func(ctx context.Context) ([]fsaccess.StoragePath, error) { return locations.Paths(ctx) },
 	})
-	locations = storage.New(db, storage.Options{Settings: cfg, FS: fsys, Log: eo.log, Now: clock.Now, Usage: eo.usage, Events: hub})
+	if eo.usage == nil {
+		eo.usage = transcode.Usage
+	}
+	locations = storage.New(db, storage.Options{Settings: cfg, FS: fsys, Log: eo.log, Now: clock.Now, Usage: eo.usage, Events: hub, Probe: eo.diskProbe})
 	if err := locations.Open(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -161,10 +166,14 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 		},
 	})
 	cfg.OnChange(library.SettingsChanged)
+	jobs := transcode.NewJobs(db, transcode.JobOptions{
+		Settings: cfg, Locations: locations, Events: hub, ItemsChanged: library.ItemsChanged, Log: eo.log, Now: clock.Now,
+	})
+	library.OnDeleting(jobs.ItemsDeleting)
 	rd := NewReadiness(db, eo.log)
 	rd.Register(locations.Checks)
 	opts := Options{
-		Log: eo.log, DB: db, Auth: svc, Version: "1.2.3", Operations: ops, Settings: cfg, Profiles: profiles,
+		Log: eo.log, DB: db, Auth: svc, Version: "1.2.3", Operations: ops, Settings: cfg, Profiles: profiles, Jobs: jobs,
 		Storage: locations, Filesystem: fsys, FilesystemLimiter: NewRateLimiter(filesystemBurst, filesystemPerSecond, clock.Now),
 		Readiness: rd, Events: hub, Catalog: library, Images: pictures,
 	}
@@ -178,6 +187,7 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	registerSettings(rt, opts)
 	registerTranscodeProfiles(rt, opts)
 	registerStorageLocations(rt, opts)
+	registerTranscodeJobs(rt, opts)
 	registerFilesystem(rt, opts)
 	registerEvents(rt, opts)
 	registerLibraries(rt, opts)
