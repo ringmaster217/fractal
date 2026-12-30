@@ -173,14 +173,16 @@ func (s *Service) scan(ctx context.Context, id string, op *scanOp) error {
 		return err
 	}
 	var files []mediaFile
+	var sidecars []ScannedFile
 	var unreadable []string
+	beside := s.settings.Current().GetSubtitles().GetSidecarExtensions()
 	found := map[string]bool{}
 	for _, dir := range lib.out.Directories {
 		real, err := s.fs.Canonical(ctx, "library.directories", dir)
 		if err != nil {
 			return unreadableError(dir, err)
 		}
-		result, err := s.walk(ctx, dir, real, skip)
+		result, err := s.walk(ctx, dir, real, skip, beside)
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -196,6 +198,7 @@ func (s *Service) scan(ctx context.Context, id string, op *scanOp) error {
 			}
 		}
 		unreadable = append(unreadable, result.unreadable...)
+		sidecars = append(sidecars, result.sidecars...)
 		for _, f := range result.files {
 			if !found[f.path] {
 				found[f.path] = true
@@ -247,8 +250,45 @@ func (s *Service) scan(ctx context.Context, id string, op *scanOp) error {
 		st.progress(func(m *fractalv1.ScanLibraryMetadata) { m.ItemsAdded++ })
 		s.itemAdded(ctx, id, itemID)
 	}
-	return s.probeAll(ctx, st, toProbe, existing)
+	if err := s.probeAll(ctx, st, toProbe, existing); err != nil {
+		return err
+	}
+	scanned := Scanned{LibraryID: id, Sidecars: sidecars, Count: func(imported, extracted int) {
+		st.progress(func(m *fractalv1.ScanLibraryMetadata) {
+			m.SubtitlesImported += int32(imported)
+			m.SubtitlesExtracted += int32(extracted)
+		})
+	}}
+	for _, hook := range s.scanned {
+		if err := hook(ctx, scanned); err != nil {
+			return err
+		}
+	}
+	return nil
 }
+
+// ScannedFile is a file a scan saw.
+type ScannedFile struct {
+	Path        string
+	Size, Mtime int64 // Mtime in Unix microseconds
+}
+
+// Scanned is what a scan found, for the hooks of OnScanned.
+type Scanned struct {
+	LibraryID string
+	// Sidecars are the files with an extension of
+	// SubtitleSettings.sidecar_extensions.
+	Sidecars []ScannedFile
+	// Count adds to the scan's counters of subtitles.
+	Count func(imported, extracted int)
+}
+
+// ScannedFunc is told of a scan whose items are in the catalog.
+type ScannedFunc func(ctx context.Context, scan Scanned) error
+
+// OnScanned registers fn to run at the end of each scan. Call it before the
+// service is used.
+func (s *Service) OnScanned(fn ScannedFunc) { s.scanned = append(s.scanned, fn) }
 
 type probed struct {
 	file   mediaFile

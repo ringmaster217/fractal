@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"testing"
@@ -33,6 +34,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/storage"
 	"github.com/ringmaster217/fractal/internal/store"
 	"github.com/ringmaster217/fractal/internal/store/storetest"
+	"github.com/ringmaster217/fractal/internal/subtitles"
 	"github.com/ringmaster217/fractal/internal/transcode"
 )
 
@@ -87,6 +89,8 @@ type envOptions struct {
 	diskProbe storage.ProbeFunc
 	// bulkLimit is catalog.Options.BulkLimit.
 	bulkLimit int
+	// allowFetch is subtitles.Options.Allow.
+	allowFetch func(netip.Addr) bool
 }
 
 func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
@@ -187,12 +191,19 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	svc.RegisterVerifier(delivery.TokenPrefix, playback.Authenticate)
 	svc.OnChange(playback.AccessChanged)
 	library.OnDeleting(playback.ItemsDeleting)
+	subs := subtitles.New(db, subtitles.Options{
+		DataDir: t.TempDir(), FS: fsys, Settings: cfg, Operations: ops, Changed: library.ItemsChanged, Log: eo.log, Now: clock.Now,
+		Allow: eo.allowFetch,
+	})
+	library.OnDeleting(subs.ItemsDeleting)
+	library.OnScanned(subs.Scanned)
+	playback.AddSets(subs.ManifestSets)
 	rd := NewReadiness(db, eo.log)
 	rd.Register(locations.Checks)
 	opts := Options{
 		Log: eo.log, DB: db, Auth: svc, Version: "1.2.3", Operations: ops, Settings: cfg, Profiles: profiles, Jobs: jobs, Workers: workers,
 		Storage: locations, Playback: playback, Filesystem: fsys, FilesystemLimiter: NewRateLimiter(filesystemBurst, filesystemPerSecond, clock.Now),
-		Readiness: rd, Events: hub, Catalog: library, Images: pictures,
+		Readiness: rd, Events: hub, Catalog: library, Images: pictures, Subtitles: subs,
 	}
 	rt := NewRouter()
 	registerServerInfo(rt, opts)
@@ -212,6 +223,7 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	registerCatalog(rt, opts)
 	registerWatchStates(rt, opts)
 	registerImages(rt, opts)
+	registerSubtitles(rt, opts)
 	registerPlayback(rt, opts)
 	registerDelivery(rt, opts)
 	if eo.routes != nil {

@@ -390,9 +390,7 @@ export class Player {
       ? saved.subtitlesEnabled
         ? text.find((t) => t.id === saved.subtitleTrackId)
         : undefined
-      : preferences?.subtitlesEnabledByDefault
-        ? (inLanguage(text, preferences.preferredSubtitleLanguage) ?? text[0])
-        : undefined;
+      : defaultSubtitles(text, preferences, wanted?.lang);
     engine.selectText(chosen?.id ?? null);
     this.textTrack.set(chosen?.id ?? '');
   }
@@ -668,6 +666,30 @@ function duration(time: number) {
 function inLanguage(tracks: Track[], language?: string): Track | undefined {
   const base = (tag: string) => tag.toLowerCase().split('-')[0];
   return language ? tracks.find((t) => base(t.lang) === base(language)) : undefined;
+}
+
+/** The subtitles to put on for a title nothing has been chosen for. */
+function defaultSubtitles(
+  tracks: Track[],
+  preferences?: UserPreferences,
+  audioLanguage?: string,
+): Track | undefined {
+  if (!preferences?.subtitlesEnabledByDefault) {
+    // Those who want forced subtitles want them with the sound they hear.
+    return preferences?.preferForcedSubtitles
+      ? inLanguage(
+          tracks.filter((t) => t.forced),
+          audioLanguage,
+        )
+      : undefined;
+  }
+  const wanted = preferences.preferredSubtitleLanguage;
+  const inWanted = tracks.filter((t) => inLanguage([t], wanted));
+  const pool = inWanted.length ? inWanted : tracks;
+  const fits = (t: Track) =>
+    !!t.forced === preferences.preferForcedSubtitles &&
+    (t.forced || !!t.hearingImpaired === preferences.preferHearingImpairedSubtitles);
+  return pool.find(fits) ?? pool.find((t) => !t.forced) ?? pool[0];
 }
 
 /** What a QuotaFailure says is in the way. */

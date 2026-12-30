@@ -6,6 +6,10 @@ export interface Track {
   /** BCP-47, or empty. */
   lang: string;
   label: string;
+  /** Of subtitles: only what the sound does not say. */
+  forced?: boolean;
+  /** Of subtitles: with what is heard written out too. */
+  hearingImpaired?: boolean;
 }
 
 export type Failure = 'codec' | 'network' | 'other';

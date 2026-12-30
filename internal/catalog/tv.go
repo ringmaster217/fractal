@@ -450,7 +450,8 @@ func fillEpisodes(ctx context.Context, q store.Querier, v Viewer, view fractalv1
 		e.Images = sets[e.Id]
 		playback[e.Id] = e.Playback
 	}
-	if err := fillPlayback(ctx, q, "/v1/episodes/", playback); err != nil {
+	streams, err := fillPlayback(ctx, q, "/v1/episodes/", playback)
+	if err != nil {
 		return err
 	}
 	if v.wantsState() {
@@ -464,6 +465,9 @@ func fillEpisodes(ctx context.Context, q store.Querier, v Viewer, view fractalv1
 	}
 	if !full(view) {
 		return nil
+	}
+	for _, e := range episodes {
+		streams.markExtracted(e.Id, e.Source)
 	}
 	credits, err := itemCredits(ctx, q, ids)
 	if err != nil {

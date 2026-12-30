@@ -27,7 +27,8 @@ class FakeEngine implements Engine {
   audioTracks = () => this.tracks;
   audioTrack = () => this.audio;
   selectAudio = (id: string) => (this.audio = id);
-  textTracks = () => [];
+  subtitles: Track[] = [];
+  textTracks = () => this.subtitles;
   selectText = (id: string | null) => (this.text = id);
   destroy = () => (this.destroyed = true);
 }
@@ -147,6 +148,34 @@ describe('the player', () => {
     engines[0].events.ready();
     // The sound track used last time.
     expect(engines[0].audio).toBe('a2');
+  });
+
+  it.each([
+    [{ subtitlesEnabledByDefault: true, preferredSubtitleLanguage: 'fr' }, 'sub_fr'],
+    [{ subtitlesEnabledByDefault: true, preferredSubtitleLanguage: 'en' }, 'sub_en'],
+    [{ subtitlesEnabledByDefault: true, preferHearingImpairedSubtitles: true }, 'sub_sdh'],
+    [{ subtitlesEnabledByDefault: true, preferForcedSubtitles: true }, 'sub_signs'],
+    // Forced subtitles go with the sound, which is Japanese here.
+    [{ preferForcedSubtitles: true }, 'sub_ja_signs'],
+    [{}, null],
+  ])('puts on the subtitles that %o asks for', async (preferences, chosen) => {
+    server.on('GET /v1/users/me', {
+      body: { ...user(ALL_PERMISSIONS), preferences },
+    });
+    // Read them again, as they were read before the test began.
+    const auth = TestBed.inject(Auth) as unknown as { loaded: { set(v: null): void } };
+    auth.loaded.set(null);
+    await TestBed.inject(Auth).loadUser();
+    await player().play({ kind: 'movie', id: 'm_heat' });
+    engines[0].subtitles = [
+      { id: 'sub_signs', lang: 'en', label: 'English (Forced)', forced: true },
+      { id: 'sub_en', lang: 'en', label: 'English' },
+      { id: 'sub_sdh', lang: 'en', label: 'English (SDH)', hearingImpaired: true },
+      { id: 'sub_fr', lang: 'fr', label: 'French' },
+      { id: 'sub_ja_signs', lang: 'ja', label: 'Japanese (Forced)', forced: true },
+    ];
+    engines[0].events.ready();
+    expect(engines[0].text).toBe(chosen);
   });
 
   it('starts from the start when asked', async () => {

@@ -82,6 +82,7 @@ type Service struct {
 	deleting []ItemsFunc
 	missing  []ItemsFunc
 	changed  []ItemsFunc
+	scanned  []ScannedFunc
 }
 
 // New returns a Service on db. Call Open once the database is migrated.

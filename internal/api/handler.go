@@ -20,6 +20,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/settings"
 	"github.com/ringmaster217/fractal/internal/storage"
 	"github.com/ringmaster217/fractal/internal/store"
+	"github.com/ringmaster217/fractal/internal/subtitles"
 	"github.com/ringmaster217/fractal/internal/transcode"
 )
 
@@ -64,6 +65,9 @@ type Options struct {
 	Catalog *catalog.Service
 	// Images serves pictures and avatars. Nil: no such routes.
 	Images *images.Store
+	// Subtitles serves subtitle tracks. It needs Catalog; their content also
+	// needs Playback. Nil: no such routes.
+	Subtitles *subtitles.Service
 }
 
 // NewHandler returns the server's root handler.
@@ -106,6 +110,9 @@ func NewHandler(opts Options) http.Handler {
 			}
 			if opts.Workers != nil {
 				registerWorkers(rt, opts)
+			}
+			if opts.Subtitles != nil {
+				registerSubtitles(rt, opts)
 			}
 		}
 		if opts.Playback != nil {

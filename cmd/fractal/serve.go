@@ -27,6 +27,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/settings"
 	"github.com/ringmaster217/fractal/internal/storage"
 	"github.com/ringmaster217/fractal/internal/store"
+	"github.com/ringmaster217/fractal/internal/subtitles"
 	"github.com/ringmaster217/fractal/internal/transcode"
 	"github.com/ringmaster217/fractal/internal/webui"
 	"github.com/ringmaster217/fractal/internal/worker"
@@ -131,6 +132,13 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 		}
 	})
 	library.OnDeleting(playback.ItemsDeleting)
+	subs := subtitles.New(db, subtitles.Options{
+		DataDir: cfg.DataDir, FS: fsys, Settings: cfgSvc, Operations: ops, Changed: library.ItemsChanged,
+		FFmpeg: cfg.FFmpegPath, Log: log,
+	})
+	library.OnDeleting(subs.ItemsDeleting)
+	library.OnScanned(subs.Scanned)
+	playback.AddSets(subs.ManifestSets)
 
 	// No read or write timeout: media uploads and downloads can take a long
 	// time.
@@ -146,6 +154,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			Events:         hub,
 			Catalog:        library,
 			Images:         pictures,
+			Subtitles:      subs,
 			Operations:     ops,
 			Settings:       cfgSvc,
 			Profiles:       profiles,

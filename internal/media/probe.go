@@ -351,7 +351,8 @@ func subtitleStream(s ffStream) *fractalv1.SubtitleStream {
 		ExtractionState:   fractalv1.SubtitleStream_NOT_EXTRACTABLE,
 	}
 	switch s.CodecName {
-	case "subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "ttml", "text":
+	// ffmpeg writes TTML but cannot read it, so a stream of it is unsupported.
+	case "subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text":
 		out.ExtractionState = fractalv1.SubtitleStream_EXTRACTABLE
 	case "hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub", "dvb_teletext":
 		out.NotExtractableReason = ReasonImageBased

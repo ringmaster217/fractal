@@ -44,9 +44,9 @@ type SetsFunc func(ctx context.Context, itemID string, query url.Values) (sets [
 // AddSets registers fn. Call it before the service is used.
 func (s *Service) AddSets(fn SetsFunc) { s.sets = append(s.sets, fn) }
 
-// address is a URL relative to the manifest, with its revision and whatever
+// Address is a URL relative to the manifest, with its revision and whatever
 // else it must carry. It may hold a $Number$ template.
-func address(path string, query url.Values, revision int64) string {
+func Address(path string, query url.Values, revision int64) string {
 	q := url.Values{}
 	for k, v := range query {
 		q[k] = v
@@ -101,15 +101,15 @@ func represent(r rendition, m *media, query url.Values) (*Representation, error)
 	out := &Representation{ID: name, Codecs: m.codec.name}
 	if !r.single {
 		out.SegmentTemplate = &segmentTemplate{
-			Timescale: timescale, Initialization: address(name+"/init.mp4", query, r.revision),
-			Media: address(name+"/seg-$Number%05d$.m4s", query, r.revision), StartNumber: 1, Timeline: segmentTimeline(r.durations),
+			Timescale: timescale, Initialization: Address(name+"/init.mp4", query, r.revision),
+			Media: Address(name+"/seg-$Number%05d$.m4s", query, r.revision), StartNumber: 1, Timeline: segmentTimeline(r.durations),
 		}
 		return out, nil
 	}
 	if len(m.segments) != len(r.durations) {
 		return nil, fmt.Errorf("%w: %d segments where %d were made", errBadMP4, len(m.segments), len(r.durations))
 	}
-	file := address(name+"/media.mp4", query, r.revision)
+	file := Address(name+"/media.mp4", query, r.revision)
 	span := func(b byteRange) string { return fmt.Sprintf("%d-%d", b.first, b.last) }
 	list := &segmentList{
 		Timescale: timescale, Initialization: initialization{SourceURL: file, Range: span(m.init)},

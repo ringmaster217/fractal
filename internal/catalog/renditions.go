@@ -16,8 +16,11 @@ import (
 )
 
 // fillPlayback adds the renditions of items to their playback information. path
-// is what the items are addressed by: "/v1/movies/" or "/v1/episodes/".
-func fillPlayback(ctx context.Context, q store.Querier, path string, playback map[string]*fractalv1.PlaybackInfo) error {
+// is what the items are addressed by: "/v1/movies/" or "/v1/episodes/". It
+// also says which embedded subtitle streams have tracks, for markExtracted.
+func fillPlayback(ctx context.Context, q store.Querier, path string, playback map[string]*fractalv1.PlaybackInfo) (
+	extracted, error,
+) {
 	ids := make([]string, 0, len(playback))
 	for id := range playback {
 		ids = append(ids, id)
@@ -33,7 +36,11 @@ func fillPlayback(ctx context.Context, q store.Querier, path string, playback ma
 			return r, sc.Scan(&r.item, &r.info, &r.location, &r.kind, &r.size, &r.created)
 		})
 	if err != nil {
-		return err
+		return nil, err
+	}
+	streams, err := subtitleTracks(ctx, q, ids, playback)
+	if err != nil {
+		return nil, err
 	}
 	newest := map[string]int64{}
 	for _, r := range rows {
@@ -47,7 +54,7 @@ func fillPlayback(ctx context.Context, q store.Querier, path string, playback ma
 			p.AudioRenditions, into = append(p.AudioRenditions, a), a
 		}
 		if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(r.info), into); err != nil {
-			return err
+			return nil, err
 		}
 		p.TotalSizeBytes += r.size
 		if r.created > newest[r.item] {
@@ -75,5 +82,49 @@ func fillPlayback(ctx context.Context, q store.Querier, path string, playback ma
 			}
 		}
 	}
-	return nil
+	return streams, nil
+}
+
+// The subtitle_tracks table is written by the subtitles package.
+
+// extracted are the embedded streams of items that subtitle tracks were made
+// of.
+type extracted map[string][]int32
+
+// subtitleTracks counts the tracks of items into their playback information.
+func subtitleTracks(ctx context.Context, q store.Querier, ids []string, playback map[string]*fractalv1.PlaybackInfo) (
+	extracted, error,
+) {
+	type row struct {
+		item           string
+		origin, stream int32
+		enabled        bool
+	}
+	rows, err := collect(ctx, q, `SELECT item_id, origin, source_stream_index, enabled FROM subtitle_tracks
+		WHERE item_id IN (SELECT value FROM json_each(?))`, []any{jsonList(ids)},
+		func(sc store.Scanner) (r row, err error) {
+			return r, sc.Scan(&r.item, &r.origin, &r.stream, &r.enabled)
+		})
+	if err != nil {
+		return nil, err
+	}
+	out := extracted{}
+	for _, r := range rows {
+		if r.enabled {
+			playback[r.item].SubtitleTrackCount++
+		}
+		if r.origin == int32(fractalv1.SubtitleTrack_EMBEDDED) {
+			out[r.item] = append(out[r.item], r.stream)
+		}
+	}
+	return out, nil
+}
+
+// markExtracted marks the streams of an item's source that have tracks.
+func (e extracted) markExtracted(itemID string, source *fractalv1.MediaSource) {
+	for _, s := range source.GetSubtitles() {
+		if slices.Contains(e[itemID], s.StreamIndex) {
+			s.ExtractionState = fractalv1.SubtitleStream_EXTRACTED
+		}
+	}
 }

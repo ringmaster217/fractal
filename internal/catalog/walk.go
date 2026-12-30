@@ -151,14 +151,17 @@ func (s *Service) follow(ctx context.Context, link string) (string, dirEntry, er
 
 type walkResult struct {
 	files []mediaFile
+	// sidecars are the other files with one of the extensions asked for.
+	sidecars []ScannedFile
 	// unreadable are the directories below the root that could not be read:
 	// what is under them is not known to be gone.
 	unreadable []string
 }
 
 // walk lists the media files under a library directory, whose canonical path
-// is real. It fails only when the directory itself cannot be read.
-func (s *Service) walk(ctx context.Context, root, real string, skip ignore) (walkResult, error) {
+// is real, and the files that have one of the extensions in beside. It fails
+// only when the directory itself cannot be read.
+func (s *Service) walk(ctx context.Context, root, real string, skip ignore, beside []string) (walkResult, error) {
 	var out walkResult
 	seen := map[string]bool{}
 	var visit func(dir, real, rel string, depth int) error
@@ -209,6 +212,10 @@ func (s *Service) walk(ctx context.Context, root, real string, skip ignore) (wal
 				out.files = append(out.files, mediaFile{
 					path: full, rel: childRel, root: root, size: e.size, mtime: e.mtime.UnixMicro(),
 				})
+			case e.mode.IsRegular() && slices.ContainsFunc(beside, func(ext string) bool {
+				return strings.EqualFold(ext, filepath.Ext(e.name))
+			}):
+				out.sidecars = append(out.sidecars, ScannedFile{Path: full, Size: e.size, Mtime: e.mtime.UnixMicro()})
 			}
 		}
 		return nil

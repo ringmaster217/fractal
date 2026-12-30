@@ -49,11 +49,18 @@ export function dashEngine(
     );
   });
 
-  const describe = (track: MediaInfo, index: number): Track => ({
-    id: String(track.id ?? index),
-    lang: track.lang ?? '',
-    label: track.labels?.[0]?.text ?? '',
-  });
+  const describe = (track: MediaInfo, index: number): Track => {
+    const role = (value: string) => !!track.roles?.some((r) => r.value === value);
+    return {
+      // A subtitle set holds one representation, named by the track's ID; the
+      // set's own number changes as tracks come and go.
+      id: String((track.type === 'text' && track.bitrateList?.[0]?.id) || (track.id ?? index)),
+      lang: track.lang ?? '',
+      label: track.labels?.[0]?.text ?? '',
+      forced: role('forced-subtitle'),
+      hearingImpaired: role('caption'),
+    };
+  };
   const find = (type: 'audio' | 'text', id: string) =>
     player.getTracksFor(type).find((track, i) => describe(track, i).id === id);
 

@@ -188,7 +188,8 @@ func fillMovies(ctx context.Context, q store.Querier, v Viewer, view fractalv1.C
 		m.Images = sets[m.Id]
 		playback[m.Id] = m.Playback
 	}
-	if err := fillPlayback(ctx, q, "/v1/movies/", playback); err != nil {
+	streams, err := fillPlayback(ctx, q, "/v1/movies/", playback)
+	if err != nil {
 		return err
 	}
 	if v.wantsState() {
@@ -202,6 +203,9 @@ func fillMovies(ctx context.Context, q store.Querier, v Viewer, view fractalv1.C
 	}
 	if !full(view) {
 		return nil
+	}
+	for _, m := range movies {
+		streams.markExtracted(m.Id, m.Source)
 	}
 	credits, err := itemCredits(ctx, q, ids)
 	if err != nil {

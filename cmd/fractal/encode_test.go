@@ -280,4 +280,30 @@ func TestEncoding(t *testing.T) {
 	if codecs := s.play(session, 3); !slices.Equal(codecs, []string{"h264", "hevc", "opus"}) {
 		t.Errorf("played %v", codecs)
 	}
+
+	// A subtitle is a set of its own, and its address changes with its timing.
+	track := &fractalv1.SubtitleTrack{}
+	tracks := "/v1/movies/" + movie.Id + "/subtitles"
+	s.call("POST", tracks, `{"languageCode":"en","content":"1\n00:00:01,000 --> 00:00:02,000\nHello.\n"}`, track)
+	got, body = s.manifest(session)
+	if outline := got.outline(); len(outline) != 4 || outline[3] != "text en subtitle: "+track.Id+"=" || got.Sets[3].Label != "English" {
+		t.Fatalf("manifest with subtitles: %q\n%s", outline, body)
+	}
+	address := func(body []byte) string {
+		_, after, _ := strings.Cut(string(body), "<BaseURL>")
+		address, _, _ := strings.Cut(after, "</BaseURL>")
+		return strings.ReplaceAll(address, "&amp;", "&")
+	}
+	base := "/v1/movies/" + movie.Id + "/dash/"
+	before := address(body)
+	res, text := s.get(base + before)
+	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "text/vtt; charset=utf-8" ||
+		!strings.Contains(string(text), "00:00:01.000 --> 00:00:02.000\nHello.") {
+		t.Fatalf("%s: %d %q", before, res.StatusCode, text)
+	}
+	s.call("PATCH", tracks+"/"+track.Id+"?updateMask=timing.offset", `{"timing":{"offset":"0.500s"}}`, nil)
+	_, body = s.manifest(session)
+	if _, text := s.get(base + address(body)); address(body) == before || !strings.Contains(string(text), "00:00:01.500 --> 00:00:02.500") {
+		t.Errorf("after moving: %s %q", address(body), text)
+	}
 }
