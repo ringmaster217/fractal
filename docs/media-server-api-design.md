@@ -214,6 +214,7 @@ Several method tables below have no permission column. They follow this one:
 | Get transcript and transcript content; get trickplay (§6.3, §6.8) | `LIBRARY_READ` |
 | Catalog and person updates, `:setImage`, `:refreshMetadata` (§4) | `METADATA_EDIT` |
 | Delete of a movie, show, or episode; `:deleteRenditions` (§4) | `MEDIA_DELETE` |
+| Delete of a transcript or of trickplay (§6.3, §6.8) | `MEDIA_DELETE` |
 | All job and task methods, including `:transcode`, `:transcribe`, and `:generateTrickplay` (§8, §4.4) | `TRANSCODE_MANAGE` |
 | Get and list transcode profiles; `GET /v1/transcodeCapabilities` (§7.5, §7.8) | `TRANSCODE_MANAGE` |
 | Create, update, and delete of transcode profiles and libraries; `:scan` (§7.7, §7.8) | `SERVER_MANAGE` |
@@ -221,7 +222,7 @@ Several method tables below have no permission column. They follow this one:
 | Worker pool and administrative worker methods (§9.2, §9.4); `:drain` is also open to the worker itself | `SERVER_MANAGE` |
 | Get, list, cancel and delete of operations (§2.15) | Any signed-in user, for operations they started; `SERVER_MANAGE` for all, including those the server started itself. Another's operation is `NOT_FOUND` |
 
-Watch state is always self-scoped: any authenticated user reads and writes their own without a permission, and reading another user's requires `SERVER_MANAGE`. The same rule governs playback sessions (§5.6) — a user always sees and can terminate their own streams, which is the "I left it playing in the bedroom" case, and seeing anyone else's is `SERVER_MANAGE`. Exporting one's own data (`users/{user}:exportData`) is likewise self-scoped; a full-server export is `SERVER_MANAGE`.
+Watch state is always self-scoped: a user reads and writes their own with no permission beyond `LIBRARY_READ` (§5.3), and another user's requires `SERVER_MANAGE` as well. The same rule governs playback sessions (§5.6) — a user always sees and can terminate their own streams, which is the "I left it playing in the bedroom" case, and seeing anyone else's is `SERVER_MANAGE`. Exporting one's own data (`users/{user}:exportData`) is likewise self-scoped; a full-server export is `SERVER_MANAGE`.
 
 Failures return `PERMISSION_DENIED` (403), except where revealing existence would itself leak — libraries the caller cannot access, and the catalog items in them, are absent from lists and return `NOT_FOUND` (404).
 
@@ -1576,7 +1577,7 @@ A multipart file may be up to 16 MiB. `languageCode` is required (`und` if it is
 
 Setting `autoAlign: true` queues alignment immediately after ingest if a transcript already exists; if not, the track lands `UNADJUSTED` and alignment is available later.
 
-A JSON alternative accepts `{ "languageCode": "…", "content": "…" }` with the subtitle inline, or `{ "sourceUri": "…" }` for server-side fetch. Both cap at 2 MiB; anything larger must use multipart. `sourceUri` must be `http://` or `https://`. The server refuses a host that resolves to a private, loopback, or link-local address, and checks again after every redirect, so a subtitle upload cannot be used to probe the server's own network. Either violation is `INVALID_ARGUMENT`.
+A JSON alternative accepts `{ "languageCode": "…", "content": "…" }` with the subtitle inline, or `{ "sourceUri": "…" }` for server-side fetch. Both cap at 2 MiB; anything larger must use multipart. `sourceUri` must be `http://` or `https://`. The server refuses a host that resolves to a private, loopback, or link-local address (or to an IPv6 address that carries an IPv4 one: NAT64, Teredo, 6to4), and checks again after every redirect, so a subtitle upload cannot be used to probe the server's own network. Either violation is `INVALID_ARGUMENT`.
 
 **Manual alignment** is an ordinary field update:
 
@@ -1823,7 +1824,7 @@ Intros and recaps are not. An intro is identifiable only as *the thing repeated 
 
 **Reporting.** `:complete` carries the markers the task found in `markers`, with their confidence, and an episode's two fingerprints in `fingerprints` (`AudioFingerprint`: `start_time`, `duration` and the raw chromaprint `items` of `fpcalc -raw`, as little-endian 32-bit integers). No files are uploaded. The server writes the task's `marker_output`. A worker advertises `supports_marker_detection` only with `fpcalc`.
 
-The consequence is that detecting markers for a single episode of a season where nothing else has been analysed yields credits markers but no intro marker, and the intro appears later when a sibling episode completes. `POST …/seasons/{season}:detectMarkers` fans out jobs for the whole season and is the entry point that actually works; the single-item form exists for re-running one file. The task's `scheduling_reason` is not the right place to express "waiting for a sibling", so the operation reports `intro_detection_pending: true` and the correlation runs unprompted when the second fingerprint lands.
+The consequence is that detecting markers for a single episode of a season where nothing else has been analysed yields credits markers but no intro marker, and the intro appears later when a sibling episode completes. `POST …/seasons/{season}:detectMarkers` fans out jobs for the whole season and is the entry point that actually works; the single-item form exists for re-running one file. The task's `scheduling_reason` is not the right place to express "waiting for a sibling", so the task's `marker_output` reports `intro_detection_pending: true` and the correlation runs unprompted when the second fingerprint lands.
 
 ### 6.8 Trickplay
 

@@ -190,7 +190,7 @@ var redactions = []struct {
 	// JSON Web Tokens.
 	{regexp.MustCompile(`eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*`), "[redacted]"},
 	// The server's own secrets. ak_ is an API key's ID, not its secret.
-	{regexp.MustCompile(`\b(?:dt|rt|wtk|wet|wrt|et)_[A-Za-z0-9_-]{8,}`), "[redacted]"},
+	{regexp.MustCompile(`\b(?:dt|rt|frk|wtk|wet|wrt|et)_[A-Za-z0-9_-]{8,}`), "[redacted]"},
 }
 
 // redact removes what looks like a credential from text bound for the log.

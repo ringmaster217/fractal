@@ -3,6 +3,7 @@ package api
 import (
 	"crypto/md5"
 	"encoding/base64"
+	"errors"
 	"io/fs"
 	"net/http/httptest"
 	"os"
@@ -72,6 +73,22 @@ func TestTaskFiles(t *testing.T) {
 		map[string]string{"Range": "bytes=6-", "If-Range": whole.Header().Get("ETag")})
 	if rest.Code != 206 || rest.body() != "6789" {
 		t.Errorf("resumed: %d %q", rest.Code, rest.body())
+	}
+	// A source replaced by a link out of the browse roots is not followed.
+	secret := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(secret, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.Rename(source, source+".bak"), os.Symlink(secret, source)); err != nil {
+		t.Fatal(err)
+	}
+	e.errStatus(e.get(base+"/input", w.WorkerToken), 403, "PERMISSION_DENIED")
+	if err := os.Remove(source); err != nil {
+		t.Fatal(err)
+	}
+	e.errStatus(e.get(base+"/input", w.WorkerToken), 404, "NOT_FOUND")
+	if err := os.Rename(source+".bak", source); err != nil {
+		t.Fatal(err)
 	}
 	e.errStatus(e.get(base+"/input", e.token), 403, "PERMISSION_DENIED")
 	e.errStatus(e.get("/v1/transcodeJobs/"+job.Id+"/tasks/t_nope/input", w.WorkerToken), 404, "NOT_FOUND")

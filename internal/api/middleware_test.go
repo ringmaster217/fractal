@@ -140,6 +140,7 @@ func TestRedact(t *testing.T) {
 		"got " + jwt + " back":                 "got [redacted] back",
 		"dt_abcdefgh rt_12345678 wtk_abcdefgh": "[redacted] [redacted] [redacted]",
 		"(wet_abcdefgh, et_abcdefgh)":          "([redacted], [redacted])",
+		"frk_abcdefgh wrt_abcdefgh":            "[redacted] [redacted]",
 		// An API key's ID, and words that only contain a prefix.
 		"ak_abcdefghij sheet_abcdefgh dt_short": "ak_abcdefghij sheet_abcdefgh dt_short",
 	} {

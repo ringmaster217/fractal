@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"syscall"
 	"time"
 )
@@ -25,15 +26,18 @@ var (
 	// shared is carrier-grade NAT, which is no more public than the private
 	// ranges; some clouds answer on it.
 	shared = netip.MustParsePrefix("100.64.0.0/10")
-	// nat64 carries IPv4 addresses, which could be any of the above.
-	nat64 = netip.MustParsePrefix("64:ff9b::/96")
+	// These carry IPv4 addresses, which could be any of the above: NAT64,
+	// Teredo and 6to4.
+	carriers = []netip.Prefix{
+		netip.MustParsePrefix("64:ff9b::/96"), netip.MustParsePrefix("2001::/32"), netip.MustParsePrefix("2002::/16"),
+	}
 )
 
 // Public reports whether an address is on the internet at large.
 func Public(a netip.Addr) bool {
 	a = a.Unmap()
-	return a.IsValid() && a.IsGlobalUnicast() && !a.IsPrivate() && !shared.Contains(a) && !nat64.Contains(a) &&
-		(!a.Is4() || a.As4()[0] != 0)
+	return a.IsValid() && a.IsGlobalUnicast() && !a.IsPrivate() && !shared.Contains(a) &&
+		!slices.ContainsFunc(carriers, func(p netip.Prefix) bool { return p.Contains(a) }) && (!a.Is4() || a.As4()[0] != 0)
 }
 
 // httpClient dials only the addresses that allow says. The check is made on

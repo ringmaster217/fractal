@@ -69,6 +69,10 @@ func registerTaskFiles(rt *Router, opts Options) {
 		if err != nil {
 			return err
 		}
+		// The file may have become a link since it was scanned.
+		if path, err = opts.Filesystem.Canonical(r.Context(), "path", path); err != nil {
+			return err
+		}
 		contentType := mime.TypeByExtension(filepath.Ext(path))
 		if contentType == "" {
 			contentType = "application/octet-stream"

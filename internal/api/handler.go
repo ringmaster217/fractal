@@ -81,71 +81,77 @@ type Options struct {
 
 // NewHandler returns the server's root handler.
 func NewHandler(opts Options) http.Handler {
+	return Root(opts, routes(&opts))
+}
+
+// routes registers the endpoints that opts has the services for, filling in
+// what opts leaves to it.
+func routes(opts *Options) *Router {
 	rt := NewRouter()
 	if opts.Replay == nil {
 		opts.Replay = NewReplayCache(12*time.Hour, 10000)
 	}
 	// Endpoints are registered here.
 	if opts.Auth != nil {
-		registerServerInfo(rt, opts)
-		registerAuth(rt, opts)
-		registerUsers(rt, opts)
-		registerSessions(rt, opts)
-		registerAPIKeys(rt, opts)
+		registerServerInfo(rt, *opts)
+		registerAuth(rt, *opts)
+		registerUsers(rt, *opts)
+		registerSessions(rt, *opts)
+		registerAPIKeys(rt, *opts)
 		if opts.Operations != nil {
-			registerOperations(rt, opts)
+			registerOperations(rt, *opts)
 		}
 		if opts.Settings != nil {
-			registerSettings(rt, opts)
+			registerSettings(rt, *opts)
 		}
 		if opts.Profiles != nil {
-			registerTranscodeProfiles(rt, opts)
+			registerTranscodeProfiles(rt, *opts)
 		}
 		if opts.Storage != nil {
-			registerStorageLocations(rt, opts)
+			registerStorageLocations(rt, *opts)
 		}
 		if opts.Filesystem != nil {
-			registerFilesystem(rt, opts)
+			registerFilesystem(rt, *opts)
 		}
 		if opts.Readiness != nil {
-			registerHealth(rt, opts)
+			registerHealth(rt, *opts)
 		}
 		if opts.Transfer != nil {
-			registerTransfer(rt, opts)
+			registerTransfer(rt, *opts)
 		}
 		if opts.Catalog != nil {
-			registerLibraries(rt, opts)
-			registerCatalog(rt, opts)
-			registerWatchStates(rt, opts)
+			registerLibraries(rt, *opts)
+			registerCatalog(rt, *opts)
+			registerWatchStates(rt, *opts)
 			if opts.Search != nil {
-				registerSearch(rt, opts)
+				registerSearch(rt, *opts)
 			}
 			if opts.Images != nil {
-				registerImages(rt, opts)
+				registerImages(rt, *opts)
 			}
 			if opts.Jobs != nil {
-				registerTranscodeJobs(rt, opts)
-				registerTranscripts(rt, opts)
+				registerTranscodeJobs(rt, *opts)
+				registerTranscripts(rt, *opts)
 			}
 			if opts.Workers != nil {
-				registerWorkers(rt, opts)
+				registerWorkers(rt, *opts)
 			}
 			if opts.Subtitles != nil {
-				registerSubtitles(rt, opts)
+				registerSubtitles(rt, *opts)
 			}
 			if opts.Markers != nil {
-				registerMarkers(rt, opts)
+				registerMarkers(rt, *opts)
 			}
 		}
 		if opts.Playback != nil {
-			registerPlayback(rt, opts)
-			registerDelivery(rt, opts)
+			registerPlayback(rt, *opts)
+			registerDelivery(rt, *opts)
 		}
 		if opts.Events != nil {
-			registerEvents(rt, opts)
+			registerEvents(rt, *opts)
 		}
 	}
-	return Root(opts, rt)
+	return rt
 }
 
 // Root serves rt under /v1, the probes, and the web app everywhere else, with

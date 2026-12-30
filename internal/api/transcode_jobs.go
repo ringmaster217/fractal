@@ -152,21 +152,30 @@ func registerTranscodeJobs(rt *Router, opts Options) {
 			req.ItemId = r.PathValue("movie")
 			return jobs.TranscodeItem(r.Context(), viewer(r), userID(r), movie(r, req.ItemId), req)
 		})))
-	rt.Handle("POST", episodePath+":transcode", manage(Unary(WholeBody,
-		func(r *http.Request, req *fractalv1.TranscodeItemRequest) (*fractalv1.TranscodeJob, error) {
-			req.ItemId = r.PathValue("episode")
-			return jobs.TranscodeItem(r.Context(), viewer(r), userID(r), episode(r), req)
-		})))
 	rt.Handle("POST", moviePath+":transcribe", manage(Unary(WholeBody,
 		func(r *http.Request, req *fractalv1.TranscribeRequest) (*fractalv1.TranscodeJob, error) {
 			req.ItemId = r.PathValue("movie")
 			return jobs.Transcribe(r.Context(), viewer(r), userID(r), movie(r, req.ItemId), req)
 		})))
-	rt.Handle("POST", episodePath+":transcribe", manage(Unary(WholeBody,
-		func(r *http.Request, req *fractalv1.TranscribeRequest) (*fractalv1.TranscodeJob, error) {
-			req.ItemId = r.PathValue("episode")
-			return jobs.Transcribe(r.Context(), viewer(r), userID(r), episode(r), req)
-		})))
+	// An episode's are under both of its paths (spec §1.3).
+	for _, p := range []struct {
+		path  string
+		check func(*http.Request, string) func(*sql.Tx) error
+	}{
+		{episodePath, func(r *http.Request, _ string) func(*sql.Tx) error { return episode(r) }},
+		{"/v1/episodes/{episode}", episodeCheck},
+	} {
+		rt.Handle("POST", p.path+":transcode", manage(Unary(WholeBody,
+			func(r *http.Request, req *fractalv1.TranscodeItemRequest) (*fractalv1.TranscodeJob, error) {
+				req.ItemId = r.PathValue("episode")
+				return jobs.TranscodeItem(r.Context(), viewer(r), userID(r), p.check(r, req.ItemId), req)
+			})))
+		rt.Handle("POST", p.path+":transcribe", manage(Unary(WholeBody,
+			func(r *http.Request, req *fractalv1.TranscribeRequest) (*fractalv1.TranscodeJob, error) {
+				req.ItemId = r.PathValue("episode")
+				return jobs.Transcribe(r.Context(), viewer(r), userID(r), p.check(r, req.ItemId), req)
+			})))
+	}
 
 	// Many items.
 	rt.Handle("POST", "/v1/movies:transcode", manage(Unary(WholeBody,

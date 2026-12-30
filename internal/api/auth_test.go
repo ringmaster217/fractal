@@ -66,6 +66,7 @@ type authEnv struct {
 	db       *store.DB
 	svc      *auth.Service
 	clock    *testClock
+	rt       *Router
 	h        http.Handler
 	ops      *operation.Runner
 	cfg      *settings.Service
@@ -228,36 +229,11 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 		Readiness: rd, Events: hub, Catalog: library, Images: pictures, Subtitles: subs, Markers: found,
 		Search: finder, Transfer: archives,
 	}
-	rt := NewRouter()
-	registerServerInfo(rt, opts)
-	registerAuth(rt, opts)
-	registerUsers(rt, opts)
-	registerSessions(rt, opts)
-	registerAPIKeys(rt, opts)
-	registerOperations(rt, opts)
-	registerSettings(rt, opts)
-	registerTranscodeProfiles(rt, opts)
-	registerStorageLocations(rt, opts)
-	registerTranscodeJobs(rt, opts)
-	registerTranscripts(rt, opts)
-	registerWorkers(rt, opts)
-	registerFilesystem(rt, opts)
-	registerEvents(rt, opts)
-	registerLibraries(rt, opts)
-	registerCatalog(rt, opts)
-	registerWatchStates(rt, opts)
-	registerImages(rt, opts)
-	registerSubtitles(rt, opts)
-	registerMarkers(rt, opts)
-	registerSearch(rt, opts)
-	registerTransfer(rt, opts)
-	registerHealth(rt, opts)
-	registerPlayback(rt, opts)
-	registerDelivery(rt, opts)
+	rt := routes(&opts)
 	if eo.routes != nil {
 		eo.routes(rt, svc)
 	}
-	return &authEnv{t: t, db: db, svc: svc, clock: clock, h: Root(opts, rt), ops: ops, cfg: cfg, hub: hub, library: library, workers: workers, playback: playback, search: finder, transfer: archives}
+	return &authEnv{t: t, db: db, svc: svc, clock: clock, rt: rt, h: Root(opts, rt), ops: ops, cfg: cfg, hub: hub, library: library, workers: workers, playback: playback, search: finder, transfer: archives}
 }
 
 type response struct {
