@@ -1,0 +1,114 @@
+# The Fractal factory (Open Factory Spec 0.2.0). Check it with
+# `fctl validate --strict` and see the flow with `fctl graph`.
+#
+# plan -> plan-review -> implement (gate: make check) -> review -> publish
+schemaVersion: "0.2.0"
+name: fractal factory
+# fctl v1 works with one repository on GitHub.
+codeForges:
+  - github
+repositories:
+  - owner: ringmaster217
+    name: fractal
+workerDefaults:
+  harness:
+    # Claude Code is the only harness fctl v1 runs.
+    type: claude-code
+    # The default for the foreman and the implementer. The planner and both
+    # reviewers override it with Opus in their worker.md.
+    model: claude-sonnet-5-6
+    reasoningLevel: high
+  # Every worker runs in runners/linux.yaml unless it names another runner.
+  runner: linux
+x-fctl:
+  delivery:
+    # Nothing is pushed while the work is still looping. Only the publish stage
+    # below overrides this and opens the pull request.
+    default: report
+  # How often one stage may start in a run. implement is revisited both when
+  # make check fails and when the reviewer asks for changes.
+  maxStageVisits: 8
+blueprint:
+  worker: foreman
+  start:
+    to: plan
+  stages:
+    plan:
+      worker: planner
+      prompt: >-
+        Write or revise the implementation plan in .factory-run/plan.md and
+        commit it. Start your summary with "QUESTIONS: NONE" or
+        "QUESTIONS: OPEN".
+      outputs: >-
+        The QUESTIONS line and a short overview in the summary, any open
+        questions in `questions`, and the plan's path in `artifacts.plan`.
+      gates:
+        open-questions:
+          when: 'The latest plan summary starts with "QUESTIONS: OPEN".'
+          prompt: >-
+            The planner needs decisions before the plan can be finished. Answer
+            each numbered question below; "use your recommendation" is a valid
+            answer.
+          outputs: An answer to each numbered question.
+      to:
+        - stage: plan
+          when: >-
+            The latest plan summary starts with "QUESTIONS: OPEN", so the plan
+            still has to take in the person's answers.
+        - stage: plan-review
+          when: 'The latest plan summary starts with "QUESTIONS: NONE".'
+    plan-review:
+      worker: plan-reviewer
+      prompt: >-
+        Review the plan in .factory-run/plan.md. Start your summary with
+        "VERDICT: APPROVED" or "VERDICT: CHANGES REQUESTED".
+      outputs: The VERDICT line and any numbered findings.
+      x-fctl:
+        readOnly: true
+      to:
+        - stage: plan
+          when: The latest plan review verdict is CHANGES REQUESTED.
+        - stage: implement
+          when: The latest plan review verdict is APPROVED.
+    implement:
+      worker: implementer
+      prompt: >-
+        Implement the approved plan in .factory-run/plan.md. If make check
+        failed or the reviewer requested changes since your last visit, fix
+        that.
+      outputs: What was built, how it was tested, and any deviation from the plan.
+      gates:
+        make-check:
+          prompt: make check must pass.
+          outputs: pass or fail
+          x-fctl:
+            script: make check
+            timeout: 30m
+      to:
+        - stage: review
+          when: make check passes.
+          x-fctl:
+            exitCode: 0
+        - stage: implement
+          when: make check fails.
+          x-fctl:
+            exitCode: any
+    review:
+      worker: reviewer
+      prompt: >-
+        Review the implementation on this branch. Start your summary with
+        "VERDICT: APPROVED" or "VERDICT: CHANGES REQUESTED".
+      outputs: The VERDICT line and any numbered findings.
+      x-fctl:
+        readOnly: true
+      to:
+        - stage: implement
+          when: The latest code review verdict is CHANGES REQUESTED.
+        - stage: publish
+          when: The latest code review verdict is APPROVED.
+    publish:
+      worker: foreman
+      prompt: {file: stages/publish.md}
+      to: end
+      x-fctl:
+        delivery: pr
