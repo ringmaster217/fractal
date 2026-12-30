@@ -82,7 +82,10 @@ describe('Events', () => {
     events = TestBed.inject(Events);
   });
 
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
   it('connects with a ticket and hands each event to those watching its topic', async () => {
     events.watch(['libraries'], sink);
@@ -143,6 +146,8 @@ describe('Events', () => {
   });
 
   it('waits longer between attempts, and reads again once back', async () => {
+    // The shortest the jitter allows: three quarters of each delay.
+    vi.spyOn(Math, 'random').mockReturnValue(0);
     let up = false;
     server.on('POST /v1/events:createTicket', () =>
       up
@@ -153,11 +158,11 @@ describe('Events', () => {
     await wait();
     const tried = () => server.called('POST /v1/events:createTicket').length;
     expect(tried()).toBe(1);
-    await wait(1000);
+    await wait(750);
     expect(tried()).toBe(2);
     await wait(1400);
     expect(tried()).toBe(2);
-    await wait(600);
+    await wait(100);
     expect(tried()).toBe(3);
     await wait(10 * 60_000);
     // Never more than a minute apart.
