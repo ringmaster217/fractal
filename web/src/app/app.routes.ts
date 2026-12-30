@@ -43,16 +43,29 @@ const pages: Route[] = SECTIONS.flatMap((section) =>
   ),
 );
 
-/** The pages of one title, which the panel does not list. */
+/** The pages of one title or person, which the panel does not list. */
 const titles: Route[] = [
-  { path: 'movies/:movie', title: 'Movie' },
-  { path: 'tv/:show', title: 'TV Show' },
-  { path: 'episodes/:episode', title: 'Episode' },
-].map((route) => ({
-  ...route,
-  component: Placeholder,
-  canActivate: [permitted(Permission.LIBRARY_READ)],
-}));
+  {
+    path: 'movies/:movie',
+    title: 'Movie',
+    loadComponent: () => import('./pages/detail/movie').then((m) => m.MoviePage),
+  },
+  {
+    path: 'tv/:show',
+    title: 'TV Show',
+    loadComponent: () => import('./pages/detail/show').then((m) => m.ShowPage),
+  },
+  {
+    path: 'episodes/:episode',
+    title: 'Episode',
+    loadComponent: () => import('./pages/detail/episode').then((m) => m.EpisodePage),
+  },
+  {
+    path: 'people/:person',
+    title: 'Person',
+    loadComponent: () => import('./pages/detail/person').then((m) => m.PersonPage),
+  },
+].map((route) => ({ ...route, canActivate: [permitted(Permission.LIBRARY_READ)] }));
 
 /** Set by the build: false in production, where the page is left out. */
 declare const ngDevMode: unknown;

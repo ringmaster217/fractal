@@ -59,6 +59,10 @@
     @apply inline-flex items-center justify-center gap-1.5 rounded border border-line px-3 py-1.5 text-xs font-medium disabled:opacity-50;
   }
 
+  .btn[aria-pressed='true'] {
+    @apply border-accent bg-accent-soft text-accent-fg;
+  }
+
   .btn-primary {
     @apply border-accent bg-accent text-white enabled:hover:brightness-110;
   }

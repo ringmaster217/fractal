@@ -16,6 +16,8 @@ const PATHS = {
   more: ['M12 5h.01M12 12h.01M12 19h.01'],
   folder: ['M3 5h6l2 3h10v11H3V5z'],
   up: ['M12 19V5', 'm5 12 7-7 7 7'],
+  heart: ['M12 20s-8-4.9-8-11a4.6 4.6 0 0 1 8-3.1A4.6 4.6 0 0 1 20 9c0 6.1-8 11-8 11z'],
+  heartFilled: ['M12 20s-8-4.9-8-11a4.6 4.6 0 0 1 8-3.1A4.6 4.6 0 0 1 20 9c0 6.1-8 11-8 11z'],
   filter: ['M3 5h18l-7 8v6l-4-2v-4L3 5z'],
 } as const;
 
@@ -29,7 +31,7 @@ export type IconName = keyof typeof PATHS;
       [attr.width]="size()"
       [attr.height]="size()"
       viewBox="0 0 24 24"
-      fill="none"
+      [attr.fill]="name() === 'heartFilled' ? 'currentColor' : 'none'"
       stroke="currentColor"
       stroke-width="1.7"
       stroke-linecap="round"
