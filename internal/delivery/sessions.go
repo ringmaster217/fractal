@@ -435,3 +435,52 @@ func (s *Service) Terminate(ctx context.Context, caller *auth.Principal, id stri
 	}
 	return s.Get(ctx, caller, id)
 }
+
+// Watched is what a playback session adds to a progress report.
+type Watched struct {
+	DeviceID, DeviceName, ProfileID string
+	// Over says that the session has finished and hears no more.
+	Over bool
+}
+
+// Watching is the session of userID for an item that a progress report names,
+// or nil if it is no such session.
+func (s *Service) Watching(ctx context.Context, userID, id, itemID string) (*Watched, error) {
+	var (
+		out   Watched
+		state int32
+	)
+	err := s.db.Reader().QueryRowContext(ctx, `SELECT device_id, device_name, video_profile_id, state FROM playback_sessions
+		WHERE id = ? AND user_id = ? AND item_id = ?`, id, userID, itemID).Scan(&out.DeviceID, &out.DeviceName, &out.ProfileID, &state)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil //nolint:nilnil // There is none.
+	}
+	if err != nil {
+		return nil, apierr.Internal(err)
+	}
+	out.Over = terminal(fractalv1.PlaybackSession_State(state))
+	return &out, nil
+}
+
+// Report records on an unfinished session the position and track selections a
+// progress report names in paths.
+func (s *Service) Report(ctx context.Context, id string, in *fractalv1.WatchState, paths []string) error {
+	return s.write(ctx, func(tx *sql.Tx, c *changes) error {
+		cur, _, err := s.session(ctx, tx, id)
+		if err != nil || terminal(cur.State) {
+			return err
+		}
+		next := proto.CloneOf(cur)
+		_, err = codec.ApplyUpdate(next, &fractalv1.PlaybackSession{
+			Position: in.Position, AudioLanguageCode: in.AudioLanguageCode, SubtitleTrackId: in.SubtitleTrackId,
+			SubtitlesEnabled: in.SubtitlesEnabled,
+		}, &fieldmaskpb.FieldMask{Paths: paths})
+		if err != nil {
+			return err
+		}
+		if d := cur.Duration.AsDuration(); d > 0 && next.Position.AsDuration() > d {
+			next.Position = cur.Duration
+		}
+		return s.report(ctx, tx, c, id, next, false)
+	})
+}

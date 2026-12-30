@@ -97,6 +97,7 @@ func NewHandler(opts Options) http.Handler {
 		if opts.Catalog != nil {
 			registerLibraries(rt, opts)
 			registerCatalog(rt, opts)
+			registerWatchStates(rt, opts)
 			if opts.Images != nil {
 				registerImages(rt, opts)
 			}

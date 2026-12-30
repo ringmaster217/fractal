@@ -52,6 +52,9 @@ type Options struct {
 	TMDB *tmdb.Client
 	Log  *slog.Logger     // nil discards
 	Now  func() time.Time // nil = time.Now
+	// BulkLimit is the most items a bulk mark does while its caller waits; 0 =
+	// 5000. Tests lower it.
+	BulkLimit int
 }
 
 // Service is the catalog.
@@ -64,6 +67,8 @@ type Service struct {
 	probe    ProbeFunc
 	log      *slog.Logger
 	nowFn    func() time.Time
+	// bulkLimit is Options.BulkLimit.
+	bulkLimit int
 
 	mu    sync.Mutex
 	scans map[string]string // library ID to the operation that scans it
@@ -84,7 +89,7 @@ func New(db *store.DB, opts Options) *Service {
 	s := &Service{
 		db: db, fs: opts.FS, settings: opts.Settings, ops: opts.Operations, events: opts.Events,
 		probe: opts.Probe, log: opts.Log, nowFn: opts.Now, scans: map[string]string{},
-		images: opts.Images, tmdb: opts.TMDB, kick: make(chan struct{}, 1),
+		images: opts.Images, tmdb: opts.TMDB, kick: make(chan struct{}, 1), bulkLimit: opts.BulkLimit,
 	}
 	if s.tmdb == nil {
 		s.tmdb = &tmdb.Client{}
@@ -127,6 +132,8 @@ func (s *Service) Open(ctx context.Context) error {
 type Viewer struct {
 	UserID     string
 	LibraryIDs []string // empty = every library
+	// NoUserState leaves what UserID has watched out of what is read.
+	NoUserState bool
 }
 
 // Everything sees all libraries, for the server's own reads.

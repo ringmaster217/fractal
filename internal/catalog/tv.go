@@ -70,7 +70,7 @@ func (r *rollup) dest() []any {
 }
 
 // fillShows adds the counts, and the credits of the full view.
-func fillShows(ctx context.Context, q store.Querier, view fractalv1.CatalogView, shows []*fractalv1.TvShow) error {
+func fillShows(ctx context.Context, q store.Querier, v Viewer, view fractalv1.CatalogView, shows []*fractalv1.TvShow) error {
 	if len(shows) == 0 {
 		return nil
 	}
@@ -113,6 +113,21 @@ func fillShows(ctx context.Context, q store.Querier, view fractalv1.CatalogView,
 		}
 		t.Cast, t.Crew = credits[t.Id].cast, credits[t.Id].crew
 	}
+	if !v.wantsState() {
+		return nil
+	}
+	episodes, err := showProgress(ctx, q, v, ids)
+	if err != nil {
+		return err
+	}
+	states, err := watchStates(ctx, q, v, ids)
+	if err != nil {
+		return err
+	}
+	for _, t := range shows {
+		t.UserState = seriesState(episodes[t.Id])
+		t.UserState.Favorite = states[t.Id] != nil && states[t.Id].favorite
+	}
 	return nil
 }
 
@@ -122,7 +137,7 @@ func loadShows(ctx context.Context, q store.Querier, v Viewer, view fractalv1.Ca
 	if err != nil {
 		return nil, err
 	}
-	if err := fillShows(ctx, q, view, rows); err != nil {
+	if err := fillShows(ctx, q, v, view, rows); err != nil {
 		return nil, err
 	}
 	out := make(map[string]*fractalv1.TvShow, len(rows))
@@ -164,7 +179,7 @@ func (s *Service) ListTvShows(ctx context.Context, v Viewer, in ListQuery) (
 		if err != nil {
 			return err
 		}
-		return fillShows(ctx, tx, in.View, rows)
+		return fillShows(ctx, tx, v, in.View, rows)
 	})
 	if err != nil {
 		return nil, nil, 0, internal(err)
@@ -206,7 +221,7 @@ type seasonKey struct {
 	number int32
 }
 
-func fillSeasons(ctx context.Context, q store.Querier, view fractalv1.CatalogView, seasons []*fractalv1.Season) error {
+func fillSeasons(ctx context.Context, q store.Querier, v Viewer, view fractalv1.CatalogView, seasons []*fractalv1.Season) error {
 	if len(seasons) == 0 {
 		return nil
 	}
@@ -253,6 +268,22 @@ func fillSeasons(ctx context.Context, q store.Querier, view fractalv1.CatalogVie
 			sn.EpisodeCount, sn.PlaybackRollup = c.episodes, &c.playback
 		}
 		sn.Cast, sn.Crew = credits[key].cast, credits[key].crew
+	}
+	if !v.wantsState() {
+		return nil
+	}
+	episodes, err := showProgress(ctx, q, v, ids)
+	if err != nil {
+		return err
+	}
+	for _, sn := range seasons {
+		var its []progress
+		for _, e := range episodes[sn.TvShowId] {
+			if e.season == sn.SeasonNumber {
+				its = append(its, e)
+			}
+		}
+		sn.UserState = seriesState(its)
 	}
 	return nil
 }
@@ -316,7 +347,7 @@ func season(ctx context.Context, q store.Querier, v Viewer, view fractalv1.Catal
 	if len(rows) == 0 {
 		return nil, errSeasonNotFound(id)
 	}
-	return rows[0], fillSeasons(ctx, q, view, rows)
+	return rows[0], fillSeasons(ctx, q, v, view, rows)
 }
 
 // GetSeason returns a season that the viewer may see, or NOT_FOUND.
@@ -342,7 +373,7 @@ func (s *Service) ListSeasons(ctx context.Context, v Viewer, showID string, in L
 		if err != nil {
 			return err
 		}
-		return fillSeasons(ctx, tx, in.View, rows)
+		return fillSeasons(ctx, tx, v, in.View, rows)
 	})
 	if err != nil {
 		return nil, nil, 0, internal(err)
@@ -354,6 +385,11 @@ const episodeColumns = "e.id, e.tv_show_id, e.season_number, e.episode_number, e
 	"e.air_date, e.runtime, e.tmdb_id, e.metadata_locked, " + itemColumns
 
 const episodeTables = "episodes e JOIN items i ON i.id = e.id JOIN tv_shows s ON s.id = e.tv_show_id"
+
+// episodeFrom is what a ListEpisodes filter is applied to, as movieFrom.
+func episodeFrom(v Viewer) filter.SQL {
+	return filter.SQL{Text: episodeTables + " LEFT JOIN watch_states w ON w.item_id = e.id AND w.user_id = ?", Args: []any{v.UserID}}
+}
 
 func episodeScanner(view fractalv1.CatalogView) func(store.Scanner) (*fractalv1.Episode, error) {
 	return func(sc store.Scanner) (*fractalv1.Episode, error) {
@@ -381,7 +417,7 @@ func episodeScanner(view fractalv1.CatalogView) func(store.Scanner) (*fractalv1.
 	}
 }
 
-func fillEpisodes(ctx context.Context, q store.Querier, view fractalv1.CatalogView, episodes []*fractalv1.Episode) error {
+func fillEpisodes(ctx context.Context, q store.Querier, v Viewer, view fractalv1.CatalogView, episodes []*fractalv1.Episode) error {
 	if len(episodes) == 0 {
 		return nil
 	}
@@ -400,6 +436,15 @@ func fillEpisodes(ctx context.Context, q store.Querier, view fractalv1.CatalogVi
 	}
 	if err := fillPlayback(ctx, q, "/v1/episodes/", playback); err != nil {
 		return err
+	}
+	if v.wantsState() {
+		states, err := watchStates(ctx, q, v, ids)
+		if err != nil {
+			return err
+		}
+		for _, e := range episodes {
+			e.UserState = itemState(v, states, e.Id, kindEpisode, e.Source.GetDuration())
+		}
 	}
 	if !full(view) {
 		return nil
@@ -420,7 +465,7 @@ func loadEpisodes(ctx context.Context, q store.Querier, v Viewer, view fractalv1
 	if err != nil {
 		return nil, err
 	}
-	if err := fillEpisodes(ctx, q, view, rows); err != nil {
+	if err := fillEpisodes(ctx, q, v, view, rows); err != nil {
 		return nil, err
 	}
 	out := make(map[string]*fractalv1.Episode, len(rows))
@@ -469,14 +514,14 @@ func (s *Service) ListEpisodes(ctx context.Context, v Viewer, showID, season str
 		}
 		rows, next, total, err = listPage(ctx, tx, store.Query{
 			Select: filter.SQL{Text: episodeColumns},
-			From:   filter.SQL{Text: episodeTables},
+			From:   episodeFrom(v),
 			Where:  []filter.SQL{visibleItems(v), parent, in.Filter},
 			Order:  in.Order,
 		}, in.After, in.Size, episodeScanner(in.View))
 		if err != nil {
 			return err
 		}
-		return fillEpisodes(ctx, tx, in.View, rows)
+		return fillEpisodes(ctx, tx, v, in.View, rows)
 	})
 	if err != nil {
 		return nil, nil, 0, internal(err)

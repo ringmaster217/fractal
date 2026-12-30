@@ -23,7 +23,13 @@ type catalogFixture struct {
 
 func newCatalogFixture(t *testing.T) *catalogFixture {
 	t.Helper()
-	e := newCatalogEnv(t)
+	return fillCatalog(newCatalogEnv(t))
+}
+
+// fillCatalog puts the fixture's libraries into e.
+func fillCatalog(e *catalogEnv) *catalogFixture {
+	t := e.t
+	t.Helper()
 	e.library("films", "MOVIES", "films")
 	e.library("other", "MOVIES", "other")
 	e.library("tv", "TV_SHOWS", "tv")
@@ -85,7 +91,7 @@ func TestMovies(t *testing.T) {
 	}
 	first := all.Movies[0]
 	if len(first.Cast) != 0 || first.Source.GetLibraryId() != "films" || first.Source.FilePath == "" ||
-		first.Source.SizeBytes != 1 || first.Playback.GetState() != fractalv1.PlaybackInfo_NOT_TRANSCODED || first.UserState != nil {
+		first.Source.SizeBytes != 1 || first.Playback.GetState() != fractalv1.PlaybackInfo_NOT_TRANSCODED || first.UserState.GetId() != first.Id {
 		t.Errorf("basic: %v", first)
 	}
 	page := f.movies(f.token, "?pageSize=2&orderBy=title+desc")

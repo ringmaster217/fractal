@@ -6,8 +6,8 @@ import (
 )
 
 // The fields the list methods filter and sort by. Sort titles are compared
-// without regard to case. userState.played is false for everything until watch
-// state is recorded (task 24).
+// without regard to case. userState is the viewer's: its queries join
+// watch_states, as movieFrom and episodeFrom do.
 
 func text(column string) filter.Field { return filter.Field{Column: column, Type: filter.String} }
 
@@ -53,7 +53,7 @@ var MovieListSchema = &filter.Schema{
 		"playback.state":   {Column: "i.playback_state", Type: filter.Enum, Enum: fractalv1.PlaybackInfo_State(0).Descriptor()},
 		"cast.personId":    credited("c.item_id = m.id AND c.credit_type = 1"),
 		"crew.personId":    credited("c.item_id = m.id AND c.credit_type = 2"),
-		"userState.played": {Column: "0", Type: filter.Bool, NotNull: true},
+		"userState.played": {Column: "coalesce(w.played, 0)", Type: filter.Bool, NotNull: true},
 		"createTime":       sorted("i.create_time", "", filter.Timestamp, true),
 		"updateTime":       sorted("i.update_time", "", filter.Timestamp, true),
 	},
@@ -105,7 +105,7 @@ var EpisodeListSchema = &filter.Schema{
 		"metadataState":    state("e.metadata_state"),
 		"source.libraryId": text("i.library_id"),
 		"playback.state":   {Column: "i.playback_state", Type: filter.Enum, Enum: fractalv1.PlaybackInfo_State(0).Descriptor()},
-		"userState.played": {Column: "0", Type: filter.Bool, NotNull: true},
+		"userState.played": {Column: "coalesce(w.played, 0)", Type: filter.Bool, NotNull: true},
 		"createTime":       sorted("i.create_time", "", filter.Timestamp, true),
 		"updateTime":       sorted("i.update_time", "", filter.Timestamp, true),
 	},

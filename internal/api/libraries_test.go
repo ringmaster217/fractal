@@ -62,9 +62,15 @@ type catalogEnv struct {
 
 func newCatalogEnv(t *testing.T) *catalogEnv {
 	t.Helper()
+	return newCatalogEnvWith(t, envOptions{})
+}
+
+func newCatalogEnvWith(t *testing.T, eo envOptions) *catalogEnv {
+	t.Helper()
 	root := t.TempDir()
 	probes := &fakeProbe{}
-	e := newAuthEnv(t, envOptions{browseRoots: []string{root}, probe: probes.probe})
+	eo.browseRoots, eo.probe = []string{root}, probes.probe
+	e := newAuthEnv(t, eo)
 	return &catalogEnv{authEnv: e, root: root, token: e.setup().AccessToken, probes: probes}
 }
 

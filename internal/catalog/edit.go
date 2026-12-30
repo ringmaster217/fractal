@@ -305,7 +305,7 @@ func (s *Service) UpdateTvShow(ctx context.Context, v Viewer, id string, in *fra
 	})
 	if err == nil && changed {
 		basic := proto.CloneOf(out)
-		basic.Cast, basic.Crew = nil, nil
+		basic.Cast, basic.Crew, basic.UserState = nil, nil, nil // the editor's own
 		s.publish(showTopics, fractalv1.Event_RESOURCE_UPDATED, "TvShow", id, libraryID, basic)
 	}
 	return out, err
@@ -400,7 +400,7 @@ func (s *Service) UpdateSeason(ctx context.Context, v Viewer, showID, id string,
 	})
 	if err == nil && changed {
 		basic := proto.CloneOf(out)
-		basic.Cast, basic.Crew = nil, nil
+		basic.Cast, basic.Crew, basic.UserState = nil, nil, nil // the editor's own
 		s.publishSeason(libraryID, basic)
 	}
 	return out, err
@@ -688,7 +688,7 @@ func (s *Service) SetSeasonImage(ctx context.Context, v Viewer, showID, id strin
 	}
 	s.collectImages(ctx)
 	basic := proto.CloneOf(out)
-	basic.Cast, basic.Crew = nil, nil
+	basic.Cast, basic.Crew, basic.UserState = nil, nil, nil // the editor's own
 	if basic.Images != nil {
 		basic.Images.Alternates = nil
 	}

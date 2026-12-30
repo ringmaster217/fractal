@@ -85,6 +85,8 @@ type envOptions struct {
 	usage       func(context.Context, store.Querier) (map[string]storage.Usage, error)
 	// diskProbe replaces the probe of storage locations.
 	diskProbe storage.ProbeFunc
+	// bulkLimit is catalog.Options.BulkLimit.
+	bulkLimit int
 }
 
 func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
@@ -162,7 +164,7 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	t.Cleanup(pictures.Close)
 	library = catalog.New(db, catalog.Options{
 		Images: pictures,
-		FS:     fsys, Settings: cfg, Operations: ops, Events: hub, Log: eo.log, Now: clock.Now, Probe: eo.probe,
+		FS:     fsys, Settings: cfg, Operations: ops, Events: hub, Log: eo.log, Now: clock.Now, Probe: eo.probe, BulkLimit: eo.bulkLimit,
 		TMDB: &tmdb.Client{
 			BaseURL: cmp.Or(eo.tmdbURL, "http://127.0.0.1:1"), ImageURL: cmp.Or(eo.tmdbURL, "http://127.0.0.1:1") + "/img", Interval: time.Nanosecond,
 			Sleep: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
@@ -208,6 +210,7 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	registerEvents(rt, opts)
 	registerLibraries(rt, opts)
 	registerCatalog(rt, opts)
+	registerWatchStates(rt, opts)
 	registerImages(rt, opts)
 	registerPlayback(rt, opts)
 	registerDelivery(rt, opts)

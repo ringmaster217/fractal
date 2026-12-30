@@ -123,6 +123,12 @@ const movieColumns = "m.id, m.title, m.sort_title, m.original_title, m.overview,
 
 const movieTables = "movies m JOIN items i ON i.id = m.id"
 
+// movieFrom is what a ListMovies filter is applied to: the movies and what the
+// viewer has watched of them.
+func movieFrom(v Viewer) filter.SQL {
+	return filter.SQL{Text: movieTables + " LEFT JOIN watch_states w ON w.item_id = m.id AND w.user_id = ?", Args: []any{v.UserID}}
+}
+
 func movieScanner(view fractalv1.CatalogView) func(store.Scanner) (*fractalv1.Movie, error) {
 	return func(sc store.Scanner) (*fractalv1.Movie, error) {
 		var (
@@ -165,7 +171,7 @@ func visibleItems(v Viewer) filter.SQL {
 
 // fillMovies adds what a row does not hold: the images, and in the full view
 // the credits.
-func fillMovies(ctx context.Context, q store.Querier, view fractalv1.CatalogView, movies []*fractalv1.Movie) error {
+func fillMovies(ctx context.Context, q store.Querier, v Viewer, view fractalv1.CatalogView, movies []*fractalv1.Movie) error {
 	if len(movies) == 0 {
 		return nil
 	}
@@ -184,6 +190,15 @@ func fillMovies(ctx context.Context, q store.Querier, view fractalv1.CatalogView
 	}
 	if err := fillPlayback(ctx, q, "/v1/movies/", playback); err != nil {
 		return err
+	}
+	if v.wantsState() {
+		states, err := watchStates(ctx, q, v, ids)
+		if err != nil {
+			return err
+		}
+		for _, m := range movies {
+			m.UserState = itemState(v, states, m.Id, kindMovie, m.Source.GetDuration())
+		}
 	}
 	if !full(view) {
 		return nil
@@ -205,7 +220,7 @@ func loadMovies(ctx context.Context, q store.Querier, v Viewer, view fractalv1.C
 	if err != nil {
 		return nil, err
 	}
-	if err := fillMovies(ctx, q, view, rows); err != nil {
+	if err := fillMovies(ctx, q, v, view, rows); err != nil {
 		return nil, err
 	}
 	out := make(map[string]*fractalv1.Movie, len(rows))
@@ -277,14 +292,14 @@ func (s *Service) BatchGetMovies(ctx context.Context, v Viewer, ids []string, vi
 func listMovies(ctx context.Context, q store.Querier, v Viewer, in ListQuery) ([]*fractalv1.Movie, *filter.Cursor, int, error) {
 	rows, next, total, err := listPage(ctx, q, store.Query{
 		Select: filter.SQL{Text: movieColumns},
-		From:   filter.SQL{Text: movieTables},
+		From:   movieFrom(v),
 		Where:  []filter.SQL{visibleItems(v), in.Filter},
 		Order:  in.Order,
 	}, in.After, in.Size, movieScanner(in.View))
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	return rows, next, total, fillMovies(ctx, q, in.View, rows)
+	return rows, next, total, fillMovies(ctx, q, v, in.View, rows)
 }
 
 // ListMovies returns a page of the movies that the viewer may see.

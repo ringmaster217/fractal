@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 
 	"google.golang.org/protobuf/encoding/protojson"
 
@@ -54,7 +55,8 @@ func LoadItem(ctx context.Context, q store.Querier, v Viewer, id string) (*Item,
 	return &Item{ID: id, Movie: kind == 1, LibraryID: libraryID, Source: media}, nil
 }
 
-// Summaries describes items, by ID, whether or not their files are there.
+// Summaries describes items and shows, by ID, whether or not their files are
+// there.
 func Summaries(ctx context.Context, q store.Querier, ids []string) (map[string]*fractalv1.ItemSummary, error) {
 	type row struct {
 		id, source, showID string
@@ -115,6 +117,26 @@ func Summaries(ctx context.Context, q store.Querier, ids []string) (map[string]*
 		}
 		out[r.id] = r.out
 	}
+	// The IDs that are of shows.
+	shows, err := collect(ctx, q, "SELECT id, title FROM tv_shows WHERE id IN (SELECT value FROM json_each(?))",
+		[]any{jsonList(ids)}, func(sc store.Scanner) (*fractalv1.ItemSummary, error) {
+			t := &fractalv1.ItemSummary{ItemType: fractalv1.ItemSummary_TV_SHOW}
+			return t, sc.Scan(&t.TvShowId, &t.Title)
+		})
+	if err != nil || len(shows) == 0 {
+		return out, err
+	}
+	of := make([]string, len(shows))
+	for i, t := range shows {
+		of[i] = t.TvShowId
+	}
+	if sets, err = images.Load(ctx, q, of, false); err != nil {
+		return nil, err
+	}
+	for _, t := range shows {
+		t.Poster = sets[t.TvShowId].GetPoster()
+		out[t.TvShowId] = t
+	}
 	return out, nil
 }
 
@@ -130,9 +152,9 @@ func MovieIDs(ctx context.Context, q store.Querier, v Viewer, expr string) ([]st
 	if err != nil {
 		return nil, err
 	}
-	where := filter.And(visibleItems(v), cond)
-	return collect(ctx, q, "SELECT m.id FROM "+movieTables+" WHERE "+where.Text+
-		" ORDER BY coalesce(nullif(m.sort_title, ''), m.title) COLLATE NOCASE, m.id", where.Args, scanID)
+	from, where := movieFrom(v), filter.And(visibleItems(v), cond)
+	return collect(ctx, q, "SELECT m.id FROM "+from.Text+" WHERE "+where.Text+
+		" ORDER BY coalesce(nullif(m.sort_title, ''), m.title) COLLATE NOCASE, m.id", slices.Concat(from.Args, where.Args), scanID)
 }
 
 // EpisodeIDs returns the episodes of a show that the viewer may see, in order.
@@ -167,9 +189,9 @@ func EpisodeIDs(ctx context.Context, q store.Querier, v Viewer, showID, seasonID
 		}
 		parts = append(parts, filter.SQL{Text: "e.season_number IN (" + marks + ")", Args: args})
 	}
-	where := filter.And(parts...)
-	return collect(ctx, q, "SELECT e.id FROM "+episodeTables+" WHERE "+where.Text+
-		" ORDER BY e.season_number, e.episode_number, e.id", where.Args, scanID)
+	from, where := episodeFrom(v), filter.And(parts...)
+	return collect(ctx, q, "SELECT e.id FROM "+from.Text+" WHERE "+where.Text+
+		" ORDER BY e.season_number, e.episode_number, e.id", slices.Concat(from.Args, where.Args), scanID)
 }
 
 // CheckEpisode is NOT_FOUND unless the viewer sees the episode at this path.

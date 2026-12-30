@@ -13,7 +13,13 @@ import (
 )
 
 // viewer is what the caller may see of the catalog.
-func viewer(r *http.Request) catalog.Viewer { return catalog.ViewerOf(auth.FromContext(r.Context())) }
+func viewer(r *http.Request) catalog.Viewer {
+	v := catalog.ViewerOf(auth.FromContext(r.Context()))
+	// Of the reads of the catalog (spec section 2.9).
+	q := r.URL.Query()
+	v.NoUserState = q.Get("includeUserState") == "false" || q.Get("include_user_state") == "false"
+	return v
+}
 
 // visibleLibrary is the {library} of the path, or NOT_FOUND if the caller may
 // not see it.

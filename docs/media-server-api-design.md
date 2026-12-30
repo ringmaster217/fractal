@@ -1131,6 +1131,14 @@ Three fields are computed server-side from `position` rather than trusted from c
 
 Marking `played` sets `position` to zero and increments `play_count`, so the next launch starts clean rather than resuming three seconds from the end. This is stated normatively because getting it wrong is the single most common resume-point bug.
 
+These rules apply to every write of `position`, which is a progress report:
+
+- A negative position is invalid; one beyond the duration counts as the duration.
+- Below the resume threshold the stored position is zero. At or past the played threshold the item is marked played.
+- A viewing is counted once: reports past the played threshold, and `:markPlayed` on an item already played, leave `play_count` alone. Another viewing is counted when the item has been started again (below the resume threshold, or marked unplayed), or six hours after the last one was counted.
+- `:markUnplayed` clears `played` and the resume point, and keeps `play_count`.
+- `last_played_time` is set by progress reports and by marking played, not by changing `favorite` or the track choices.
+
 ### 5.3 Methods
 
 | Method | HTTP |
@@ -1158,6 +1166,10 @@ POST /v1/users/u_k91xa2/watchStates:markPlayed
 
 Exactly one scope field may be set. The response reports `markedCount`, `unchangedCount`, and up to 100 `itemIds`; beyond 5000 items the call returns an `Operation` instead of blocking, which is the season-pack-of-a-long-running-soap case. `me` resolves as everywhere else, so the common client call is `POST /v1/users/me/watchStates:markPlayed`, and marking someone else's requires `SERVER_MANAGE` by the same rule that governs reading it.
 
+The bulk methods answer with a `BatchMarkPlayedResponse`, or with the `Operation` whose response that will be. `seasonNumber` goes only with `tvShowId`, and a series includes its specials. A `filter` is over `episode.…` or `movie.…` fields, those of `ListEpisodes` or `ListMovies`, not both. An unknown or invisible show, season or item is `NOT_FOUND`, and then nothing is marked. An item never watched that is marked unplayed stays without a watch state.
+
+**Access.** Every watch state method needs `LIBRARY_READ`; another user's needs `SERVER_MANAGE` as well. Only items both that user and the caller can see have a watch state, so anything else is `NOT_FOUND`. `GetWatchState`, `DeleteWatchState`, and an update without `allowMissing` of an item with no watch state are `NOT_FOUND` too. `ListWatchStates` filters on `movieId`, `episodeId`, `tvShowId`, `played`, `favorite`, `playCount`, `lastPlayedTime`, `playedTime` and `updateTime`, sorts on the last four, and defaults to `updateTime desc`. `BatchUpdateWatchStates` takes up to 1000 updates and applies all or none.
+
 **Show favourites.** `{item}` also accepts a show ID (`tv_…`), because favouriting is the one piece of per-user state on a show that cannot be derived from its episodes. Only `favorite` is writable on it: an `updateMask` naming any other field, and `:markPlayed` or `:markUnplayed` against a show's watch state, return `INVALID_ARGUMENT`. Marking a series watched is the `tvShowId` scope above. The value is what `SeriesUserState.favorite` reports (§5.4).
 
 ```
@@ -1180,6 +1192,8 @@ Removing the create/update distinction removes an entire error path from the hig
 
 1. `played = true` is sticky within a single playback window. A stale in-flight progress report arriving after an explicit mark-played does not un-play the item.
 2. `play_count` is monotonic and never decreases.
+
+The playback window is the minute after an item is marked played: during it a position report neither stores a position nor un-plays the item. Setting `played` to `false` without a position is always honoured.
 
 An etag would be the textbook answer here and is the wrong one: two devices legitimately report progress for the same item at the same time, and surfacing that as `ABORTED` would make clients retry-loop over an unimportant conflict.
 
@@ -1216,6 +1230,8 @@ message SeriesUserState {
 
 `next_up_episode_id` is resolved server-side: the in-progress episode if one exists, otherwise the lowest-numbered unplayed episode after the highest-numbered played one, skipping specials (season 0) unless the user has been watching them. Every client would otherwise reimplement this rule, and reimplement it slightly differently.
 
+Precisely: of several episodes in progress, the most recently played is next. Otherwise it is the first unplayed episode after the highest-numbered played one, or the first of all if none is played; a finished series or season has no next episode. The user is watching the specials when the episode they played most recently is one; when those run out, the series carries on. `includeUserState=false` leaves `user_state` out, and events about catalog resources never carry one.
+
 ### 5.5 Continue watching
 
 ```
@@ -1238,6 +1254,8 @@ GET /v1/users/me/continueWatching?pageSize=20
 ```
 
 A read-only derived collection, ordered by `last_played_time desc`. `reason` is `IN_PROGRESS` (a real resume point) or `NEXT_UP` (the previous episode finished). Fully played movies never appear; a show appears at most once, represented by its single next-up item.
+
+A show is listed while it has an episode played or in progress and a next-up episode (§5.4), and is ordered by the latest of its episodes. `title` is the show's title and `subtitle` the episode; `images` are the episode's, with the show's poster, backdrop and logo where it has none. A page token is a position in the list.
 
 ### 5.6 PlaybackSession
 

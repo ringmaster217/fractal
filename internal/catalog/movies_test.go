@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/ringmaster217/fractal/internal/filter"
 	"github.com/ringmaster217/fractal/internal/filter/filtertest"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
 	"github.com/ringmaster217/fractal/internal/store"
@@ -65,6 +66,9 @@ func TestListMoviesQueries(t *testing.T) {
 		{Everything, 1000, fractalv1.CatalogView_BASIC, 4},
 		{Viewer{LibraryIDs: []string{"films"}}, 1000, fractalv1.CatalogView_BASIC, 4},
 		{Everything, 1000, fractalv1.CatalogView_FULL, 5},
+		// And what the viewer has watched, in one more.
+		{Viewer{UserID: "u_1"}, 1, fractalv1.CatalogView_BASIC, 5},
+		{Viewer{UserID: "u_1"}, 1000, fractalv1.CatalogView_BASIC, 5},
 	} {
 		q := &countingQuerier{Querier: db.Reader()}
 		rows, next, total, err := listMovies(t.Context(), q, test.viewer, ListQuery{Order: order, Size: test.size, View: test.view})
@@ -78,9 +82,11 @@ func TestListMoviesQueries(t *testing.T) {
 }
 
 func TestSpecExamples(t *testing.T) {
-	for _, e := range filtertest.SpecExamples(t, "movies") {
-		if _, err := MovieListSchema.Filter(e.Filter); err != nil {
-			t.Errorf("%s: %v", e.Filter, err)
+	for resource, schema := range map[string]*filter.Schema{"movies": MovieListSchema, "batchMarkPlayed": bulkEpisodes} {
+		for _, e := range filtertest.SpecExamples(t, resource) {
+			if _, err := schema.Filter(e.Filter); err != nil {
+				t.Errorf("%s: %v", e.Filter, err)
+			}
 		}
 	}
 }
