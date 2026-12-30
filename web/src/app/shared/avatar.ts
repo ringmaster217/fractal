@@ -9,7 +9,7 @@ import { AppImage } from './image';
   imports: [AppImage],
   host: {
     class:
-      'inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-accent font-semibold text-white',
+      'inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-accent-solid font-semibold text-white',
     'aria-hidden': 'true',
     '[style.width.px]': 'size()',
     '[style.height.px]': 'size()',
@@ -19,7 +19,8 @@ import { AppImage } from './image';
     @if (image(); as picture) {
       <app-image class="size-full" [image]="picture" [width]="size()" alt="" />
     } @else {
-      {{ initial() }}
+      <!-- Drawn, not written: it is no word of whatever holds the avatar. -->
+      <span class="before:content-[attr(data-initial)]" [attr.data-initial]="initial()"></span>
     }
   `,
 })

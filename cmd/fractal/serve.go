@@ -18,6 +18,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/auth"
 	"github.com/ringmaster217/fractal/internal/catalog"
 	"github.com/ringmaster217/fractal/internal/catalog/images"
+	"github.com/ringmaster217/fractal/internal/catalog/tmdb"
 	"github.com/ringmaster217/fractal/internal/config"
 	"github.com/ringmaster217/fractal/internal/delivery"
 	"github.com/ringmaster217/fractal/internal/events"
@@ -113,6 +114,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 	library = catalog.New(db, catalog.Options{
 		Images: pictures,
 		FS:     fsys, Settings: cfgSvc, Operations: ops, Events: hub, FFprobe: cfg.FFprobePath, Log: log,
+		TMDB: &tmdb.Client{BaseURL: cfg.TMDBURL, ImageURL: cfg.TMDBImageURL},
 	})
 	cfgSvc.OnChange(library.SettingsChanged)
 	found := markers.New(db, markers.Options{Settings: cfgSvc, Changed: library.ItemsChanged, Log: log})

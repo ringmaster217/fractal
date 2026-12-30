@@ -18,6 +18,9 @@
   --color-muted: rgb(226 232 248 / 0.6);
   --color-accent: #6366f1;
   --color-accent-soft: rgb(99 102 241 / 0.14);
+  /* Behind white text, which the accent and danger colours are too light for. */
+  --color-accent-solid: #5457e5;
+  --color-danger-solid: #c73c3c;
   /* The accent as text, light enough to read on the dark grounds. */
   --color-accent-fg: #a5a8fa;
   --color-success: #34c97a;
@@ -94,11 +97,11 @@
   }
 
   .btn-primary {
-    @apply border-accent bg-accent text-white enabled:hover:brightness-110;
+    @apply border-accent-solid bg-accent-solid text-white enabled:hover:brightness-110;
   }
 
   .btn-danger {
-    @apply border-danger bg-danger text-white enabled:hover:brightness-110;
+    @apply border-danger-solid bg-danger-solid text-white enabled:hover:brightness-110;
   }
 
   .btn-ghost {

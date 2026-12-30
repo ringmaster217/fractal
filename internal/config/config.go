@@ -28,6 +28,8 @@ type Config struct {
 	WhisperCLIPath string
 	FpcalcPath     string
 	ModelsDir      string // whisper.cpp models of the built-in worker; absolute
+	TMDBURL        string // "" = themoviedb.org's API
+	TMDBImageURL   string // "" = themoviedb.org's pictures
 	// The limits of the event WebSocket (spec 11.7).
 	EventConnections        int
 	EventConnectionsPerUser int
@@ -78,6 +80,10 @@ func Parse(args []string, lookupEnv func(string) (string, bool), out io.Writer) 
 	define("fpcalc-path", "Chromaprint fpcalc `program`", &stringValue{&cfg.FpcalcPath, checkNotEmpty})
 	define("models-dir", "`directory` of whisper.cpp models for the built-in worker (default <data-dir>/models)",
 		&stringValue{&cfg.ModelsDir, checkNotEmpty})
+	define("tmdb-url", "`URL` of the TMDB API, for a mirror or a test (default themoviedb.org's)",
+		&stringValue{&cfg.TMDBURL, checkHTTPURL})
+	define("tmdb-image-url", "`URL` that TMDB's picture paths are under (default themoviedb.org's)",
+		&stringValue{&cfg.TMDBImageURL, checkHTTPURL})
 	define("event-connections", "most `number` of event WebSockets at once", &countValue{&cfg.EventConnections})
 	define("event-connections-per-user", "most `number` of event WebSockets of one user", &countValue{&cfg.EventConnectionsPerUser})
 	define("log-level", "minimum `level` to log: debug, info, warn or error", &levelValue{&cfg.LogLevel})
@@ -173,6 +179,14 @@ func (v *stringValue) Set(s string) error {
 		return err
 	}
 	*v.dst = s
+	return nil
+}
+
+func checkHTTPURL(s string) error {
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return errors.New("must be an http or https URL")
+	}
 	return nil
 }
 

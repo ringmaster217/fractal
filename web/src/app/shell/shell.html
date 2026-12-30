@@ -109,12 +109,12 @@
     <button
       type="button"
       class="flex items-center gap-2 rounded px-1.5 py-1 hover:bg-faint"
-      aria-label="Account"
+      [attr.aria-label]="'Account: ' + name() + ', ' + role()"
       [cdkMenuTriggerFor]="userMenu"
     >
       <app-avatar [name]="name()" [image]="user()?.avatar" />
       <span class="text-left max-sm:hidden">
-        <span class="block text-xs font-medium leading-none">{{ name() }}</span>
+        <span class="block text-xs font-medium leading-none">{{ name() }}</span>&ngsp;
         <span class="mt-0.5 block text-[10px] leading-none text-muted">{{ role() }}</span>
       </span>
     </button>

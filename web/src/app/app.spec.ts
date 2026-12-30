@@ -82,7 +82,7 @@ describe('the app', () => {
     server.signedIn().on('GET /v1/users/me', { body: user(ALL_PERMISSIONS) });
     server.on('POST /v1/auth:signOut', { body: {} });
     const app = await open('/movies');
-    app.page.querySelector<HTMLButtonElement>('[aria-label=Account]')!.click();
+    app.page.querySelector<HTMLButtonElement>('[aria-label^=Account]')!.click();
     await app.settle();
     // The menu is in an overlay, outside the page.
     [...document.querySelectorAll<HTMLButtonElement>('[role=menuitem]')]

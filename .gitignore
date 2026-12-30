@@ -6,3 +6,6 @@ node_modules/
 *.test
 *.out
 .env
+/e2e/.work/
+/e2e/test-results/
+/e2e/playwright-report/

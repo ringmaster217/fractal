@@ -7,6 +7,7 @@ GOLANGCI_LINT := bin/tools/golangci-lint-$(GOLANGCI_LINT_VERSION)
 BUF := web/node_modules/.bin/buf
 # Written by npm ci, so it stands for an installed web/node_modules.
 WEB_DEPS := web/node_modules/.package-lock.json
+E2E_DEPS := e2e/node_modules/.package-lock.json
 
 # The DASH schema (ISO/IEC 23009-1) that the manifest tests check against. It is
 # downloaded rather than committed.
@@ -16,7 +17,7 @@ DASH_SCHEMA := bin/tools/dash-$(DASH_SCHEMA_COMMIT)/DASH-MPD.xsd
 
 export NG_CLI_ANALYTICS := false
 
-.PHONY: gen gen-check web build test lint check dev dash-schema
+.PHONY: gen gen-check web build test lint check dev dash-schema e2e load
 
 # Regenerate the Go and TypeScript types from proto/.
 gen: $(WEB_DEPS)
@@ -33,6 +34,10 @@ gen-check: $(WEB_DEPS)
 
 $(WEB_DEPS): web/package.json web/package-lock.json
 	cd web && npm ci
+	@touch $@
+
+$(E2E_DEPS): e2e/package.json e2e/package-lock.json
+	cd e2e && npm ci
 	@touch $@
 
 # Build the web app and copy it into the directory that the Go binary embeds.
@@ -65,15 +70,25 @@ $(GOLANGCI_LINT):
 	GOBIN="$(CURDIR)/bin/tools" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 	mv bin/tools/golangci-lint $@
 
-lint: gen-check $(GOLANGCI_LINT) $(WEB_DEPS)
+lint: gen-check $(GOLANGCI_LINT) $(WEB_DEPS) $(E2E_DEPS)
 	$(BUF) lint
 	$(BUF) format -d --exit-code
 	go mod tidy -diff
 	$(GOLANGCI_LINT) run ./...
 	cd web && npm run lint
 	cd web && npm run format:check
+	cd e2e && npm run lint
 
 check: lint test build
+
+# The end-to-end tests run the built binary. They need ffmpeg, fpcalc and Google
+# Chrome, or a Chromium with H.264 and AAC named by FRACTAL_E2E_BROWSER.
+e2e: build $(E2E_DEPS)
+	cd e2e && npm test
+
+# 20,000 films and many streams; takes some minutes.
+load: build $(E2E_DEPS)
+	cd e2e && npm run load
 
 # The Angular dev server on http://localhost:4200 proxies to the Go server on
 # 127.0.0.1:8080. Restart to pick up Go changes.

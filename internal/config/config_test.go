@@ -96,6 +96,8 @@ func allSettings() map[string]string {
 		"whisper-cli-path": "/opt/whisper-cli",
 		"fpcalc-path":      "/opt/fpcalc",
 		"models-dir":       "/opt/models",
+		"tmdb-url":         "http://127.0.0.1:9/3",
+		"tmdb-image-url":   "https://images.example/t",
 		"log-level":        "debug",
 		"log-format":       "json",
 	}
@@ -117,6 +119,8 @@ func wantAllSettings() Config {
 		WhisperCLIPath:          "/opt/whisper-cli",
 		FpcalcPath:              "/opt/fpcalc",
 		ModelsDir:               "/opt/models",
+		TMDBURL:                 "http://127.0.0.1:9/3",
+		TMDBImageURL:            "https://images.example/t",
 		EventConnections:        200,
 		EventConnectionsPerUser: 10,
 		LogLevel:                slog.LevelDebug,
@@ -190,6 +194,8 @@ func TestInvalidValues(t *testing.T) {
 		{"trusted-proxies", "fe80::1%eth0"},
 		{"log-level", "loud"},
 		{"log-format", "xml"},
+		{"tmdb-url", "themoviedb.org"},
+		{"tmdb-image-url", "file:///pictures"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name+" "+tt.value, func(t *testing.T) {

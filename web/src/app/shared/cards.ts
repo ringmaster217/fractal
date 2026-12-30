@@ -15,8 +15,8 @@ export interface Badge {
 const BADGES: Record<Tone, string> = {
   success: 'bg-success text-rail',
   warn: 'bg-warn text-rail',
-  danger: 'bg-danger text-white',
-  accent: 'bg-accent text-white',
+  danger: 'bg-danger-solid text-white',
+  accent: 'bg-accent-solid text-white',
   neutral: 'bg-rail/80 text-fg',
 };
 
