@@ -83,6 +83,12 @@ type Service struct {
 	missing  []ItemsFunc
 	changed  []ItemsFunc
 	scanned  []ScannedFunc
+
+	running map[string]*runningScan // by library, under mu
+
+	// Changed paths that a scan is yet to take up, by library (under mu).
+	pending  map[string]map[string]*pendingFile
+	automate chan struct{}
 }
 
 // New returns a Service on db. Call Open once the database is migrated.
@@ -91,6 +97,7 @@ func New(db *store.DB, opts Options) *Service {
 		db: db, fs: opts.FS, settings: opts.Settings, ops: opts.Operations, events: opts.Events,
 		probe: opts.Probe, log: opts.Log, nowFn: opts.Now, scans: map[string]string{},
 		images: opts.Images, tmdb: opts.TMDB, kick: make(chan struct{}, 1), bulkLimit: opts.BulkLimit,
+		running: map[string]*runningScan{}, pending: map[string]map[string]*pendingFile{}, automate: make(chan struct{}, 1),
 	}
 	if s.tmdb == nil {
 		s.tmdb = &tmdb.Client{}

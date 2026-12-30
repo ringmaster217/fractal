@@ -15,9 +15,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"sync"
+	"time"
 
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -47,6 +49,13 @@ type scanOp = operation.Op[*fractalv1.ScanLibraryMetadata]
 // ScanLibrary starts a scan of a library and returns its operation. A library
 // that is being scanned already answers with that scan.
 func (s *Service) ScanLibrary(ctx context.Context, owner, id string) (*fractalv1.Operation, error) {
+	return s.startScan(ctx, owner, id, 0, nil)
+}
+
+// startScan starts a scan, which with a settle leaves for later the files
+// written more recently than that and not among settled.
+func (s *Service) startScan(ctx context.Context, owner, id string, settle time.Duration, settled map[string]bool,
+) (*fractalv1.Operation, error) {
 	lib, err := readLibrary(ctx, s.db.Reader(), id)
 	if err != nil {
 		return nil, internal(err)
@@ -55,15 +64,37 @@ func (s *Service) ScanLibrary(ctx context.Context, owner, id string) (*fractalv1
 		return nil, apierr.FailedPrecondition("the library is disabled")
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if prev := s.scans[id]; prev != "" {
-		if op, err := s.ops.Get(ctx, operation.Scope{All: true}, prev); err == nil && !op.Done {
-			return op, nil
+	for {
+		prev := s.scans[id]
+		if prev == "" {
+			break
 		}
+		op, err := s.ops.Get(ctx, operation.Scope{All: true}, prev)
+		if err != nil || op.Done {
+			break
+		}
+		// A scan asked for takes everything: one that leaves files for later
+		// goes round again, or is waited for if it has finished looking.
+		if r := s.running[id]; settle == 0 && r != nil && r.defers {
+			if !r.ending {
+				r.again = true
+			} else {
+				s.mu.Unlock()
+				if err := s.ops.Wait(ctx, prev); err != nil {
+					return nil, internal(err)
+				}
+				s.mu.Lock()
+				continue
+			}
+		}
+		s.mu.Unlock()
+		return op, nil
 	}
+	defer s.mu.Unlock()
+	s.running[id] = &runningScan{defers: settle > 0}
 	op, err := operation.Start(ctx, s.ops, owner, &fractalv1.ScanLibraryMetadata{LibraryId: id},
 		func(ctx context.Context, op *scanOp) (*fractalv1.ScanLibraryMetadata, error) {
-			return s.runScan(ctx, id, op)
+			return s.runScan(ctx, id, op, settle, settled)
 		})
 	if err != nil {
 		return nil, err
@@ -105,11 +136,28 @@ func (s *Service) setScanState(ctx context.Context, id string, state fractalv1.L
 	return err
 }
 
-func (s *Service) runScan(ctx context.Context, id string, op *scanOp) (*fractalv1.ScanLibraryMetadata, error) {
+func (s *Service) runScan(ctx context.Context, id string, op *scanOp, settle time.Duration, settled map[string]bool,
+) (*fractalv1.ScanLibraryMetadata, error) {
 	if err := s.setScanState(ctx, id, fractalv1.Library_SCANNING, nil); err != nil {
 		return nil, err
 	}
-	err := s.scan(ctx, id, op)
+	var err error
+	for {
+		var deferred int
+		deferred, err = s.scan(ctx, id, op, settle, settled)
+		s.mu.Lock()
+		r := s.running[id]
+		if err == nil && r.again {
+			r.again, r.defers = false, false
+			s.mu.Unlock()
+			settle, settled = 0, nil
+			op.Update(func(m *fractalv1.ScanLibraryMetadata) { m.FilesProcessed = 0 })
+			continue
+		}
+		r.ending, r.defers = true, deferred > 0 || (err != nil && r.defers)
+		s.mu.Unlock()
+		break
+	}
 	s.KickMetadata()
 	state, failure := fractalv1.Library_IDLE, (*statuspb.Status)(nil)
 	switch {
@@ -142,6 +190,7 @@ type scanState struct {
 	service *Service
 	library *fractalv1.Library
 	op      *scanOp
+	items   []string // added or changed by this scan
 }
 
 // progress changes the counters and tells subscribers.
@@ -160,17 +209,20 @@ func unreadableError(dir string, cause error) error {
 	return e
 }
 
-func (s *Service) scan(ctx context.Context, id string, op *scanOp) error {
+// scan walks and applies a library once, and returns how many files it left
+// for later.
+func (s *Service) scan(ctx context.Context, id string, op *scanOp, settle time.Duration, settled map[string]bool,
+) (deferred int, err error) {
 	lib, err := readLibrary(ctx, s.db.Reader(), id)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	st := &scanState{service: s, library: lib.out, op: op}
 	skip := compileIgnore(s.settings.Current().GetScanning().GetIgnoredPatterns())
 
 	existing, err := s.existingItems(ctx, id)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	var files []mediaFile
 	var sidecars []ScannedFile
@@ -180,19 +232,19 @@ func (s *Service) scan(ctx context.Context, id string, op *scanOp) error {
 	for _, dir := range lib.out.Directories {
 		real, err := s.fs.Canonical(ctx, "library.directories", dir)
 		if err != nil {
-			return unreadableError(dir, err)
+			return 0, unreadableError(dir, err)
 		}
 		result, err := s.walk(ctx, dir, real, skip, beside)
 		if err != nil {
 			if ctx.Err() != nil {
-				return ctx.Err()
+				return 0, ctx.Err()
 			}
-			return unreadableError(dir, err)
+			return 0, unreadableError(dir, err)
 		}
 		if len(result.files) == 0 {
 			for path, item := range existing {
 				if !item.missing && fsaccess.Within(dir, path) {
-					return apierr.FailedPrecondition("the directory " + strconv.Quote(dir) +
+					return 0, apierr.FailedPrecondition("the directory " + strconv.Quote(dir) +
 						" holds no media although the library has items in it; is its drive mounted? Nothing was changed")
 				}
 			}
@@ -210,19 +262,21 @@ func (s *Service) scan(ctx context.Context, id string, op *scanOp) error {
 
 	// Gone files first, so that a renamed file finds its item hidden.
 	var gone, back []string
+	lost := map[string]existingItem{} // by the path it had
 	for path, item := range existing {
-		switch {
-		case !found[path] && !item.missing:
-			if !slices.ContainsFunc(unreadable, func(dir string) bool { return fsaccess.Within(dir, path) }) {
-				gone = append(gone, item.id)
-			}
+		if found[path] {
+			continue
+		}
+		if !slices.ContainsFunc(unreadable, func(dir string) bool { return fsaccess.Within(dir, path) }) {
+			lost[path] = item
 		}
 	}
 	var toProbe []mediaFile
 	failed, err := s.unreadableFiles(ctx, id)
 	if err != nil {
-		return err
+		return 0, err
 	}
+	var writing []mediaFile
 	for _, f := range files {
 		item, known := existing[f.path]
 		unchanged := known && item.size == f.size && item.mtime == f.mtime
@@ -231,29 +285,49 @@ func (s *Service) scan(ctx context.Context, id string, op *scanOp) error {
 			back = append(back, item.id)
 		case unchanged, failed[f.path] == fileVersion{f.size, f.mtime}:
 		default:
-			toProbe = append(toProbe, f)
+			moved := false
+			if !known {
+				// However new, a file just like a lost one is complete.
+				if moved, err = s.move(ctx, st, f, lost); err != nil {
+					return 0, err
+				}
+			}
+			if moved {
+				break
+			}
+			if settle > 0 && !settled[f.path] && time.Since(time.UnixMicro(f.mtime)) < settle {
+				writing = append(writing, f)
+			} else {
+				toProbe = append(toProbe, f)
+			}
 			continue
 		}
 		st.progress(func(m *fractalv1.ScanLibraryMetadata) { m.FilesProcessed++ })
 	}
+	s.deferFiles(id, writing)
+	for _, item := range lost {
+		if !item.missing {
+			gone = append(gone, item.id)
+		}
+	}
 	if err := s.setMissing(ctx, gone, true); err != nil {
-		return err
+		return 0, err
 	}
 	for _, itemID := range gone {
 		st.progress(func(m *fractalv1.ScanLibraryMetadata) { m.ItemsRemoved++ })
 		s.itemRemoved(ctx, id, itemID)
 	}
 	if err := s.setMissing(ctx, back, false); err != nil {
-		return err
+		return 0, err
 	}
 	for _, itemID := range back {
 		st.progress(func(m *fractalv1.ScanLibraryMetadata) { m.ItemsAdded++ })
 		s.itemAdded(ctx, id, itemID)
 	}
 	if err := s.probeAll(ctx, st, toProbe, existing); err != nil {
-		return err
+		return 0, err
 	}
-	scanned := Scanned{LibraryID: id, Sidecars: sidecars, Count: func(imported, extracted int) {
+	scanned := Scanned{LibraryID: id, Sidecars: sidecars, Items: st.items, Count: func(imported, extracted int) {
 		st.progress(func(m *fractalv1.ScanLibraryMetadata) {
 			m.SubtitlesImported += int32(imported)
 			m.SubtitlesExtracted += int32(extracted)
@@ -261,10 +335,10 @@ func (s *Service) scan(ctx context.Context, id string, op *scanOp) error {
 	}}
 	for _, hook := range s.scanned {
 		if err := hook(ctx, scanned); err != nil {
-			return err
+			return 0, err
 		}
 	}
-	return nil
+	return len(writing), nil
 }
 
 // ScannedFile is a file a scan saw.
@@ -279,6 +353,8 @@ type Scanned struct {
 	// Sidecars are the files with an extension of
 	// SubtitleSettings.sidecar_extensions.
 	Sidecars []ScannedFile
+	// Items are those added or whose files changed.
+	Items []string
 	// Count adds to the scan's counters of subtitles.
 	Count func(imported, extracted int)
 }
@@ -426,6 +502,7 @@ func (s *Service) apply(ctx context.Context, st *scanState, p probed, existing m
 	if after != nil {
 		after(ctx)
 	}
+	st.items = append(st.items, itemID)
 	if added {
 		st.progress(func(m *fractalv1.ScanLibraryMetadata) { m.ItemsAdded++ })
 		s.itemAdded(ctx, libraryID, itemID)
@@ -503,6 +580,92 @@ func (s *Service) setMissing(ctx context.Context, ids []string, missing bool) er
 		after(ctx)
 	}
 	return err
+}
+
+// move gives a new file the item of a lost one that it is: a file that was
+// renamed or moved keeps its size and time, and with them its watch history and
+// all else. It takes the item out of lost.
+func (s *Service) move(ctx context.Context, st *scanState, f mediaFile, lost map[string]existingItem) (bool, error) {
+	var from []string
+	for path, item := range lost {
+		if item.size == f.size && item.mtime == f.mtime {
+			from = append(from, path)
+		}
+	}
+	if len(from) > 1 {
+		// Among several alike, only one of the same name can be told apart.
+		from = slices.DeleteFunc(from, func(path string) bool { return filepath.Base(path) != filepath.Base(f.path) })
+	}
+	if len(from) != 1 {
+		return false, nil
+	}
+	item := lost[from[0]]
+	var name MovieName
+	if st.library.ContentType == fractalv1.Library_MOVIES {
+		name = ParseMovie(f.rel)
+	} else {
+		// A file renamed to another episode is that one.
+		parsed, ok := ParseEpisode(f.rel)
+		if !ok {
+			return false, nil
+		}
+		var season, episode int
+		err := s.db.Reader().QueryRowContext(ctx, "SELECT season_number, episode_number FROM episodes WHERE id = ?", item.id).
+			Scan(&season, &episode)
+		if err != nil || season != parsed.Season || episode != parsed.Episode {
+			return false, err
+		}
+	}
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		var encoded string
+		if err := tx.QueryRowContext(ctx, "SELECT source FROM items WHERE id = ?", item.id).Scan(&encoded); err != nil {
+			return err
+		}
+		source := &fractalv1.MediaSource{}
+		if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(encoded), source); err != nil {
+			return err
+		}
+		source.FilePath = f.path
+		moved, err := protojson.Marshal(source)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE items SET file_path = ?, source = ?, missing_since = NULL, revision = revision + 1,
+			update_time = ? WHERE id = ?`, f.path, string(moved), s.now().UnixMicro(), item.id); err != nil {
+			return err
+		}
+		if st.library.ContentType != fractalv1.Library_MOVIES {
+			return nil
+		}
+		// The new name is what the movie is found by. A title that no lookup or
+		// person has given is the name's too, and a movie that was not matched
+		// is looked up again by it.
+		_, err = tx.ExecContext(ctx, `UPDATE movies SET title = CASE WHEN title = scan_title AND metadata_locked = 0 THEN ?1 ELSE title END,
+			sort_title = CASE WHEN title = scan_title AND metadata_locked = 0 THEN ?2 ELSE sort_title END,
+			metadata_state = CASE WHEN metadata_locked = 0 AND metadata_state != ?6 AND scan_key != ?3 THEN ?7 ELSE metadata_state END,
+			tmdb_id = CASE WHEN metadata_locked = 0 AND metadata_state != ?6 AND ?8 > 0 THEN ?8 ELSE tmdb_id END,
+			scan_key = ?3, scan_title = ?1, scan_year = ?4 WHERE id = ?5`,
+			name.Title, SortTitle(name.Title), Key(name.Title, name.Year), name.Year, item.id,
+			stateMatched, statePending, name.TmdbID)
+		return err
+	})
+	if err != nil {
+		return false, err
+	}
+	delete(lost, from[0])
+	st.progress(func(m *fractalv1.ScanLibraryMetadata) {
+		if item.missing {
+			m.ItemsAdded++
+		} else {
+			m.ItemsUpdated++
+		}
+	})
+	if item.missing {
+		s.itemAdded(ctx, st.library.Id, item.id)
+	} else {
+		s.itemUpdated(ctx, st.library.Id, item.id)
+	}
+	return true, nil
 }
 
 // itemRow is what the items table holds of a probed file.

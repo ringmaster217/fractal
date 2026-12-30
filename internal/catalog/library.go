@@ -430,6 +430,7 @@ func (s *Service) DeleteLibrary(ctx context.Context, id, etag string, validateOn
 }
 
 func (s *Service) announceLibrary(typ fractalv1.Event_Type, l *fractalv1.Library) {
+	s.wakeAutomation()
 	s.events.Publish(events.Event{
 		Topics: []string{events.LibraryTopic(l.Id), events.TopicLibraries}, Type: typ,
 		ResourceType: "Library", ResourceID: l.Id, LibraryID: l.Id, Payload: l,

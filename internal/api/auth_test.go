@@ -185,6 +185,7 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 		Markers:  found,
 		Settings: cfg, Locations: locations, DataDir: t.TempDir(), Events: hub, ItemsChanged: library.ItemsChanged, Log: eo.log, Now: clock.Now,
 	})
+	library.OnScanned(jobs.Scanned)
 	library.OnDeleting(jobs.ItemsDeleting)
 	library.OnMissing(jobs.ItemsMissing)
 	library.OnFileChanged(jobs.ItemsFileChanged)

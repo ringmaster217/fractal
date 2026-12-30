@@ -56,6 +56,7 @@ func (s *Service) KickMetadata() {
 // SettingsChanged is for settings.Service.OnChange. A new key has the titles
 // that could not be matched looked up again.
 func (s *Service) SettingsChanged(c settings.Change) {
+	s.wakeAutomation()
 	if c.Touches("tmdb_api_key") && c.New.TmdbApiKey != "" {
 		s.requeue.Store(true)
 		s.KickMetadata()

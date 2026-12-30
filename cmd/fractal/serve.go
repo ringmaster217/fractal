@@ -123,6 +123,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 	library.OnDeleting(jobs.ItemsDeleting)
 	library.OnMissing(jobs.ItemsMissing)
 	library.OnFileChanged(jobs.ItemsFileChanged)
+	library.OnScanned(jobs.Scanned)
 	profiles.OnChange(jobs.ProfileChanged)
 	cfgSvc.OnChange(jobs.SettingsChanged)
 	workers := transcode.NewWorkers(jobs)
@@ -243,6 +244,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			tracking.Store(true)
 			wg.Go(func() { playback.Run(ctx) })
 			wg.Go(func() { library.RunMetadata(ctx) })
+			wg.Go(func() { library.RunAutomation(ctx, catalog.Automation{}) })
 			wg.Go(func() { finder.Run(ctx) })
 			wg.Go(func() { workers.Run(ctx) })
 			wg.Go(func() {

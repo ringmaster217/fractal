@@ -6,6 +6,7 @@ ignore node_modules
 
 require (
 	github.com/coder/websocket v1.8.17
+	github.com/fsnotify/fsnotify v1.10.1
 	github.com/pressly/goose/v3 v3.29.0
 	golang.org/x/crypto v0.62.0
 	golang.org/x/image v0.49.0

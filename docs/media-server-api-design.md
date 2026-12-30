@@ -2337,6 +2337,12 @@ message Library {
 
 **A missing file is not a deletion.** If any of a library's directories cannot be read, or holds no media files although the catalog has items under it, the scan fails with `scan_state = FAILED` and `last_scan_error` set, and nothing is removed or hidden: an unmounted drive must not empty the library. Otherwise an item whose source file has gone is hidden from catalog reads, search, and continue watching, but keeps its ID, watch history, subtitles, and markers. It is restored if the file returns, or if the same title (the same movie, or the same episode of the same show) appears at a new path.
 
+**Renamed and moved files.** A new file with the size and modification time of exactly one file that has gone is that file: its item takes the new path without being probed again, keeping everything, renditions included. (Among several alike, one of the same file name is chosen, else none.) For an episode the new name must give the same season and episode. A movie that was not matched is looked up again under its new name.
+
+**Scans the server starts** (`ScanSettings`, §7.6). With `scanOnStartup` each enabled library is scanned when the server starts, and then whenever `scanInterval` has passed since its last scan; a library that has never been scanned is due at once. With `watchFilesystem` a change under a library is followed by a scan once the file has stopped changing for 30 s. A scan the server starts leaves a file written in the last 30 s until it has settled, so that one being copied is probed once; a scan asked for with `:scan` takes every file. A library the system will not watch (the watch limit, or a filesystem without change notification reporting an error) is scanned every 15 minutes, or every `scanInterval` if that is shorter. Changes to these settings apply without a restart. Network filesystems often report no changes made by other machines, so keep an interval for them.
+
+With `MarkerSettings.autoDetectOnScan`, marker detection is queued for what a scan added or found changed.
+
 ### 7.8 StorageLocation and TranscodeProfile
 
 `StorageLocation`: `display_name`, `path`, `enabled`, `is_default`, `reserved_bytes`, and output-only `state`, `capacity_bytes`, `available_bytes`, `used_bytes`, `rendition_count`. There is no `base_uri` — the server serves its own bytes.
