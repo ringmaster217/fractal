@@ -165,6 +165,7 @@ func (s *Service) Scanned(ctx context.Context, scan catalog.Scanned) error {
 		return err
 	}
 	changed := map[string]bool{}
+	read := map[string][]string{} // the tracks of each item whose cues are new
 	defer func() {
 		ids := make([]string, 0, len(changed))
 		for id := range changed {
@@ -173,9 +174,14 @@ func (s *Service) Scanned(ctx context.Context, scan catalog.Scanned) error {
 		if len(ids) > 0 {
 			s.o.Changed(context.WithoutCancel(ctx), ids)
 		}
+		for itemID, tracks := range read {
+			if ctx.Err() == nil {
+				s.imported(ctx, itemID, tracks)
+			}
+		}
 	}()
 	if o.GetImportSidecarFiles() {
-		if err := s.sidecars(ctx, scan, videos, have, changed); err != nil {
+		if err := s.sidecars(ctx, scan, videos, have, changed, read); err != nil {
 			return err
 		}
 	}
@@ -208,16 +214,19 @@ func (s *Service) Scanned(ctx context.Context, scan catalog.Scanned) error {
 			s.o.Log.Warn("extracting subtitles", "path", v.path, "error", err)
 			continue
 		}
-		if made > 0 {
+		if len(made) > 0 {
 			changed[v.id] = true
-			scan.Count(0, made)
+			read[v.id] = append(read[v.id], made...)
+			scan.Count(0, len(made))
 		}
 	}
 	return nil
 }
 
 // sidecars imports the files beside the videos of a library.
-func (s *Service) sidecars(ctx context.Context, scan catalog.Scanned, videos []video, have ingested, changed map[string]bool) error {
+func (s *Service) sidecars(ctx context.Context, scan catalog.Scanned, videos []video, have ingested, changed map[string]bool,
+	read map[string][]string,
+) error {
 	byDir := map[string][]video{}
 	for _, v := range videos {
 		dir := filepath.Dir(v.path)
@@ -302,6 +311,7 @@ func (s *Service) sidecars(ctx context.Context, scan catalog.Scanned, videos []v
 		}
 		have.tracks[key] = t
 		changed[of.id] = true
+		read[of.id] = append(read[of.id], t.id)
 	}
 	return nil
 }
@@ -408,15 +418,15 @@ func (s *Service) run(ctx context.Context, path string, streams []*fractalv1.Sub
 	return nil
 }
 
-// extract makes or remakes the tracks of embedded streams of a video, and says
-// how many. A stream that cannot be read is dismissed.
-func (s *Service) extract(ctx context.Context, v video, streams []*fractalv1.SubtitleStream, have ingested) (int, error) {
+// extract makes or remakes the tracks of embedded streams of a video, and
+// returns their IDs. A stream that cannot be read is dismissed.
+func (s *Service) extract(ctx context.Context, v video, streams []*fractalv1.SubtitleStream, have ingested) ([]string, error) {
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
-		return 0, err
+		return nil, err
 	}
 	dir, err := os.MkdirTemp(s.dir, ".extract-*")
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	files := make([]string, len(streams))
@@ -425,18 +435,18 @@ func (s *Service) extract(ctx context.Context, v video, streams []*fractalv1.Sub
 	}
 	if err := s.run(ctx, v.path, streams, files); err != nil {
 		if ctx.Err() != nil || errors.Is(err, exec.ErrNotFound) {
-			return 0, err
+			return nil, err
 		}
 		_, serr := fsaccess.Do(ctx, s.o.FS.Background(), "subtitleStat\x00"+v.path, v.path, diskTimeout,
 			func(context.Context) (os.FileInfo, error) { return os.Stat(v.path) })
 		if serr != nil {
-			return 0, err // the file is not there to be read, which says nothing of its streams
+			return nil, err // the file is not there to be read, which says nothing of its streams
 		}
 		// One bad stream fails the run: take them one at a time.
 		for i := range streams {
 			if err := s.run(ctx, v.path, streams[i:i+1], files[i:i+1]); err != nil {
 				if ctx.Err() != nil {
-					return 0, ctx.Err()
+					return nil, ctx.Err()
 				}
 				s.o.Log.Warn("extracting a subtitle stream", "path", v.path, "stream", streams[i].StreamIndex, "error", err)
 				_ = os.Remove(files[i])
@@ -444,7 +454,7 @@ func (s *Service) extract(ctx context.Context, v video, streams []*fractalv1.Sub
 		}
 	}
 
-	made := 0
+	var made []string
 	for i, stream := range streams {
 		key := sourceKey{item: v.id, origin: int32(fractalv1.SubtitleTrack_EMBEDDED), stream: stream.StreamIndex}
 		data, err := os.ReadFile(files[i])
@@ -491,7 +501,7 @@ func (s *Service) extract(ctx context.Context, v video, streams []*fractalv1.Sub
 			}
 			have.tracks[key] = t
 		}
-		made++
+		made = append(made, t.id)
 	}
 	return made, nil
 }
@@ -548,7 +558,7 @@ func (s *Service) runExtraction(ctx context.Context, of video, streams []*fracta
 			missing = append(missing, stream)
 		}
 	}
-	made := 0
+	var made []string
 	if len(missing) > 0 {
 		// Asking for a stream undoes its dismissal.
 		err := s.db.Write(ctx, func(tx *sql.Tx) error {
@@ -568,8 +578,9 @@ func (s *Service) runExtraction(ctx context.Context, of video, streams []*fracta
 			return nil, apierr.From(err)
 		}
 	}
-	if made > 0 {
+	if len(made) > 0 {
 		s.o.Changed(ctx, []string{of.id})
+		s.imported(ctx, of.id, made)
 	}
 	if have, err = s.existing(ctx, "i.id = ?", of.id); err != nil {
 		return nil, internal(err)

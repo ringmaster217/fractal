@@ -135,10 +135,15 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 	subs := subtitles.New(db, subtitles.Options{
 		DataDir: cfg.DataDir, FS: fsys, Settings: cfgSvc, Operations: ops, Changed: library.ItemsChanged,
 		FFmpeg: cfg.FFmpegPath, Log: log,
+		Transcript: func(ctx context.Context, id string, movie bool) (*fractalv1.TranscriptContent, error) {
+			content, _, err := playback.Transcript(ctx, id, movie)
+			return content, err
+		},
 	})
 	library.OnDeleting(subs.ItemsDeleting)
 	library.OnScanned(subs.Scanned)
 	playback.AddSets(subs.ManifestSets)
+	jobs.OnTranscribed(subs.Transcribed)
 
 	// No read or write timeout: media uploads and downloads can take a long
 	// time.

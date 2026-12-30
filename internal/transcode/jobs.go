@@ -56,6 +56,7 @@ type Jobs struct {
 	dataDir      string
 	events       *events.Hub
 	itemsChanged func(context.Context, []string)
+	transcribed  func(context.Context, string)
 	log          *slog.Logger
 	nowFn        func() time.Time
 
@@ -81,6 +82,10 @@ func (j *Jobs) notify() {
 
 // SettingsChanged lets waiting workers see new concurrency caps.
 func (j *Jobs) SettingsChanged(settings.Change) { j.notify() }
+
+// OnTranscribed has f told of each item whose transcript is new. It is called
+// before any work is done.
+func (j *Jobs) OnTranscribed(f func(ctx context.Context, itemID string)) { j.transcribed = f }
 
 // NewJobs returns the job store on db.
 func NewJobs(db *store.DB, opts JobOptions) *Jobs {

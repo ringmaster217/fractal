@@ -20,9 +20,8 @@ import (
 	"github.com/ringmaster217/fractal/internal/subtitles"
 )
 
-// registerSubtitles registers the SubtitleTrack methods (#106-#110, #112,
-// #113, #127-#131, #133, #134) and what serves their content (#187, #188,
-// #194, #195).
+// registerSubtitles registers the SubtitleTrack methods (#106-#115,
+// #127-#136) and what serves their content (#187, #188, #194, #195).
 func registerSubtitles(rt *Router, opts Options) {
 	svc := opts.Subtitles
 	read := Require(opts.Auth, fractalv1.Permission_LIBRARY_READ)
@@ -86,6 +85,28 @@ func registerSubtitles(rt *Router, opts Options) {
 		rt.Handle("POST", kind.prefix+":extractEmbeddedSubtitles", edit(Unary(WholeBody,
 			func(r *http.Request, req *fractalv1.ExtractEmbeddedSubtitlesRequest) (*fractalv1.Operation, error) {
 				return svc.ExtractEmbedded(r.Context(), auth.FromContext(r.Context()).UserID, viewer(r), item(r), req.StreamIndexes)
+			})))
+
+		rt.Handle("POST", one+":autoAlign", edit(Unary(WholeBody,
+			func(r *http.Request, req *fractalv1.AutoAlignSubtitleTrackRequest) (*fractalv1.Operation, error) {
+				return svc.AutoAlign(r.Context(), auth.FromContext(r.Context()).UserID, viewer(r), item(r), r.PathValue("subtitle"),
+					subtitles.AlignOptions{
+						Apply: req.Apply, SearchWindow: req.SearchWindow.AsDuration(), AllowRate: req.AllowRateAdjustment,
+						MinConfidence: req.MinConfidence,
+					})
+			})))
+
+		rt.Handle("POST", kind.prefix+":alignSubtitles", edit(Unary(WholeBody,
+			func(r *http.Request, req *fractalv1.AlignSubtitlesRequest) (*fractalv1.Operation, error) {
+				return svc.AlignAll(r.Context(), auth.FromContext(r.Context()).UserID, viewer(r), item(r), subtitles.AlignOptions{
+					Apply: req.Apply, SearchWindow: req.SearchWindow.AsDuration(), AllowRate: req.AllowRateAdjustment,
+					MinConfidence: req.MinConfidence,
+				})
+			})))
+
+		rt.Handle("POST", kind.prefix+":generateSubtitles", edit(Unary(WholeBody,
+			func(r *http.Request, req *fractalv1.GenerateSubtitlesFromTranscriptRequest) (*fractalv1.SubtitleTrack, error) {
+				return svc.Generate(r.Context(), viewer(r), item(r), req)
 			})))
 
 		if opts.Playback == nil {

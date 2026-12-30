@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"google.golang.org/genproto/googleapis/rpc/code"
@@ -53,6 +54,8 @@ type Options struct {
 	FFmpeg  string // the ffmpeg program; "" = "ffmpeg"
 	Log     *slog.Logger
 	Now     func() time.Time
+	// Transcript returns the transcript of an item, NOT_FOUND if it has none.
+	Transcript func(ctx context.Context, itemID string, movie bool) (*fractalv1.TranscriptContent, error)
 	// Allow says what a sourceUri may be fetched from; nil = Public. Tests
 	// allow their own servers.
 	Allow func(netip.Addr) bool
@@ -63,6 +66,9 @@ type Service struct {
 	db  *store.DB
 	o   Options
 	dir string
+
+	mu       sync.Mutex
+	aligning map[string]int // the tracks being aligned
 }
 
 // New returns a Service that keeps its files under o.DataDir.
@@ -82,7 +88,7 @@ func New(db *store.DB, o Options) *Service {
 	if o.Changed == nil {
 		o.Changed = func(context.Context, []string) {}
 	}
-	return &Service{db: db, o: o, dir: filepath.Join(o.DataDir, "subtitles")}
+	return &Service{db: db, o: o, dir: filepath.Join(o.DataDir, "subtitles"), aligning: map[string]int{}}
 }
 
 // Item names the movie or episode that a method is under.
@@ -232,7 +238,10 @@ func (s *Service) Get(ctx context.Context, v catalog.Viewer, item Item, id strin
 		out, err = t.message()
 		return err
 	})
-	return out, internal(err)
+	if err != nil {
+		return nil, internal(err)
+	}
+	return s.show(out), nil
 }
 
 var listSchema = &filter.Schema{
@@ -272,7 +281,7 @@ func (s *Service) List(ctx context.Context, v catalog.Viewer, item Item, after f
 			if err != nil {
 				return err
 			}
-			out = append(out, m)
+			out = append(out, s.show(m))
 		}
 		total, err = store.Count(ctx, tx, q)
 		return err
@@ -378,6 +387,16 @@ func (s *Service) Upload(ctx context.Context, v catalog.Viewer, item Item, req *
 		return nil, internal(err)
 	}
 	s.o.Changed(ctx, []string{item.ID})
+	if req.AutoAlign {
+		// Without a transcript the track stays as it came, to be aligned later.
+		a, err := s.prepare(ctx, item, AlignOptions{Apply: true})
+		if err == nil {
+			_, err = s.startOne(ctx, v.UserID, item.ID, t.id, a)
+		}
+		if err != nil {
+			s.o.Log.Info("not aligning an upload", "track", t.id, "error", err)
+		}
+	}
 	return s.Get(ctx, v, item, t.id)
 }
 

@@ -1708,6 +1708,12 @@ Behaviour:
 
 **Item-level alignment**, `POST /v1/movies/{movie}:alignSubtitles`, runs the same operation over every eligible track and returns an `Operation` whose response holds one `AlignmentResult` per track. This is the practical entry point after a transcription completes, and `Settings.subtitles.auto_align_on_transcription_complete` invokes it automatically.
 
+**How it works.** The words of the cues are matched with the words of the transcript, leaving out markup, bracketed sound descriptions, speaker names and sung lines. Each match votes for an offset, at rate 1 and, if allowed, at rates near 1 (the ratios of the common frame rates among them); `method` is `CROSS_CORRELATION`. `confidence` is the share of the cues that have words and are then heard where the result puts them, reduced when fewer than 5 are (10 for a rate other than 1), and `total_cue_count` counts those cues. An unset `searchWindow` is twice `max_auto_offset`, so that an offset too large to apply is still reported; it is at most 24 hours.
+
+**What is written.** Alignment is worked out from the cues as the file has them, so applying a result replaces the track's `timing` (`anchor_time` becomes 0). `apply: false` writes nothing at all, and `not_applied_reason` then says why applying would be refused, or is empty. With `apply: true`, `last_alignment` is recorded either way; a refused result leaves `timing` and `sync_state` as they were, except that `ALIGNMENT_FAILED` gives way to `UNADJUSTED` or `MANUAL`. Nothing is applied to a track whose timing was changed while it was being aligned. A track is `ALIGNMENT_PENDING` while that runs.
+
+**Eligible tracks** are those not `GENERATED`; `:autoAlign` of a generated one is `FAILED_PRECONDITION`. When the server aligns by itself it also leaves `MANUAL` tracks alone. It does so for tracks imported from sidecar files or extracted from the video (`auto_align_on_import`), if the item already has a transcript, and for all of an item's tracks when a transcript of it arrives (`auto_align_on_transcription_complete`). An upload is aligned only if it asks with `autoAlign`.
+
 ### 6.5 Generating subtitles from a transcript
 
 ```
@@ -1716,6 +1722,8 @@ POST /v1/movies/{movie}:generateSubtitles
 ```
 
 Creates a `GENERATED`-origin track from the existing transcript, cue-segmented for readability. Because it derives from the transcript's own timings it is aligned by construction, so it lands `UNADJUSTED` and is never a candidate for `:autoAlign`. It is marked `is_default = false` unless no other track in that language exists — machine transcription should not silently outrank a human-authored subtitle.
+
+The track is WebVTT. `languageCode` defaults to the transcript's and may only narrow it (`en-GB` of `en`): this does not translate. `maxLineLength` is 16 to 100 characters (default 42) and `maxLinesPerCue` 1 to 4 (default 2). A cue ends at the end of a sentence, at a pause, or when it is full or 7 seconds long. An item with no transcript is `FAILED_PRECONDITION` with `TRANSCRIPT_MISSING`, as for alignment.
 
 ### 6.6 Chapters
 

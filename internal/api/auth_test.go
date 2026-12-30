@@ -194,10 +194,15 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	subs := subtitles.New(db, subtitles.Options{
 		DataDir: t.TempDir(), FS: fsys, Settings: cfg, Operations: ops, Changed: library.ItemsChanged, Log: eo.log, Now: clock.Now,
 		Allow: eo.allowFetch,
+		Transcript: func(ctx context.Context, id string, movie bool) (*fractalv1.TranscriptContent, error) {
+			content, _, err := playback.Transcript(ctx, id, movie)
+			return content, err
+		},
 	})
 	library.OnDeleting(subs.ItemsDeleting)
 	library.OnScanned(subs.Scanned)
 	playback.AddSets(subs.ManifestSets)
+	jobs.OnTranscribed(subs.Transcribed)
 	rd := NewReadiness(db, eo.log)
 	rd.Register(locations.Checks)
 	opts := Options{

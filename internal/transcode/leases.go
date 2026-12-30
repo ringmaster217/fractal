@@ -584,6 +584,8 @@ func (w *Workers) Complete(ctx context.Context, workerID, leaseID string, req *f
 	var (
 		sheets *trickplayOutput
 		text   *transcriptOutput
+		// The item whose transcript this is.
+		transcribed string
 	)
 	switch typ {
 	case fractalv1.TranscodeTask_TRICKPLAY:
@@ -660,6 +662,7 @@ func (w *Workers) Complete(ctx context.Context, workerID, leaseID string, req *f
 				return err
 			}
 			c.item(itemID)
+			transcribed = itemID
 		}
 		encoded, err := protojson.Marshal(result)
 		if err != nil {
@@ -688,6 +691,10 @@ func (w *Workers) Complete(ctx context.Context, workerID, leaseID string, req *f
 		return nil, err
 	}
 	w.jobs.removeOutput(ctx, replaced)
+	if transcribed != "" && w.jobs.transcribed != nil {
+		// The worker's request may end before the work this starts does.
+		w.jobs.transcribed(context.WithoutCancel(ctx), transcribed)
+	}
 	return out, nil
 }
 
