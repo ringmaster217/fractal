@@ -20,11 +20,14 @@ import { resolution } from '../pages/library/models';
 import { formatTimecode, languageName } from '../shared/format';
 import { Icon } from '../shared/icon';
 import { type Track } from './engine';
+import { skipLabel, thumbnailAt } from './extras';
 import { Player } from './player';
 
 const HIDE_AFTER_MS = 3000;
 const SKIP_SECONDS = 10;
 const VOLUME_STEP = 0.05;
+/** Half the width of the seek bar's thumb, which its ends are short by. */
+const THUMB_RADIUS = 6.5;
 
 /** The player, filling the window or as a bar along its foot. */
 @Component({
@@ -51,6 +54,30 @@ export class PlayerView {
   private readonly idle = signal(false);
   /** Where the seek bar is being dragged to. */
   protected readonly scrubbing = signal<number | null>(null);
+
+  /** The moment the pointer is over on the seek bar. */
+  private readonly hovering = signal<number | null>(null);
+  /** What is at the moment being looked for. */
+  protected readonly preview = computed(() => {
+    const at = this.scrubbing() ?? this.hovering();
+    const duration = this.player.duration();
+    if (at === null || !duration) {
+      return null;
+    }
+    const thumbnails = this.player.thumbnails();
+    const picture = thumbnails && thumbnailAt(thumbnails, at);
+    const chapter = [...this.player.chapters()].reverse().find((c) => c.start <= at)?.title;
+    return { at, picture, chapter, left: this.along(at / duration) };
+  });
+  /** Where chapters begin, along the seek bar. */
+  protected readonly marks = computed(() => {
+    const duration = this.player.duration();
+    return this.player
+      .chapters()
+      .filter((c) => c.start > 0 && c.start < duration)
+      .map((c) => ({ start: c.start, left: this.along(c.start / duration) }));
+  });
+  protected readonly skipLabel = skipLabel;
 
   protected readonly at = computed(() => this.scrubbing() ?? this.player.position());
   protected readonly filled = computed(() => {
@@ -129,6 +156,22 @@ export class PlayerView {
       void document.exitFullscreen().catch(() => undefined);
     }
     this.player.mode.set('mini');
+  }
+
+  protected hover(event: PointerEvent): void {
+    const bar = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const track = bar.width - 2 * THUMB_RADIUS;
+    const fraction = track > 0 ? (event.clientX - bar.left - THUMB_RADIUS) / track : 0;
+    this.hovering.set(Math.min(1, Math.max(0, fraction)) * this.player.duration());
+  }
+
+  protected unhover(): void {
+    this.hovering.set(null);
+  }
+
+  /** Where on the seek bar a fraction of the title is. */
+  private along(fraction: number): string {
+    return `calc(${THUMB_RADIUS}px + (100% - ${2 * THUMB_RADIUS}px) * ${fraction})`;
   }
 
   protected scrub(event: Event): void {

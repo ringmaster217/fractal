@@ -1,6 +1,7 @@
-import { computed, inject, Injectable, signal } from '@angular/core';
+import { computed, effect, inject, Injectable, signal, untracked } from '@angular/core';
 import { type MessageInitShape } from '@bufbuild/protobuf';
 import { type MediaSource, type PlaybackInfo } from '@gen/fractal/v1/media_pb';
+import { Marker_Type } from '@gen/fractal/v1/marker_pb';
 import { MovieSchema } from '@gen/fractal/v1/movie_pb';
 import {
   CreatePlaybackSessionRequestSchema,
@@ -10,7 +11,7 @@ import {
   PlaybackSession_TerminationReason as Reason,
   PlaybackSessionSchema,
 } from '@gen/fractal/v1/playback_session_pb';
-import { EpisodeSchema, TvShowSchema } from '@gen/fractal/v1/tv_pb';
+import { type Episode, EpisodeSchema, TvShowSchema } from '@gen/fractal/v1/tv_pb';
 import { type UserPreferences } from '@gen/fractal/v1/user_pb';
 import { type WatchState, WatchStateSchema } from '@gen/fractal/v1/watch_state_pb';
 
@@ -21,8 +22,17 @@ import { device } from '../core/auth/device';
 import { STORAGE } from '../core/auth/tokens';
 import { Events, type ServerEvent } from '../core/events';
 import { Server } from '../core/server';
+import { watchStateOf } from '../pages/library/live';
 import { seconds } from '../shared/format';
 import { type Engine, type Failure, PLAYER_ENGINE, type Track } from './engine';
+import {
+  episodeAfter,
+  readMarkers,
+  readThumbnails,
+  type Skippable,
+  skippableAt,
+  type Thumbnails,
+} from './extras';
 import { browserSupports, unsupported } from './support';
 
 export interface Target {
@@ -45,7 +55,22 @@ export interface Problem {
   retry: boolean;
 }
 
+/** A chapter the file is marked with, its start in seconds. */
+export interface Chapter {
+  start: number;
+  title: string;
+}
+
+/** The episode that follows the one being played. */
+export interface UpNext {
+  id: string;
+  title: string;
+  subtitle: string;
+}
+
 interface Item {
+  /** Of an episode, itself. */
+  episode?: Episode;
   heading: Heading;
   source?: MediaSource;
   playback?: PlaybackInfo;
@@ -65,6 +90,10 @@ interface Stream {
   over: boolean;
   /** Whether it has already been begun again after timing out. */
   again: boolean;
+  /** Left for the next episode: what remained of it counts as seen. */
+  finished: boolean;
+  /** Another device has had the title since this one last played it. */
+  elsewhere: boolean;
   unwatch?: () => void;
   timer?: ReturnType<typeof setInterval>;
   ticks: number;
@@ -74,6 +103,10 @@ const REPORT_EVERY_MS = 10_000;
 /** A paused stream says it is still there, in ticks of the above. */
 const PAUSED_TICKS = 6;
 const VOLUME_KEY = 'fractal.volume';
+/** How long the next episode is announced before it starts. */
+export const COUNTDOWN_SECONDS = 10;
+/** Credits that leave no more than this after them are the end. */
+const TAIL_SECONDS = 5;
 
 const REASONS: Partial<Record<Reason, string>> = {
   [Reason.ADMIN_TERMINATED]: 'Stopped by an administrator.',
@@ -129,9 +162,52 @@ export class Player {
   /** Empty when subtitles are off. */
   readonly textTrack = signal('');
 
+  /** Empty when the file has none. */
+  readonly chapters = signal<Chapter[]>([]);
+  readonly thumbnails = signal<Thumbnails | null>(null);
+  private readonly parts = signal<Skippable[]>([]);
+  /** The part that may be skipped just now. */
+  readonly skippable = computed(() => skippableAt(this.parts(), this.position()));
+
+  private readonly next = signal<UpNext | null>(null);
+  private readonly ended = signal(false);
+  private readonly declined = signal(false);
+  /** The next episode, while it is being offered. */
+  readonly upNext = computed(() => {
+    const next = this.next();
+    if (!next || this.declined() || !this.full() || this.problem()) {
+      return null;
+    }
+    return this.ended() || this.closingCredits() ? next : null;
+  });
+  private readonly closingCredits = computed(() => {
+    const part = this.skippable();
+    const duration = this.duration();
+    return part?.type === Marker_Type.CREDITS && duration > 0 && part.to >= duration - TAIL_SECONDS;
+  });
+  /** Seconds until the next episode starts, or null if it waits to be asked. */
+  readonly countdown = signal<number | null>(null);
+  private readonly counting = computed(
+    () => this.countdown() !== null && (this.playing() || this.ended()),
+  );
+
   private stream?: Stream;
 
   constructor() {
+    effect(() => {
+      const offered = !!this.upNext();
+      untracked(() => {
+        const count = offered && this.auth.user()?.preferences?.autoPlayNextEpisode;
+        this.countdown.set(count ? COUNTDOWN_SECONDS : null);
+      });
+    });
+    effect((onCleanup) => {
+      if (this.counting()) {
+        const timer = setInterval(() => this.countDown(), 1000);
+        onCleanup(() => clearInterval(timer));
+      }
+    });
+
     const video = document.createElement('video');
     video.playsInline = true;
     video.preload = 'auto';
@@ -200,6 +276,9 @@ export class Player {
   }
 
   seek(to: number): void {
+    if (this.stream) {
+      this.stream.elsewhere = false;
+    }
     const end = this.duration() || to;
     const time = Math.min(Math.max(0, to), end);
     this.video.currentTime = time;
@@ -208,6 +287,54 @@ export class Player {
 
   skip(by: number): void {
     this.seek(this.video.currentTime + by);
+  }
+
+  /** Goes past the intro, recap or other part being played. */
+  skipPart(): void {
+    const part = this.skippable();
+    if (part) {
+      this.seek(part.to);
+    }
+  }
+
+  /** Stays with this episode: the next is not offered again. */
+  declineNext(): void {
+    const over = this.ended();
+    this.declined.set(true);
+    if (over) {
+      void this.close();
+    }
+  }
+
+  async playNext(): Promise<void> {
+    const stream = this.stream;
+    const next = this.next();
+    if (!stream || !next) {
+      return;
+    }
+    const mode = this.mode();
+    stream.finished = true;
+    this.next.set(null);
+    // Ended before the next begins, or the two would count against the
+    // user's stream limit.
+    await this.end();
+    if (this.stream === stream) {
+      await this.begin({ kind: 'episode', id: next.id });
+      this.mode.set(mode);
+    }
+  }
+
+  private countDown(): void {
+    const left = this.countdown();
+    if (left === null) {
+      return;
+    }
+    if (left > 1) {
+      this.countdown.set(left - 1);
+    } else {
+      this.countdown.set(null);
+      void this.playNext();
+    }
   }
 
   setVolume(volume: number): void {
@@ -252,6 +379,8 @@ export class Player {
       started: false,
       over: false,
       again,
+      finished: false,
+      elsewhere: false,
       ticks: 0,
     };
     this.stream = stream;
@@ -270,6 +399,12 @@ export class Player {
     this.audioTrack.set('');
     this.textTracks.set([]);
     this.textTrack.set('');
+    this.chapters.set([]);
+    this.thumbnails.set(null);
+    this.parts.set([]);
+    this.next.set(null);
+    this.ended.set(false);
+    this.declined.set(false);
     try {
       await this.start(stream, at);
     } catch (error) {
@@ -320,6 +455,7 @@ export class Player {
     }
     stream.sessionId = sessionId;
     this.watch(stream);
+    this.readExtras(stream, item, created.manifestUrl);
 
     const preferences = this.auth.user()?.preferences;
     const engine = await this.createEngine(
@@ -339,6 +475,41 @@ export class Player {
     engine.load(created.manifestUrl, stream.startAt);
   }
 
+  /** Fetches what the player can do without, as each part comes. */
+  private readExtras(stream: Stream, item: Item, manifestUrl: string): void {
+    const take = <T>(read: Promise<T>, into: (value: T) => void) =>
+      void read.then(
+        (value) => {
+          if (this.stream === stream && !stream.over) {
+            into(value);
+          }
+        },
+        () => undefined,
+      );
+    this.chapters.set(
+      (item.source?.chapters ?? []).map((c) => ({ start: seconds(c.startTime), title: c.title })),
+    );
+    const { kind, id } = stream.target;
+    if (item.playback?.markerCount) {
+      take(readMarkers(this.api, url`/v1/${kind + 's'}/${id}`), (parts) => this.parts.set(parts));
+    }
+    const token = new URL(manifestUrl, location.origin).searchParams.get('token');
+    if (item.playback?.trickplay?.sets.length && token) {
+      take(readThumbnails(this.api, item.playback, token), (t) => this.thumbnails.set(t));
+    }
+    if (item.episode) {
+      take(episodeAfter(this.api, item.episode), (next) =>
+        this.next.set(
+          next && {
+            id: next.id,
+            title: next.title,
+            subtitle: numbered(next),
+          },
+        ),
+      );
+    }
+  }
+
   private async read(target: Target): Promise<Item> {
     if (target.kind === 'movie') {
       const movie = await this.api.get(MovieSchema, url`/v1/movies/${target.id}`);
@@ -349,12 +520,12 @@ export class Player {
     const show = await this.api
       .get(TvShowSchema, url`/v1/tvShows/${episode.tvShowId}`)
       .catch(() => undefined);
-    const number = `S${two(episode.seasonNumber)}E${two(episode.episodeNumber)}`;
     return {
       ...episode,
+      episode,
       heading: {
         title: show?.title || episode.title,
-        subtitle: `${number} · ${episode.title}`,
+        subtitle: `${numbered(episode)} · ${episode.title}`,
       },
     };
   }
@@ -405,6 +576,8 @@ export class Player {
       });
     on('play', (stream) => {
       this.playing.set(true);
+      this.ended.set(false);
+      stream.elsewhere = false;
       if (stream.started) {
         void this.patchState(stream, PlaybackSession_State.PLAYING);
       }
@@ -429,6 +602,9 @@ export class Player {
     on('timeupdate', () => this.position.set(video.currentTime));
     on('seeked', (stream) => {
       this.position.set(video.currentTime);
+      if (!video.ended) {
+        this.ended.set(false);
+      }
       if (stream.started) {
         void this.report(stream);
       }
@@ -439,7 +615,22 @@ export class Player {
       }
     });
     on('resize', () => this.size.set({ width: video.videoWidth, height: video.videoHeight }));
-    on('ended', () => void this.close());
+    on('ended', (stream) => {
+      this.playing.set(false);
+      if (!this.next() || this.declined()) {
+        void this.close();
+        return;
+      }
+      void this.report(stream);
+      if (this.full()) {
+        this.ended.set(true);
+      } else if (this.auth.user()?.preferences?.autoPlayNextEpisode) {
+        // Nothing to be seen of a countdown in the bar.
+        void this.playNext();
+      } else {
+        void this.close();
+      }
+    });
     video.addEventListener('volumechange', () => {
       this.volume.set(video.volume);
       this.muted.set(video.muted);
@@ -466,13 +657,15 @@ export class Player {
 
   /** Keeps the watch state, and with it the session's position. */
   private async report(stream: Stream, options: { keepalive?: boolean } = {}): Promise<void> {
-    if (!stream.started || stream.over) {
+    if (!stream.started || stream.over || stream.elsewhere) {
       return;
     }
     const { kind, id } = stream.target;
     const value: MessageInitShape<typeof WatchStateSchema> = {
       item: { case: kind === 'movie' ? 'movieId' : 'episodeId', value: id },
-      position: duration(this.video.ended ? this.duration() : this.video.currentTime),
+      position: duration(
+        this.video.ended || stream.finished ? this.duration() : this.video.currentTime,
+      ),
       playbackSessionId: stream.sessionId,
     };
     const mask = ['position'];
@@ -528,8 +721,16 @@ export class Player {
     if (!user) {
       return;
     }
-    stream.unwatch = this.events.watch([`users/${user.id}/playbackSessions`], {
+    const states = `users/${user.id}/watchStates`;
+    stream.unwatch = this.events.watch([`users/${user.id}/playbackSessions`, states], {
       event: (event: ServerEvent) => {
+        if (event.resourceType === 'WatchState' && event.resourceId === stream.target.id) {
+          const state = watchStateOf(event);
+          if (state) {
+            this.follow(stream, state);
+          }
+          return;
+        }
         if (event.type === 'PLAYBACK_TERMINATED' && event.resourceId === stream.sessionId) {
           const payload = (event.payload ?? {}) as {
             terminationReason?: keyof typeof Reason;
@@ -542,8 +743,42 @@ export class Player {
           );
         }
       },
-      resync: () => void this.check(stream),
+      resync: () => void this.resync(stream),
     });
+  }
+
+  private async resync(stream: Stream): Promise<void> {
+    if (!(await this.check(stream)) || !this.video.paused) {
+      return;
+    }
+    try {
+      const { id } = stream.target;
+      const state = await this.api.get(WatchStateSchema, url`/v1/users/me/watchStates/${id}`);
+      this.follow(stream, state);
+    } catch {
+      // Nothing saved, or no way to ask: stay where we are.
+    }
+  }
+
+  /**
+   * While not playing, goes to where another device has got to with the same
+   * title, and leaves what it saved alone until this one is used again.
+   */
+  private follow(stream: Stream, state: WatchState): void {
+    const video = this.video;
+    if (this.stream !== stream || stream.over || !stream.started) {
+      return;
+    }
+    if (!video.paused || video.ended || state.lastDeviceId === device(this.storage).deviceId) {
+      return;
+    }
+    stream.elsewhere = true;
+    const position = seconds(state.position);
+    // Zero is a title finished or unmarked, not a place to go back to.
+    if (position > 0 && Math.abs(position - video.currentTime) > 2) {
+      video.currentTime = position;
+      this.position.set(position);
+    }
   }
 
   /** Asks whether the session is still alive. Returns false if it is not. */
@@ -654,8 +889,10 @@ function same(a: Target | null, b: Target): boolean {
   return a?.kind === b.kind && a.id === b.id;
 }
 
-function two(n: number): string {
-  return String(n).padStart(2, '0');
+/** "S01E02". */
+function numbered(episode: Episode): string {
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `S${two(episode.seasonNumber)}E${two(episode.episodeNumber)}`;
 }
 
 function duration(time: number) {

@@ -102,23 +102,92 @@
         </button>
       </div>
 
+      <!-- What is offered stays when the controls hide. -->
+      <div class="absolute right-5 bottom-28 z-10 flex flex-col items-end gap-2">
+        @if (player.upNext(); as next) {
+          <div
+            class="card w-72 bg-card/95 p-3"
+            role="group"
+            aria-label="Next episode"
+            data-testid="up-next"
+          >
+            <p class="group-label">
+              @if (player.countdown() !== null) {
+                Next episode in {{ player.countdown() }}
+              } @else {
+                Next episode
+              }
+            </p>
+            <p class="truncate font-semibold">{{ next.title }}</p>
+            <p class="text-xs text-muted">{{ next.subtitle }}</p>
+            <div class="mt-2 flex gap-2">
+              <button type="button" class="btn btn-primary" (click)="player.playNext()">
+                Play now
+              </button>
+              <button type="button" class="btn" (click)="player.declineNext()">Cancel</button>
+            </div>
+          </div>
+        } @else if (player.skippable(); as part) {
+          <button type="button" class="btn bg-black/70 px-4 py-2" (click)="player.skipPart()">
+            {{ skipLabel(part) }}
+          </button>
+        }
+      </div>
+
       <div
         class="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/85 to-transparent px-5 pt-16 pb-5 transition-opacity has-[:focus-visible]:opacity-100"
         [class.opacity-0]="hidden()"
       >
-        <input
-          type="range"
-          class="range mb-3 w-full"
-          [style.--filled.%]="filled()"
-          min="0"
-          step="1"
-          aria-label="Seek"
-          [max]="player.duration()"
-          [value]="at()"
-          [attr.aria-valuetext]="time(at()) + ' of ' + time(player.duration())"
-          (input)="scrub($event)"
-          (change)="seek($event)"
-        />
+        <div class="relative mb-3">
+          @if (preview(); as p) {
+            <div
+              class="pointer-events-none absolute bottom-full mb-2 flex -translate-x-1/2 flex-col items-center gap-1"
+              [style.left]="'clamp(6rem, ' + p.left + ', 100% - 6rem)'"
+              data-testid="preview"
+              aria-hidden="true"
+            >
+              @if (p.picture; as picture) {
+                <div
+                  class="rounded border border-white/30 bg-black"
+                  [style.width.px]="picture.width"
+                  [style.height.px]="picture.height"
+                  [style.background-image]="picture.image"
+                  [style.background-size]="picture.size"
+                  [style.background-position]="picture.offset"
+                ></div>
+              }
+              <span class="rounded bg-black/80 px-1.5 text-xs whitespace-nowrap tabular-nums">
+                {{ time(p.at) }}
+                @if (p.chapter) {
+                  · {{ p.chapter }}
+                }
+              </span>
+            </div>
+          }
+          <input
+            type="range"
+            class="range block w-full"
+            [style.--filled.%]="filled()"
+            min="0"
+            step="1"
+            aria-label="Seek"
+            [max]="player.duration()"
+            [value]="at()"
+            [attr.aria-valuetext]="time(at()) + ' of ' + time(player.duration())"
+            (input)="scrub($event)"
+            (change)="seek($event)"
+            (pointermove)="hover($event)"
+            (pointerleave)="unhover()"
+          />
+          @for (mark of marks(); track mark.start) {
+            <span
+              class="pointer-events-none absolute top-1/2 h-1 w-0.5 -translate-y-1/2 bg-black"
+              [style.left]="mark.left"
+              data-testid="chapter-mark"
+              aria-hidden="true"
+            ></span>
+          }
+        </div>
         <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
           <div class="flex min-w-0 items-center gap-2">
             <button
