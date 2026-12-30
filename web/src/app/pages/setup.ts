@@ -2,7 +2,6 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { EmptySchema } from '@bufbuild/protobuf/wkt';
-import { ListFilesystemRootsResponseSchema } from '@gen/fractal/v1/filesystem_pb';
 import { Library_ContentType, LibrarySchema } from '@gen/fractal/v1/library_pb';
 import { SettingsSchema } from '@gen/fractal/v1/settings_pb';
 import { StorageLocationSchema } from '@gen/fractal/v1/storage_location_pb';
@@ -12,6 +11,7 @@ import { ApiError, errorMessage } from '../core/api/errors';
 import { Auth } from '../core/auth/auth';
 import { Server } from '../core/server';
 import { Logo } from '../shared/logo';
+import { PathPicker, PathPurpose } from '../shared/path-picker';
 
 /** A resource ID made from a name, for the resources whose clients choose one. */
 export function slug(name: string, fallback: string): string {
@@ -30,7 +30,7 @@ const STEPS = ['Owner account', 'Metadata', 'Storage', 'Library'];
 /** First-run setup: the owner, then what the server needs to be of use. */
 @Component({
   selector: 'app-setup',
-  imports: [FormsModule, Logo],
+  imports: [FormsModule, Logo, PathPicker],
   host: { class: 'flex min-h-dvh items-center justify-center p-4' },
   templateUrl: './setup.html',
 })
@@ -61,7 +61,7 @@ export class Setup {
     confirm: '',
   };
   protected tmdbApiKey = '';
-  protected readonly roots = signal<string[] | null>(null);
+  protected readonly purposes = PathPurpose;
   protected readonly storage = { name: 'Media', path: '' };
   protected readonly library = {
     name: 'Movies',
@@ -72,6 +72,12 @@ export class Setup {
     { value: Library_ContentType.MOVIES, label: 'Movies' },
     { value: Library_ContentType.TV_SHOWS, label: 'TV shows' },
   ];
+
+  /** What the server said of a field, if it objected to it. */
+  protected fieldError(field: string): string {
+    const failure = this.failure();
+    return (failure instanceof ApiError && failure.violation(field)) || '';
+  }
 
   /** Whether the server objected to a field. */
   protected invalid(field: string): boolean {
@@ -158,21 +164,6 @@ export class Setup {
       return;
     }
     this.step.update((s) => s + 1);
-    if (this.roots() === null && this.step() >= 2) {
-      await this.loadRoots();
-    }
-  }
-
-  private async loadRoots(): Promise<void> {
-    try {
-      const response = await this.api.get(
-        ListFilesystemRootsResponseSchema,
-        '/v1/filesystem:listRoots',
-      );
-      this.roots.set(response.roots.map((root) => root.path));
-    } catch (error) {
-      this.failure.set(error);
-    }
   }
 
   /** Does a step's work, and moves on if it succeeds. */

@@ -127,18 +127,13 @@
             [(ngModel)]="storage.name"
           />
         </label>
-        <label class="field">
-          <span class="field-label">Folder on the server</span>
-          <input
-            class="input font-mono"
-            name="storagePath"
-            list="roots"
-            autocomplete="off"
-            required
-            [attr.aria-invalid]="invalid('path')"
-            [(ngModel)]="storage.path"
-          />
-        </label>
+        <app-path-picker
+          name="storagePath"
+          label="Folder on the server"
+          [purpose]="purposes.STORAGE_LOCATION"
+          [error]="fieldError('path')"
+          [(ngModel)]="storage.path"
+        />
         @if (error()) {
           <p class="field-error" role="alert">{{ error() }}</p>
         }
@@ -169,18 +164,13 @@
             [(ngModel)]="library.name"
           />
         </label>
-        <label class="field">
-          <span class="field-label">Folder on the server</span>
-          <input
-            class="input font-mono"
-            name="directory"
-            list="roots"
-            autocomplete="off"
-            required
-            [attr.aria-invalid]="invalid('directories')"
-            [(ngModel)]="library.directory"
-          />
-        </label>
+        <app-path-picker
+          name="directory"
+          label="Folder on the server"
+          [purpose]="purposes.LIBRARY"
+          [error]="fieldError('directories')"
+          [(ngModel)]="library.directory"
+        />
         @if (error()) {
           <p class="field-error" role="alert">{{ error() }}</p>
         }
@@ -192,25 +182,5 @@
         </div>
       </form>
     }
-  }
-
-  @if (step() >= 2 && roots(); as folders) {
-    @if (folders.length) {
-      <p class="field-hint mt-3">
-        The server can use folders inside:
-        <span class="font-mono">{{ folders.join(', ') }}</span>
-      </p>
-    } @else {
-      <p class="field-hint mt-3">
-        The server has no folders it may use. Restart it with
-        <span class="font-mono">--browse-roots</span>
-        set to the folders that hold your media and storage.
-      </p>
-    }
-    <datalist id="roots">
-      @for (folder of folders; track folder) {
-        <option [value]="folder"></option>
-      }
-    </datalist>
   }
 </main>

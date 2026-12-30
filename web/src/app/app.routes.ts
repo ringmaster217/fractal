@@ -19,6 +19,20 @@ const pages: Route[] = SECTIONS.flatMap((section) =>
   ),
 );
 
+/** Set by the build: false in production, where the page is left out. */
+declare const ngDevMode: unknown;
+
+const development: Route[] =
+  typeof ngDevMode === 'undefined' || ngDevMode
+    ? [
+        {
+          path: 'showcase',
+          title: 'Components',
+          loadComponent: () => import('./pages/showcase').then((m) => m.Showcase),
+        },
+      ]
+    : [];
+
 export const routes: Routes = [
   {
     path: 'setup',
@@ -38,6 +52,7 @@ export const routes: Routes = [
     loadComponent: () => import('./shell/shell').then((m) => m.Shell),
     children: [
       ...pages,
+      ...development,
       { path: 'admin', redirectTo: 'admin/libraries', pathMatch: 'full' },
       { path: '**', redirectTo: '' },
     ],

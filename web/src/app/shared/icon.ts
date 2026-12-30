@@ -11,6 +11,11 @@ const PATHS = {
   menu: ['M4 6h16M4 12h16M4 18h16'],
   signOut: ['M9 21H5V3h4', 'm16 17 5-5-5-5', 'M21 12H9'],
   check: ['M20 6 9 17l-5-5'],
+  close: ['M18 6 6 18M6 6l12 12'],
+  play: ['M6 4l14 8-14 8V4z'],
+  more: ['M12 5h.01M12 12h.01M12 19h.01'],
+  folder: ['M3 5h6l2 3h10v11H3V5z'],
+  up: ['M12 19V5', 'm5 12 7-7 7 7'],
 } as const;
 
 export type IconName = keyof typeof PATHS;

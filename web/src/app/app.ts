@@ -2,11 +2,12 @@ import { Component, effect, inject } from '@angular/core';
 import { Router, RouterOutlet } from '@angular/router';
 
 import { Tokens } from './core/auth/tokens';
+import { ToastList } from './shared/toasts';
 
 @Component({
-  imports: [RouterOutlet],
+  imports: [RouterOutlet, ToastList],
   selector: 'app-root',
-  template: '<router-outlet />',
+  template: '<router-outlet /><app-toasts />',
 })
 export class App {
   constructor() {

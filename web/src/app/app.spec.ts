@@ -25,8 +25,11 @@ describe('the app', () => {
     };
     await settle();
     const page = harness.fixture.nativeElement as HTMLElement;
+    // A field is an input, or a component holding one.
+    const field = (name: string) =>
+      page.querySelector<HTMLInputElement>(`input[name=${name}], [name=${name}] input`)!;
     const type = (name: string, value: string) => {
-      const input = page.querySelector<HTMLInputElement>(`[name=${name}]`)!;
+      const input = field(name);
       input.value = value;
       input.dispatchEvent(new Event('input'));
     };
@@ -34,7 +37,7 @@ describe('the app', () => {
       page.querySelector('form')!.dispatchEvent(new Event('submit'));
       await settle();
     };
-    return { page, type, submit, settle, url: () => TestBed.inject(Router).url };
+    return { page, field, type, submit, settle, url: () => TestBed.inject(Router).url };
   }
 
   it('asks a visitor to sign in, then returns them to their page', async () => {
@@ -79,9 +82,10 @@ describe('the app', () => {
     server.signedIn().on('GET /v1/users/me', { body: user(ALL_PERMISSIONS) });
     server.on('POST /v1/auth:signOut', { body: {} });
     const app = await open('/movies');
-    app.page.querySelector<HTMLButtonElement>('[aria-controls=user-menu]')!.click();
+    app.page.querySelector<HTMLButtonElement>('[aria-label=Account]')!.click();
     await app.settle();
-    [...app.page.querySelectorAll('button')]
+    // The menu is in an overlay, outside the page.
+    [...document.querySelectorAll<HTMLButtonElement>('[role=menuitem]')]
       .find((b) => b.textContent?.includes('Sign out'))!
       .click();
     await app.settle();
@@ -111,7 +115,7 @@ describe('the app', () => {
     }));
     server.on('POST /v1/auth:setup', { body: session(1, ALL_PERMISSIONS) });
     server.on('PATCH /v1/settings', { body: {} });
-    server.on('GET /v1/filesystem:listRoots', { body: { roots: [{ path: '/media' }] } });
+    server.on('GET /v1/filesystem:validate', { body: { suitability: 'OK' } });
     server.on('POST /v1/storageLocations', (call) =>
       (call.body as { path: string }).path === '/media/cache'
         ? { body: {} }
@@ -141,11 +145,10 @@ describe('the app', () => {
     await app.submit();
     expect(server.called('PATCH /v1/settings')[0].query.get('updateMask')).toBe('tmdbApiKey');
 
-    expect(app.page.textContent).toContain('/media');
     app.type('storagePath', '/media/films');
     await app.submit();
     expect(app.page.textContent).toContain('is inside a library');
-    expect(app.page.querySelector('[name=storagePath]')?.getAttribute('aria-invalid')).toBe('true');
+    expect(app.field('storagePath').getAttribute('aria-invalid')).toBe('true');
     app.type('storagePath', '/media/cache');
     await app.submit();
     expect(server.called('POST /v1/storageLocations')[1].query.get('id')).toBe('media');

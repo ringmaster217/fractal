@@ -67,6 +67,11 @@ export class ApiClient {
     });
   }
 
+  /** A response that is not a message, such as an image. */
+  raw(path: string, options?: RequestOptions): Promise<Response> {
+    return this.send('GET', path, undefined, options);
+  }
+
   async delete(path: string, options?: RequestOptions): Promise<void> {
     await this.send('DELETE', path, undefined, options);
   }
