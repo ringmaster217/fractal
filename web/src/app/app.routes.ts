@@ -14,6 +14,7 @@ const jobs = () => import('./pages/jobs/jobs').then((m) => m.Jobs);
 const workers = () => import('./pages/workers/workers').then((m) => m.Workers);
 const pools = () => import('./pages/workers/pools').then((m) => m.Pools);
 const capabilities = () => import('./pages/workers/capabilities').then((m) => m.Capabilities);
+const profileList = () => import('./pages/profiles/profiles').then((m) => m.Profiles);
 
 /** The pages that exist, by the path the panel lists them at. */
 const BUILT: Record<string, Pick<Route, 'loadComponent' | 'data'>> = {
@@ -22,6 +23,7 @@ const BUILT: Record<string, Pick<Route, 'loadComponent' | 'data'>> = {
   'jobs/workers': { loadComponent: workers },
   'jobs/pools': { loadComponent: pools },
   'jobs/capabilities': { loadComponent: capabilities },
+  'jobs/profiles': { loadComponent: profileList },
   ...Object.fromEntries(
     (['active', 'queued', 'history', 'failed'] as const).map((view) => [
       view === 'active' ? 'jobs' : `jobs/${view}`,
@@ -98,6 +100,14 @@ const worker: Route = {
   loadComponent: () => import('./pages/workers/worker-page').then((m) => m.WorkerPage),
 };
 
+const profileEditor = () => import('./pages/profiles/profile-editor').then((m) => m.ProfileEditor);
+
+/** One transcode profile, and the page that makes one. */
+const profiles: Route[] = [
+  { path: 'jobs/profiles/:profile', title: 'Transcode Profile', loadComponent: profileEditor },
+  { path: 'jobs/add-profile', title: 'New Profile', loadComponent: profileEditor },
+].map((route) => ({ ...route, canActivate: [permitted(Permission.TRANSCODE_MANAGE)] }));
+
 /** Set by the build: false in production, where the page is left out. */
 declare const ngDevMode: unknown;
 
@@ -132,6 +142,7 @@ export const routes: Routes = [
     children: [
       ...pages,
       ...titles,
+      ...profiles,
       job,
       worker,
       ...development,
