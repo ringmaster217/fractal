@@ -1,0 +1,216 @@
+<div class="flex flex-col">
+  <div class="border-b border-line bg-card px-5 py-3">
+    <h1 class="text-sm font-semibold">Server settings</h1>
+    <p class="text-[11px] text-muted">
+      @if (updated()) {
+        Last changed {{ updated() }}.
+      }
+    </p>
+  </div>
+
+  @if (data.error()) {
+    <div class="p-5" role="alert">
+      <p class="field-error">{{ data.error() }}</p>
+      <button type="button" class="btn mt-2" (click)="load()">Try again</button>
+    </div>
+  } @else if (draft()) {
+    <div class="overflow-x-auto px-5">
+      <app-tabs
+        #tabList
+        label="Settings"
+        [tabs]="tabs()"
+        [selected]="selected().id"
+        (selectedChange)="choose($event)"
+      />
+    </div>
+    <form
+      class="flex max-w-3xl flex-col gap-5 p-5"
+      role="tabpanel"
+      novalidate
+      [id]="tabList.panelId(selected().id)"
+      [attr.aria-labelledby]="tabList.tabId(selected().id)"
+      (submit)="save($event)"
+    >
+      @for (section of selected().sections; track section.title) {
+        <section class="card flex flex-col gap-4 p-4">
+          @if (section.title) {
+            <h2 class="text-[13px] font-semibold">{{ section.title }}</h2>
+          }
+          @for (field of section.fields; track field.path) {
+            <div class="field" [attr.data-field]="field.path">
+              @switch (field.kind) {
+                @case ('bool') {
+                  <app-toggle
+                    [checked]="value(field) === true"
+                    (checkedChange)="set(field, $event)"
+                  >
+                    {{ field.label }}
+                  </app-toggle>
+                }
+                @case ('enum') {
+                  <label class="field-label" [for]="field.path">{{ field.label }}</label>
+                  <select
+                    class="input max-w-sm"
+                    [id]="field.path"
+                    (change)="set(field, +$any($event.target).value)"
+                  >
+                    @for (option of field.options; track option.value) {
+                      <option [value]="option.value" [selected]="option.value === value(field)">
+                        {{ option.label }}{{ note(field, option.value) }}
+                      </option>
+                    }
+                  </select>
+                }
+                @case ('enums') {
+                  <fieldset class="flex flex-wrap gap-x-4 gap-y-1.5">
+                    <legend class="field-label mb-1.5">{{ field.label }}</legend>
+                    @for (option of field.options; track option.value) {
+                      <label class="flex items-center gap-2 text-xs">
+                        <input
+                          type="checkbox"
+                          class="accent-accent"
+                          [value]="option.value"
+                          [checked]="list(field).includes(option.value)"
+                          (change)="tick(field, option.value, $any($event.target).checked)"
+                        />
+                        {{ option.label }}{{ note(field, option.value) }}
+                      </label>
+                    }
+                  </fieldset>
+                }
+                @case ('videoProfiles') {}
+                @case ('audioProfiles') {}
+                @case ('storage') {
+                  <label class="field-label" [for]="field.path">{{ field.label }}</label>
+                  <select
+                    class="input max-w-sm"
+                    [id]="field.path"
+                    (change)="set(field, $any($event.target).value)"
+                  >
+                    <option value="" [selected]="!value(field)">None</option>
+                    @for (location of locations(); track location.id) {
+                      <option [value]="location.id" [selected]="location.id === value(field)">
+                        {{ location.displayName }}
+                      </option>
+                    }
+                  </select>
+                }
+                @case ('secret') {
+                  <label class="field-label" [for]="field.path">{{ field.label }}</label>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <input
+                      class="input max-w-sm font-mono"
+                      type="password"
+                      autocomplete="off"
+                      [id]="field.path"
+                      [value]="draft()!.tmdbApiKey"
+                      [disabled]="removeKey()"
+                      [placeholder]="draft()!.tmdbApiKeySet ? 'Write a new key to replace it' : ''"
+                      (input)="set(field, $any($event.target).value)"
+                    />
+                    @if (draft()!.tmdbApiKeySet) {
+                      <button
+                        type="button"
+                        class="btn"
+                        [attr.aria-pressed]="removeKey()"
+                        (click)="removeKey.set(!removeKey())"
+                      >
+                        {{ removeKey() ? 'Keep key' : 'Remove key' }}
+                      </button>
+                    }
+                  </div>
+                  <span class="field-hint">
+                    @if (removeKey()) {
+                      The key is removed when you save.
+                    } @else if (draft()!.tmdbApiKeySet) {
+                      A key is set{{
+                        draft()!.tmdbApiKeyHint ? ', ending ' + draft()!.tmdbApiKeyHint : ''
+                      }}. It is never shown.
+                    } @else {
+                      No key is set: titles get no metadata or artwork.
+                    }
+                  </span>
+                }
+                @case ('strings') {
+                  <label class="field-label" [for]="field.path">{{ field.label }}</label>
+                  <textarea
+                    class="input h-auto max-w-sm font-mono"
+                    rows="4"
+                    spellcheck="false"
+                    [id]="field.path"
+                    [value]="text(field)"
+                    (input)="typed(field, $any($event.target).value)"
+                  ></textarea>
+                }
+                @default {
+                  <label class="field-label" [for]="field.path">{{ field.label }}</label>
+                  <input
+                    class="input max-w-sm"
+                    [id]="field.path"
+                    [type]="field.kind === 'int' || field.kind === 'float' ? 'number' : 'text'"
+                    [attr.step]="field.kind === 'float' ? 'any' : null"
+                    [attr.aria-invalid]="!!problem(field)"
+                    [value]="text(field)"
+                    (input)="typed(field, $any($event.target).value)"
+                  />
+                }
+              }
+              @if (field.kind === 'videoProfiles' || field.kind === 'audioProfiles') {
+                <fieldset class="flex flex-col gap-1.5">
+                  <legend class="field-label mb-1.5">{{ field.label }}</legend>
+                  @for (profile of profilesOf(field.kind); track profile.id) {
+                    <label class="flex items-center gap-2 text-xs">
+                      <input
+                        type="checkbox"
+                        class="accent-accent"
+                        [value]="profile.id"
+                        [checked]="list(field).includes(profile.id)"
+                        (change)="tick(field, profile.id, $any($event.target).checked)"
+                      />
+                      {{ profile.label }}
+                    </label>
+                  }
+                </fieldset>
+              }
+              @if (field.hint) {
+                <span class="field-hint">{{ field.hint }}</span>
+              }
+              @if (problem(field); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </div>
+          }
+        </section>
+      }
+
+      @if (stale()) {
+        <div class="flex flex-wrap items-center gap-3" role="alert">
+          <p class="field-error">
+            Someone else changed the settings. Load theirs; your changes stay, for you to save.
+          </p>
+          <button type="button" class="btn" (click)="reload()">Load their changes</button>
+        </div>
+      }
+      @if (error()) {
+        <p class="field-error" role="alert">{{ error() }}</p>
+      }
+      <div class="sticky bottom-0 flex items-center gap-2 bg-surface py-3">
+        <button
+          type="submit"
+          class="btn btn-primary"
+          [disabled]="busy() || !changes().length || blocked()"
+        >
+          Save
+        </button>
+        <button type="button" class="btn" [disabled]="!changes().length" (click)="discard()">
+          Discard changes
+        </button>
+        <p class="text-[11px] text-muted" aria-live="polite">
+          {{ changes().length ? changes().length + ' unsaved on this tab' : '' }}
+        </p>
+      </div>
+    </form>
+  } @else {
+    <p class="p-5 text-muted" role="status">Loading…</p>
+  }
+</div>

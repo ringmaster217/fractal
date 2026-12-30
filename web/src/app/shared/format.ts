@@ -85,6 +85,18 @@ export function parseBytes(text: string): number | null {
   return Math.round(Number(match[1]) * 1000 ** unit);
 }
 
+/** A size as parseBytes reads it back, to the byte: "50 GB". */
+export function bytesInput(bytes: number | bigint): string {
+  const count = BigInt(bytes);
+  for (let unit = SIZES.length - 1; unit > 0; unit--) {
+    const size = 1000n ** BigInt(unit);
+    if (count >= size && count % size === 0n) {
+      return `${count / size} ${SIZES[unit]}`;
+    }
+  }
+  return `${count} B`;
+}
+
 /** "28.4 Mbps", "640 kbps". */
 export function formatBitrate(bitsPerSecond: number | bigint): string {
   const bps = Number(bitsPerSecond);

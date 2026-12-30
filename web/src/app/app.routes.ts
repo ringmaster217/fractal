@@ -19,10 +19,11 @@ const libraries = () => import('./pages/admin/libraries').then((m) => m.Librarie
 const storageList = () => import('./pages/admin/storage-list').then((m) => m.StorageList);
 const streams = () => import('./pages/admin/streams').then((m) => m.Streams);
 const users = () => import('./pages/admin/users').then((m) => m.Users);
+const settings = () => import('./pages/admin/settings').then((m) => m.SettingsPage);
 const apiKeys = () => import('./pages/admin/api-keys').then((m) => m.ApiKeys);
 
 /** The pages that exist, by the path the panel lists them at. */
-const BUILT: Record<string, Pick<Route, 'loadComponent' | 'data'>> = {
+const BUILT: Record<string, Pick<Route, 'loadComponent' | 'data' | 'canDeactivate'>> = {
   '': { loadComponent: home },
   search: { loadComponent: search },
   'jobs/workers': { loadComponent: workers },
@@ -34,6 +35,10 @@ const BUILT: Record<string, Pick<Route, 'loadComponent' | 'data'>> = {
   'admin/streams': { loadComponent: streams },
   'admin/users': { loadComponent: users },
   'admin/api-keys': { loadComponent: apiKeys },
+  'admin/settings': {
+    loadComponent: settings,
+    canDeactivate: [(page: { mayLeave: () => boolean | Promise<boolean> }) => page.mayLeave()],
+  },
   ...Object.fromEntries(
     (['active', 'queued', 'history', 'failed'] as const).map((view) => [
       view === 'active' ? 'jobs' : `jobs/${view}`,

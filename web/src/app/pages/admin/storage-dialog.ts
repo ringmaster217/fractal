@@ -6,23 +6,9 @@ import { type StorageLocation, StorageLocationSchema } from '@gen/fractal/v1/sto
 import { ApiClient, url } from '../../core/api/client';
 import { ApiError, errorMessage } from '../../core/api/errors';
 import { DialogFrame } from '../../shared/dialog';
-import { parseBytes } from '../../shared/format';
+import { bytesInput, parseBytes } from '../../shared/format';
 import { PathPicker, PathPurpose } from '../../shared/path-picker';
 import { Toggle } from '../../shared/toggle';
-
-/** The reserve as parseBytes reads it back, to the byte. */
-function reserveText(bytes: bigint): string {
-  for (const [unit, size] of [
-    ['TB', 1_000_000_000_000n],
-    ['GB', 1_000_000_000n],
-    ['MB', 1_000_000n],
-  ] as const) {
-    if (bytes >= size && bytes % size === 0n) {
-      return `${bytes / size} ${unit}`;
-    }
-  }
-  return bytes ? `${bytes} B` : '';
-}
 
 /** Adds a storage location, or changes one. */
 @Component({
@@ -104,7 +90,9 @@ export class StorageDialog {
   private readonly picker = viewChild(PathPicker);
 
   protected readonly purpose = PathPurpose.STORAGE_LOCATION;
-  protected readonly reserved = reserveText(this.location?.reservedBytes ?? 0n);
+  protected readonly reserved = this.location?.reservedBytes
+    ? bytesInput(this.location.reservedBytes)
+    : '';
   protected readonly path = signal(this.location?.path ?? '');
   protected readonly enabled = signal(this.location?.enabled ?? true);
   protected readonly isDefault = signal(this.location?.isDefault ?? false);
