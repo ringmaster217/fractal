@@ -242,7 +242,7 @@ func registerWorkers(rt *Router, opts Options) {
 	rt.Handle("POST", "/v1/workers/{worker}/leases/{lease}:complete", worker(Unary(WholeBody,
 		func(r *http.Request, req *fractalv1.CompleteLeaseRequest) (*fractalv1.TranscodeTask, error) {
 			return svc.Complete(r.Context(), r.PathValue("worker"), r.PathValue("lease"), req)
-		})))
+		}, KeepOutputOnly())))
 
 	rt.Handle("POST", "/v1/workers/{worker}/leases/{lease}:fail", worker(Unary(WholeBody,
 		func(r *http.Request, req *fractalv1.FailLeaseRequest) (*fractalv1.TranscodeTask, error) {

@@ -57,6 +57,16 @@ func fillPlayback(ctx context.Context, q store.Querier, path string, playback ma
 	for _, id := range transcribed {
 		playback[id].HasTranscript = true
 	}
+	// Those a player is offered.
+	marked, err := collect(ctx, q, `SELECT item_id, count(*) FROM markers
+		WHERE enabled = 1 AND item_id IN (SELECT value FROM json_each(?)) GROUP BY item_id`,
+		[]any{jsonList(ids)}, func(sc store.Scanner) (c itemCount, err error) { return c, sc.Scan(&c.item, &c.count) })
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range marked {
+		playback[c.item].MarkerCount = c.count
+	}
 	newest := map[string]int64{}
 	for _, r := range rows {
 		p := playback[r.item]
@@ -142,4 +152,10 @@ func (e extracted) markExtracted(itemID string, source *fractalv1.MediaSource) {
 			s.ExtractionState = fractalv1.SubtitleStream_EXTRACTED
 		}
 	}
+}
+
+// itemCount is how many of something an item has.
+type itemCount struct {
+	item  string
+	count int32
 }

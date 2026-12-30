@@ -29,6 +29,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/events"
 	"github.com/ringmaster217/fractal/internal/fsaccess"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
+	"github.com/ringmaster217/fractal/internal/markers"
 	"github.com/ringmaster217/fractal/internal/operation"
 	"github.com/ringmaster217/fractal/internal/settings"
 	"github.com/ringmaster217/fractal/internal/storage"
@@ -175,7 +176,11 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 		},
 	})
 	cfg.OnChange(library.SettingsChanged)
+	found := markers.New(db, markers.Options{Settings: cfg, Changed: library.ItemsChanged, Log: eo.log, Now: clock.Now})
+	library.OnScanned(found.Scanned)
+	library.OnFileChanged(found.ItemsFileChanged)
 	jobs := transcode.NewJobs(db, transcode.JobOptions{
+		Markers:  found,
 		Settings: cfg, Locations: locations, DataDir: t.TempDir(), Events: hub, ItemsChanged: library.ItemsChanged, Log: eo.log, Now: clock.Now,
 	})
 	library.OnDeleting(jobs.ItemsDeleting)
@@ -208,7 +213,7 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	opts := Options{
 		Log: eo.log, DB: db, Auth: svc, Version: "1.2.3", Operations: ops, Settings: cfg, Profiles: profiles, Jobs: jobs, Workers: workers,
 		Storage: locations, Playback: playback, Filesystem: fsys, FilesystemLimiter: NewRateLimiter(filesystemBurst, filesystemPerSecond, clock.Now),
-		Readiness: rd, Events: hub, Catalog: library, Images: pictures, Subtitles: subs,
+		Readiness: rd, Events: hub, Catalog: library, Images: pictures, Subtitles: subs, Markers: found,
 	}
 	rt := NewRouter()
 	registerServerInfo(rt, opts)
@@ -230,6 +235,7 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	registerWatchStates(rt, opts)
 	registerImages(rt, opts)
 	registerSubtitles(rt, opts)
+	registerMarkers(rt, opts)
 	registerPlayback(rt, opts)
 	registerDelivery(rt, opts)
 	if eo.routes != nil {

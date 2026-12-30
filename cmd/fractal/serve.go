@@ -23,6 +23,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/events"
 	"github.com/ringmaster217/fractal/internal/fsaccess"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
+	"github.com/ringmaster217/fractal/internal/markers"
 	"github.com/ringmaster217/fractal/internal/operation"
 	"github.com/ringmaster217/fractal/internal/settings"
 	"github.com/ringmaster217/fractal/internal/storage"
@@ -111,7 +112,11 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 		FS:     fsys, Settings: cfgSvc, Operations: ops, Events: hub, FFprobe: cfg.FFprobePath, Log: log,
 	})
 	cfgSvc.OnChange(library.SettingsChanged)
+	found := markers.New(db, markers.Options{Settings: cfgSvc, Changed: library.ItemsChanged, Log: log})
+	library.OnScanned(found.Scanned)
+	library.OnFileChanged(found.ItemsFileChanged)
 	jobs := transcode.NewJobs(db, transcode.JobOptions{
+		Markers:  found,
 		Settings: cfgSvc, Locations: locations, DataDir: cfg.DataDir, Events: hub, ItemsChanged: library.ItemsChanged, Log: log,
 	})
 	library.OnDeleting(jobs.ItemsDeleting)
@@ -160,6 +165,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			Catalog:        library,
 			Images:         pictures,
 			Subtitles:      subs,
+			Markers:        found,
 			Operations:     ops,
 			Settings:       cfgSvc,
 			Profiles:       profiles,

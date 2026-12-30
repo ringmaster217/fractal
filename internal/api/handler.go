@@ -16,6 +16,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/delivery"
 	"github.com/ringmaster217/fractal/internal/events"
 	"github.com/ringmaster217/fractal/internal/fsaccess"
+	"github.com/ringmaster217/fractal/internal/markers"
 	"github.com/ringmaster217/fractal/internal/operation"
 	"github.com/ringmaster217/fractal/internal/settings"
 	"github.com/ringmaster217/fractal/internal/storage"
@@ -68,6 +69,8 @@ type Options struct {
 	// Subtitles serves subtitle tracks. It needs Catalog; their content also
 	// needs Playback. Nil: no such routes.
 	Subtitles *subtitles.Service
+	// Markers serves markers. It needs Catalog. Nil: no such routes.
+	Markers *markers.Service
 }
 
 // NewHandler returns the server's root handler.
@@ -114,6 +117,9 @@ func NewHandler(opts Options) http.Handler {
 			}
 			if opts.Subtitles != nil {
 				registerSubtitles(rt, opts)
+			}
+			if opts.Markers != nil {
+				registerMarkers(rt, opts)
 			}
 		}
 		if opts.Playback != nil {

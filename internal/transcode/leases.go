@@ -596,6 +596,11 @@ func (w *Workers) Complete(ctx context.Context, workerID, leaseID string, req *f
 	if err != nil {
 		return nil, err
 	}
+	markers, done, err := w.detected(ctx, workerID, leaseID, req)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	err = w.withLease(ctx, workerID, leaseID, func(tx *sql.Tx, h held, c *changes) error {
 		var (
 			taskType, leased, media, size int64
@@ -663,6 +668,16 @@ func (w *Workers) Complete(ctx context.Context, workerID, leaseID string, req *f
 			}
 			c.item(itemID)
 			transcribed = itemID
+		}
+		if typ == fractalv1.TranscodeTask_MARKER_DETECTION && markers != nil {
+			summary, items, err := markers(ctx, tx)
+			if err != nil {
+				return err
+			}
+			result.MarkerOutput = summary
+			for _, itemID := range items {
+				c.item(itemID)
+			}
 		}
 		encoded, err := protojson.Marshal(result)
 		if err != nil {

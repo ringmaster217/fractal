@@ -44,8 +44,10 @@ type JobOptions struct {
 	// ItemsChanged announces items whose playback information changed; nil
 	// does not.
 	ItemsChanged func(ctx context.Context, ids []string)
-	Log          *slog.Logger     // nil discards
-	Now          func() time.Time // nil = time.Now
+	// Markers keeps what detection finds; nil keeps nothing.
+	Markers MarkerStore
+	Log     *slog.Logger     // nil discards
+	Now     func() time.Time // nil = time.Now
 }
 
 // Jobs stores transcode jobs and their tasks (spec section 8).
@@ -57,6 +59,7 @@ type Jobs struct {
 	events       *events.Hub
 	itemsChanged func(context.Context, []string)
 	transcribed  func(context.Context, string)
+	markers      MarkerStore
 	log          *slog.Logger
 	nowFn        func() time.Time
 
@@ -92,7 +95,7 @@ func NewJobs(db *store.DB, opts JobOptions) *Jobs {
 	j := &Jobs{
 		wake: make(chan struct{}),
 		db:   db, settings: opts.Settings, locations: opts.Locations, dataDir: opts.DataDir, events: opts.Events,
-		itemsChanged: opts.ItemsChanged, log: opts.Log, nowFn: opts.Now,
+		itemsChanged: opts.ItemsChanged, markers: opts.Markers, log: opts.Log, nowFn: opts.Now,
 	}
 	if j.log == nil {
 		j.log = slog.New(slog.DiscardHandler)

@@ -1798,6 +1798,10 @@ Markers are a resource rather than a repeated field on the item — unlike chapt
 
 **A manual edit wins permanently.** Re-running detection never overwrites, moves, or deletes a `MANUAL` marker of the same type — it skips it and reports the skip. Detection that silently reverts a user's correction is worse than no detection.
 
+A marker that is created or updated by a person is `MANUAL`, whatever it was. Deleting one that is not `MANUAL` is remembered: detection and chapters do not make a marker of that type over that range again (until the file changes). `CreateMarker` makes an enabled marker. `start_time < end_time`, both within the file, and `skip_to_time` between `start_time` and the file's end; an unset `skip_to_time` follows `end_time`. Markers list in `start_time` order. `PlaybackInfo.marker_count` counts the enabled ones.
+
+**From chapters.** With `derive_from_chapters`, chapters titled for what they hold become `CHAPTER_DERIVED` markers at the end of a scan: `Intro`, `Introduction`, `Opening`, `OP`, `Title Sequence`, `Main Title` (no longer than `max_intro_duration`), `Recap`, `Previously on …`, `Credits`, `End Credits`, `Ending`, `Outro`, `Preview`, `Next Episode`, `Next on …`, in any case. They are preferred to detected markers of the same type. When a file is replaced, what was derived or detected from it goes; `MANUAL` markers stay.
+
 #### 6.7.1 Detection
 
 Detection runs as a `MARKER_DETECTION` task inside a transcode job (§8.3), for the same reasons transcription does: it is expensive, queued, worker-executed, and retryable.
@@ -1806,8 +1810,12 @@ Credits and previews are single-item problems — black-frame and loudness analy
 
 Intros and recaps are not. An intro is identifiable only as *the thing repeated across episodes of this season*, which no single-item task can see. Rather than inventing a job whose source is a set of items — which would break the "a job is one playable item" invariant that all of §8–§9 rests on — detection is split:
 
-1. Each episode's `MARKER_DETECTION` task computes a chromaprint-style audio fingerprint over the first and last portion of the file and uploads it as task output. This is per-item, fits the existing lease and retry model exactly, and needs no new job shape.
+1. Each episode's `MARKER_DETECTION` task computes a chromaprint audio fingerprint over the first and last portion of the file and reports it on completion. This is per-item, fits the existing lease and retry model exactly, and needs no new job shape.
 2. The **server** correlates fingerprints across a season once at least two episodes have one, and materialises the resulting `INTRO` and `RECAP` markers itself.
+
+**What a task looks for.** Credits: the longest stretch of at least 15 s in the last part of the file (30 %, at most 15 minutes) where the picture is nearly all black, as rolling text is; a stretch that reaches the end, and silence where it begins, raise the confidence. Without one, the last fade to black and quiet is offered with confidence 0.5, below the default `min_confidence`. Previews: what follows an episode's credits, when it is 10 s to 2 minutes long. Intros: the longest stretch of sound, within `min_intro_duration` and `max_intro_duration`, that the episode's start shares with others of the season. Recaps: what runs from an earlier shared stretch ("previously on") up to the intro. Commercials are not detected.
+
+**Reporting.** `:complete` carries the markers the task found in `markers`, with their confidence, and an episode's two fingerprints in `fingerprints` (`AudioFingerprint`: `start_time`, `duration` and the raw chromaprint `items` of `fpcalc -raw`, as little-endian 32-bit integers). No files are uploaded. The server writes the task's `marker_output`. A worker advertises `supports_marker_detection` only with `fpcalc`.
 
 The consequence is that detecting markers for a single episode of a season where nothing else has been analysed yields credits markers but no intro marker, and the intro appears later when a sibling episode completes. `POST …/seasons/{season}:detectMarkers` fans out jobs for the whole season and is the entry point that actually works; the single-item form exists for re-running one file. The task's `scheduling_reason` is not the right place to express "waiting for a sibling", so the operation reports `intro_detection_pending: true` and the correlation runs unprompted when the second fingerprint lands.
 

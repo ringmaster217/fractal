@@ -118,6 +118,16 @@ message CompleteLeaseRequest {
   }
   repeated google.protobuf.Duration segment_durations = 8; // renditions only, in order
   repeated Marker markers = 9; // MARKER_DETECTION only
+  // MARKER_DETECTION of an episode: what the server compares across a season.
+  repeated AudioFingerprint fingerprints = 10;
+}
+
+// AudioFingerprint is a chromaprint fingerprint of a part of a file's audio,
+// as "fpcalc -raw" computes it: an item about every 0.124 s.
+message AudioFingerprint {
+  google.protobuf.Duration start_time = 1; // where in the file the part begins
+  google.protobuf.Duration duration = 2; // how long the part is
+  bytes items = 3; // 32-bit integers, little endian
 }
 
 // FailLease (#183): POST .../leases/{lease}:fail. Returns TranscodeTask.

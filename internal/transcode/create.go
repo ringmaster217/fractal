@@ -336,6 +336,8 @@ type FanOut struct {
 	RequestID    string
 	ValidateOnly bool
 	SkipExisting bool
+	// NoProfiles leaves the jobs without renditions.
+	NoProfiles bool
 	// Items returns the items, in the order their jobs are made.
 	Items func(tx *sql.Tx) ([]string, error)
 	// Common is what each job asks for.
@@ -373,10 +375,16 @@ func covered(ctx context.Context, tx *sql.Tx, itemID string, t plannedTask) (boo
 		return exists(ctx, tx, `SELECT 1 FROM transcode_tasks t JOIN transcode_jobs j ON j.id = t.job_id
 			WHERE j.item_id = ? AND t.type = ? AND t.state IN (1, 2, 3)`, itemID, int32(t.typ))
 	}
-	// Task 34 of plan.md looks at what marker detection leaves behind.
-	return exists(ctx, tx, `SELECT 1 FROM transcode_tasks t JOIN transcode_jobs j ON j.id = t.job_id
-		WHERE j.item_id = ? AND t.type = ? AND t.profile_id = ? AND t.stream_index = ? AND t.state IN (1, 2, 3, 4)`,
-		itemID, int32(t.typ), t.profileID, t.stream)
+	if t.typ == fractalv1.TranscodeTask_MARKER_DETECTION {
+		current, err := exists(ctx, tx, `SELECT 1 FROM marker_analyses a JOIN items i ON i.id = a.item_id
+			WHERE a.item_id = ? AND a.source_size = i.file_size AND a.source_mtime = i.file_mtime`, itemID)
+		if err != nil || current {
+			return current, err
+		}
+		return exists(ctx, tx, `SELECT 1 FROM transcode_tasks t JOIN transcode_jobs j ON j.id = t.job_id
+			WHERE j.item_id = ? AND t.type = ? AND t.state IN (1, 2, 3)`, itemID, int32(t.typ))
+	}
+	return false, nil
 }
 
 // remaining drops the tasks of a plan that have nothing left to do.
@@ -435,6 +443,7 @@ func (j *Jobs) TranscodeMany(ctx context.Context, v catalog.Viewer, userID strin
 			out := &fractalv1.TranscodeFanOutResponse{}
 			for _, itemID := range ids {
 				r := fromCreate(itemID, "", &f.Common)
+				r.noProfiles = f.NoProfiles
 				p, err := plan(ctx, tx, n.settings, v, r)
 				if err != nil {
 					return nil, err

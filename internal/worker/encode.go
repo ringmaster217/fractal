@@ -34,10 +34,11 @@ const (
 func DefaultHandlers() Handlers {
 	e := &encoders{}
 	return Handlers{
-		fractalv1.TranscodeTask_RENDITION:       e.video,
-		fractalv1.TranscodeTask_AUDIO_RENDITION: e.audio,
-		fractalv1.TranscodeTask_TRICKPLAY:       trickplay,
-		fractalv1.TranscodeTask_TRANSCRIPTION:   transcribe,
+		fractalv1.TranscodeTask_RENDITION:        e.video,
+		fractalv1.TranscodeTask_AUDIO_RENDITION:  e.audio,
+		fractalv1.TranscodeTask_TRICKPLAY:        trickplay,
+		fractalv1.TranscodeTask_TRANSCRIPTION:    transcribe,
+		fractalv1.TranscodeTask_MARKER_DETECTION: markers,
 	}
 }
 

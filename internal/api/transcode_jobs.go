@@ -209,6 +209,33 @@ func registerTranscodeJobs(rt *Router, opts Options) {
 			return jobs.TranscodeMany(r.Context(), viewer(r), userID(r), f)
 		})))
 
+	// Marker detection (#123, #144, #148).
+	rt.Handle("POST", moviePath+":detectMarkers", manage(Unary(WholeBody,
+		func(r *http.Request, req *fractalv1.DetectMarkersRequest) (*fractalv1.TranscodeJob, error) {
+			req.ItemId = r.PathValue("movie")
+			return jobs.DetectMarkers(r.Context(), viewer(r), userID(r), movie(r, req.ItemId), req)
+		})))
+	detect := manage(Unary(WholeBody,
+		func(r *http.Request, req *fractalv1.DetectMarkersRequest) (*fractalv1.TranscodeJob, error) {
+			req.ItemId = r.PathValue("episode")
+			return jobs.DetectMarkers(r.Context(), viewer(r), userID(r), episodeCheck(r, req.ItemId), req)
+		}))
+	rt.Handle("POST", "/v1/episodes/{episode}:detectMarkers", detect)
+	rt.Handle("POST", "/v1/tvShows/{tvShow}/seasons/{season}:detectMarkers", manage(Unary(WholeBody,
+		func(r *http.Request, req *fractalv1.DetectSeasonMarkersRequest) (*fractalv1.TranscodeFanOutResponse, error) {
+			req.TvShowId, req.SeasonId = r.PathValue("tvShow"), r.PathValue("season")
+			f := &transcode.FanOut{
+				Request: req, NoProfiles: true,
+				Items: func(tx *sql.Tx) ([]string, error) {
+					return catalog.EpisodeIDs(r.Context(), tx, viewer(r), req.TvShowId, req.SeasonId, nil, "")
+				},
+			}
+			yes, no := true, false
+			f.Common.Priority = req.Priority
+			f.Common.IncludeTranscription, f.Common.IncludeTrickplay, f.Common.IncludeMarkerDetection = &no, &no, &yes
+			return jobs.TranscodeMany(r.Context(), viewer(r), userID(r), f)
+		})))
+
 	remove := Require(opts.Auth, fractalv1.Permission_MEDIA_DELETE)
 	// Trickplay (#124-#126, episodes #145-#147). Reading it is in catalog.
 	rt.Handle("POST", moviePath+":generateTrickplay", manage(Unary(WholeBody,

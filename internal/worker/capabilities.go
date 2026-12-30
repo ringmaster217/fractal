@@ -89,6 +89,10 @@ func Detect(ctx context.Context, opts DetectOptions) *fractalv1.WorkerCapabiliti
 		CpuCount: int32(runtime.NumCPU()), MemoryBytes: totalMemory(), Platform: runtime.GOOS + "/" + runtime.GOARCH,
 		WorkerVersion: opts.Version,
 	}
+	// Without fpcalc an episode cannot be fingerprinted.
+	if _, err := output(ctx, opts.Tools.Fpcalc, "-version"); err == nil {
+		c.SupportsMarkerDetection = true
+	}
 	// Without the program there is no transcribing, whatever models are there.
 	if _, err := output(ctx, opts.Tools.WhisperCLI, "--help"); err == nil {
 		c.SupportsTranscription, c.WhisperModels = true, models(opts.Tools.ModelsDir)
@@ -205,6 +209,6 @@ func Supports(caps *fractalv1.WorkerCapabilities, handlers Handlers) *fractalv1.
 	caps.SupportsAudioRendition = has(fractalv1.TranscodeTask_AUDIO_RENDITION)
 	caps.SupportsTranscription = caps.SupportsTranscription && has(fractalv1.TranscodeTask_TRANSCRIPTION)
 	caps.SupportsTrickplay = has(fractalv1.TranscodeTask_TRICKPLAY)
-	caps.SupportsMarkerDetection = has(fractalv1.TranscodeTask_MARKER_DETECTION)
+	caps.SupportsMarkerDetection = caps.SupportsMarkerDetection && has(fractalv1.TranscodeTask_MARKER_DETECTION)
 	return caps
 }
