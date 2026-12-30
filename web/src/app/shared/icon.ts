@@ -16,6 +16,7 @@ const PATHS = {
   more: ['M12 5h.01M12 12h.01M12 19h.01'],
   folder: ['M3 5h6l2 3h10v11H3V5z'],
   up: ['M12 19V5', 'm5 12 7-7 7 7'],
+  filter: ['M3 5h18l-7 8v6l-4-2v-4L3 5z'],
 } as const;
 
 export type IconName = keyof typeof PATHS;

@@ -1,0 +1,153 @@
+<header class="flex shrink-0 flex-wrap items-center gap-2 border-b border-line bg-card px-5 py-3">
+  <div class="mr-auto">
+    <h1 class="text-sm font-semibold">{{ heading }}</h1>
+    <p class="mt-0.5 text-[11px] text-muted" aria-live="polite">
+      {{ total() === null ? ' ' : total() + ' ' + noun() }}
+    </p>
+  </div>
+  @if (filterable) {
+    <label class="flex items-center gap-2 text-xs text-muted">
+      Sort
+      <select class="input w-auto" (change)="set('sort', $any($event.target).value)">
+        @for (option of sorts; track option.value) {
+          <option [value]="option.value" [selected]="option.value === filters().sort">
+            {{ option.label }}
+          </option>
+        }
+      </select>
+    </label>
+    <button
+      type="button"
+      class="btn"
+      aria-controls="filters"
+      [attr.aria-expanded]="filtersShown()"
+      [disabled]="filtered()"
+      (click)="toggleFilters()"
+    >
+      <app-icon name="filter" [size]="13" />
+      Filter
+    </button>
+  }
+</header>
+
+@if (filterable && filtersShown()) {
+  <form
+    id="filters"
+    class="flex shrink-0 flex-wrap items-end gap-3 border-b border-line bg-panel px-5 py-3"
+    (submit)="$event.preventDefault()"
+  >
+    <label class="field w-24">
+      <span class="field-label">Year</span>
+      <input
+        class="input"
+        name="year"
+        inputmode="numeric"
+        maxlength="4"
+        [value]="filters().year"
+        (change)="set('year', $any($event.target).value)"
+      />
+    </label>
+    <label class="field w-40">
+      <span class="field-label">Genre</span>
+      <input
+        class="input"
+        name="genre"
+        [value]="filters().genre"
+        (change)="set('genre', $any($event.target).value)"
+      />
+    </label>
+    @if (kind === 'movies') {
+      <label class="field w-36">
+        <span class="field-label">HDR</span>
+        <select class="input" name="hdr" (change)="set('hdr', $any($event.target).value)">
+          <option value="">Any</option>
+          @for (option of hdr; track option.value) {
+            <option [value]="option.value" [selected]="option.value === filters().hdr">
+              {{ option.label }}
+            </option>
+          }
+        </select>
+      </label>
+      <label class="field w-36">
+        <span class="field-label">Source codec</span>
+        <select class="input" name="codec" (change)="set('codec', $any($event.target).value)">
+          <option value="">Any</option>
+          @for (option of codecs; track option.value) {
+            <option [value]="option.value" [selected]="option.value === filters().codec">
+              {{ option.label }}
+            </option>
+          }
+        </select>
+      </label>
+    } @else {
+      @if (view !== 'continuing') {
+        <label class="field w-36">
+          <span class="field-label">Status</span>
+          <select class="input" name="status" (change)="set('status', $any($event.target).value)">
+            <option value="">Any</option>
+            @for (option of statuses; track option.value) {
+              <option [value]="option.value" [selected]="option.value === filters().status">
+                {{ option.label }}
+              </option>
+            }
+          </select>
+        </label>
+      }
+      <label class="field w-40">
+        <span class="field-label">Network</span>
+        <input
+          class="input"
+          name="network"
+          [value]="filters().network"
+          (change)="set('network', $any($event.target).value)"
+        />
+      </label>
+    }
+    @if (filtered()) {
+      <button type="button" class="btn btn-ghost" (click)="clear()">Clear filters</button>
+    }
+  </form>
+}
+
+@if (error()) {
+  <div class="shrink-0 px-5 py-3" role="alert">
+    <p class="field-error">{{ error() }}</p>
+    <button type="button" class="btn mt-2" (click)="more()">Try again</button>
+  </div>
+}
+
+<ng-template #card let-item let-width="width">
+  <app-poster-card
+    [title]="item.title"
+    [meta]="item.meta"
+    [image]="item.image"
+    [link]="item.link"
+    [progress]="item.progress"
+    [badges]="item.badges"
+    [width]="width"
+  />
+</ng-template>
+
+@if (posters().length) {
+  <app-media-grid
+    class="flex-1"
+    [items]="posters()"
+    [card]="card"
+    [start]="start()"
+    (nearEnd)="more()"
+  />
+} @else if (loading()) {
+  <p class="p-5 text-muted" role="status">Loading…</p>
+} @else if (!error()) {
+  <p class="p-5 text-muted">
+    @if (filtered()) {
+      Nothing matches these filters.
+    } @else if (view === 'favorites') {
+      No favorites yet. Mark a title as a favorite from its page.
+    } @else if (view === 'unwatched') {
+      Nothing left to watch.
+    } @else {
+      Nothing here yet.
+    }
+  </p>
+}

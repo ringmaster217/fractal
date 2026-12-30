@@ -978,6 +978,8 @@ Seasons are neither creatable nor deletable independently; deleting a show casca
 
 `BatchGetMovies` returns `BASIC` unless asked otherwise, takes at most 1000 IDs, and is `NOT_FOUND` if any one of them is. Reads accept `-` for either parent of a season or episode; writes need the real ones.
 
+**Filtering and sorting.** `ListMovies` filters on `title`, `sortTitle`, `originalTitle`, `releaseDate`, `runtime`, `genres`, `studios`, `contentRating`, `tmdbId`, `imdbId`, `metadataState`, `source.libraryId`, `source.video.codec` (the source file's codec, as ffprobe names it), `playback.state`, `playback.dynamicRanges` (those of the video renditions, taken with `:`), `cast.personId`, `crew.personId`, `userState.played`, `createTime` and `updateTime`. `ListEpisodes` has the same, with `seasonNumber`, `episodeNumber` and `airDate` in place of what only a movie has. `ListTvShows` filters on `title`, `sortTitle`, `firstAirDate`, `lastAirDate`, `status`, `genres`, `networks`, `contentRating`, `tmdbId`, `tvdbId`, `cast.personId`, `crew.personId`, `createTime`, `updateTime` and `userState.unwatchedEpisodeCount`, which counts the caller's visible episodes not yet played. Titles, the dates, `runtime`, `contentRating` and the two timestamps can be sorted by.
+
 `metadata_locked` keeps a metadata lookup from writing over a title; it does not stop edits. Deleting a catalog entry leaves its source file, so the next scan adds it again.
 
 ### 4.6 Search

@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"strconv"
+	"strings"
 
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	"github.com/ringmaster217/fractal/internal/catalog/images"
@@ -165,6 +166,21 @@ func (s *Service) GetTvShow(ctx context.Context, v Viewer, id string, view fract
 	return read(ctx, s, func(tx *sql.Tx) (*fractalv1.TvShow, error) { return show(ctx, tx, v, view, id) })
 }
 
+// showFrom is what ListTvShows reads. The viewer's unwatched episodes are
+// counted only for a filter that asks about them.
+func showFrom(v Viewer, cond filter.SQL) filter.SQL {
+	from := filter.SQL{Text: "tv_shows s"}
+	if !strings.Contains(cond.Text, "u.unwatched") {
+		return from
+	}
+	visible := visibleItems(v)
+	from.Text += ` LEFT JOIN (SELECT e.tv_show_id, count(*) AS unwatched FROM episodes e JOIN items i ON i.id = e.id
+		LEFT JOIN watch_states w ON w.item_id = e.id AND w.user_id = ?
+		WHERE coalesce(w.played, 0) = 0 AND ` + visible.Text + ` GROUP BY e.tv_show_id) u ON u.tv_show_id = s.id`
+	from.Args = append([]any{v.UserID}, visible.Args...)
+	return from
+}
+
 // ListTvShows returns a page of the shows that the viewer may see.
 func (s *Service) ListTvShows(ctx context.Context, v Viewer, in ListQuery) (
 	rows []*fractalv1.TvShow, next *filter.Cursor, total int, err error,
@@ -172,7 +188,7 @@ func (s *Service) ListTvShows(ctx context.Context, v Viewer, in ListQuery) (
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
 		rows, next, total, err = listPage(ctx, tx, store.Query{
 			Select: filter.SQL{Text: showColumns},
-			From:   filter.SQL{Text: "tv_shows s"},
+			From:   showFrom(v, in.Filter),
 			Where:  []filter.SQL{visibleShows(v), in.Filter},
 			Order:  in.Order,
 		}, in.After, in.Size, scanShow)

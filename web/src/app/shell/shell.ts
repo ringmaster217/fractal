@@ -1,17 +1,23 @@
 import { CdkMenu, CdkMenuItem, CdkMenuTrigger } from '@angular/cdk/menu';
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { Role } from '@gen/fractal/v1/user_pb';
+import { Permission, Role } from '@gen/fractal/v1/user_pb';
 import { filter, map } from 'rxjs';
 
 import { errorMessage } from '../core/api/errors';
 import { Auth } from '../core/auth/auth';
+import { Events } from '../core/events';
+import { ListMemory } from '../core/list-memory';
 import { Server } from '../core/server';
+import { throttle } from '../pages/library/live';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
 import { Logo } from '../shared/logo';
+import { Counts } from './counts';
 import { sectionOf, visibleSections } from './nav';
+
+const COUNT_AGAIN_AFTER_MS = 3000;
 
 /** The rail, the panel and the top bar around every page. */
 @Component({
@@ -36,7 +42,9 @@ import { sectionOf, visibleSections } from './nav';
 export class Shell {
   private readonly auth = inject(Auth);
   private readonly router = inject(Router);
+  private readonly lists = inject(ListMemory);
   protected readonly server = inject(Server);
+  protected readonly counts = inject(Counts).counts;
 
   protected readonly user = this.auth.user;
   protected readonly signedIn = this.auth.signedIn;
@@ -70,6 +78,42 @@ export class Shell {
       this.url();
       this.panelOpen.set(false);
     });
+    this.count();
+  }
+
+  /** Keeps the numbers of the section on show. */
+  private count(): void {
+    const counts = inject(Counts);
+    const events = inject(Events);
+    const shown = computed(() => (this.user() ? this.section()?.id : undefined));
+    const again = throttle(
+      () => void counts.load(shown() ?? ''),
+      COUNT_AGAIN_AFTER_MS,
+      inject(DestroyRef),
+    );
+    effect(() => {
+      const section = shown();
+      untracked(() => void counts.load(section ?? ''));
+    });
+    effect((onCleanup) => {
+      const user = this.user();
+      if (user && this.auth.can(Permission.LIBRARY_READ)) {
+        // A change to a title alters no count; an arrival, a removal or
+        // something watched does.
+        onCleanup(
+          untracked(() =>
+            events.watch(['catalog', `users/${user.id}/watchStates`], {
+              resync: again,
+              event: (e) => {
+                if (e.resourceType === 'WatchState' || e.type !== 'RESOURCE_UPDATED') {
+                  again();
+                }
+              },
+            }),
+          ),
+        );
+      }
+    });
   }
 
   protected async retry(): Promise<void> {
@@ -83,6 +127,7 @@ export class Shell {
   }
 
   protected async signOut(): Promise<void> {
+    this.lists.forget();
     await this.auth.signOut();
     await this.router.navigateByUrl('/sign-in');
   }

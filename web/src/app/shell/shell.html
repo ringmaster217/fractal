@@ -54,6 +54,17 @@
                   class="flex h-8 items-center border-l-2 border-transparent pl-3 pr-2.5 text-xs hover:bg-faint"
                 >
                   <span class="truncate">{{ item.label }}</span>
+                  @if (counts()[item.path]; as count) {
+                    @if (count.value) {
+                      <span class="ml-auto pl-2 text-[10px] tabular-nums text-muted">
+                        {{ count.value }}
+                      </span>
+                    } @else if (count.dot) {
+                      <span class="ml-auto size-1.5 shrink-0 rounded-full bg-accent">
+                        <span class="sr-only">New</span>
+                      </span>
+                    }
+                  }
                 </a>
               </li>
             }

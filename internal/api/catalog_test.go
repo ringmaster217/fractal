@@ -351,3 +351,45 @@ func TestCatalogEvents(t *testing.T) {
 		t.Errorf("rescan: %v", ev.Payload)
 	}
 }
+
+func TestCatalogFiltersOfTheWebUI(t *testing.T) {
+	t.Parallel()
+	f := newCatalogFixture(t)
+	f.exec(`UPDATE items SET source = json_set(source, '$.video', json('{"codec":"hevc"}')) WHERE id = ?`, f.alien)
+	f.exec(`INSERT INTO renditions (item_id, profile_id, stream_index, kind, storage_location_id, path, revision, size_bytes,
+		info, segment_durations, spec, source_size, source_mtime, create_time)
+		VALUES (?, 'uhd', 0, 1, 'stg', 'x', 1, 1, '{"dynamicRange":"HDR10"}', '[]', '{}', 1, 1, 1)`, f.heat)
+
+	movies := func(filter string) string {
+		t.Helper()
+		out := decode(f.authEnv, f.get("/v1/movies?filter="+url.QueryEscape(filter), f.token), &fractalv1.ListMoviesResponse{})
+		return movieTitles(out.Movies)
+	}
+	if got := movies(`source.video.codec = "hevc"`); got != "Alien" {
+		t.Errorf("codec: %q", got)
+	}
+	if got := movies(`playback.dynamicRanges:hdr10 OR playback.dynamicRanges:HLG`); got != "Heat" {
+		t.Errorf("dynamic range: %q", got)
+	}
+
+	shows := func(filter, token string) int {
+		t.Helper()
+		out := decode(f.authEnv, f.get("/v1/tvShows?filter="+url.QueryEscape(filter), token), &fractalv1.ListTvShowsResponse{})
+		if int(out.GetTotalSize()) != len(out.TvShows) {
+			t.Errorf("total %d for %d shows", out.GetTotalSize(), len(out.TvShows))
+		}
+		return len(out.TvShows)
+	}
+	if shows("userState.unwatchedEpisodeCount > 0", f.token) != 1 || shows("userState.unwatchedEpisodeCount = 3", f.token) != 1 {
+		t.Error("a show not yet watched is not unwatched")
+	}
+	f.status(f.post("/v1/users/me/watchStates:markPlayed", f.token, `{"tvShowId":"`+f.show+`"}`), 200)
+	if shows("userState.unwatchedEpisodeCount > 0", f.token) != 0 || shows("userState.unwatchedEpisodeCount = 0", f.token) != 1 {
+		t.Error("a watched show is still unwatched")
+	}
+	// Another viewer's watching is not this one's, and hidden shows stay hidden.
+	if shows("userState.unwatchedEpisodeCount > 0", f.member) != 0 || shows("userState.unwatchedEpisodeCount = 0", f.member) != 0 {
+		t.Error("a member without the TV library sees its shows")
+	}
+	f.status(f.get("/v1/tvShows?filter="+url.QueryEscape("userState.unwatchedEpisodeCount = many"), f.token), 400)
+}

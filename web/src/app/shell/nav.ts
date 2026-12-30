@@ -25,7 +25,7 @@ export interface Section {
   groups: PanelGroup[];
 }
 
-const { TRANSCODE_MANAGE: transcode, SERVER_MANAGE: manage } = Permission;
+const { LIBRARY_READ: read, TRANSCODE_MANAGE: transcode, SERVER_MANAGE: manage } = Permission;
 
 export const SECTIONS: Section[] = [
   {
@@ -36,10 +36,10 @@ export const SECTIONS: Section[] = [
       {
         items: [
           { path: '', label: 'Overview', title: 'Home' },
-          { path: 'home/continue', label: 'Continue Watching' },
-          { path: 'home/next-up', label: 'Next Up' },
-          { path: 'home/recent', label: 'Recently Added' },
-          { path: 'home/favorites', label: 'Favorites' },
+          { path: 'home/continue', permission: read, label: 'Continue Watching' },
+          { path: 'home/next-up', permission: read, label: 'Next Up' },
+          { path: 'home/recent', permission: read, label: 'Recently Added' },
+          { path: 'home/favorites', permission: read, label: 'Favorites' },
         ],
       },
     ],
@@ -48,6 +48,7 @@ export const SECTIONS: Section[] = [
     id: 'movies',
     label: 'Movies',
     icon: 'film',
+    permission: read,
     groups: [
       {
         items: [
@@ -63,6 +64,7 @@ export const SECTIONS: Section[] = [
     id: 'tv',
     label: 'TV Shows',
     icon: 'tv',
+    permission: read,
     groups: [
       {
         items: [
@@ -78,6 +80,7 @@ export const SECTIONS: Section[] = [
     id: 'search',
     label: 'Search',
     icon: 'search',
+    permission: read,
     groups: [{ items: [{ path: 'search', label: 'Search' }] }],
   },
   {

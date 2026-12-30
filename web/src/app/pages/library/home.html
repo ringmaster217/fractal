@@ -1,0 +1,131 @@
+<div class="flex flex-col gap-7 p-5">
+  <h1 class="sr-only">Home</h1>
+
+  @if (tiles().length) {
+    <ul class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      @for (tile of tiles(); track tile.label) {
+        <li>
+          <a class="card block p-3 hover:border-accent" [routerLink]="tile.link">
+            <p class="group-label mb-1.5">{{ tile.label }}</p>
+            <p
+              class="text-[22px] font-semibold leading-none tabular-nums"
+              [class.text-accent-fg]="tile.accent"
+            >
+              {{ tile.value ?? '–' }}
+            </p>
+            <p class="mt-1.5 text-[11px] text-muted">{{ tile.sub || ' ' }}</p>
+          </a>
+        </li>
+      }
+    </ul>
+  }
+
+  @if (library) {
+    <section aria-labelledby="continue-heading">
+      <h2 id="continue-heading" class="group-label mb-3">Continue Watching</h2>
+      @if (continuing.value(); as items) {
+        <ul class="flex gap-3 overflow-x-auto pb-1">
+          @for (item of items; track item.id) {
+            <li class="w-64 shrink-0">
+              <app-backdrop-card
+                [title]="item.title"
+                [subtitle]="item.subtitle"
+                [note]="item.note"
+                [image]="item.image"
+                [link]="item.link"
+                [progress]="item.progress"
+              />
+            </li>
+          } @empty {
+            <li class="text-muted">What you start watching appears here.</li>
+          }
+        </ul>
+      } @else if (continuing.error()) {
+        <p class="field-error" role="alert">{{ continuing.error() }}</p>
+      } @else {
+        <p class="text-muted" role="status">Loading…</p>
+      }
+    </section>
+
+    <ng-template #row let-items="items" let-error="error" let-empty="empty">
+      @if (items) {
+        <ul class="flex gap-3 overflow-x-auto pt-0.5 pb-1">
+          @for (item of items; track item.id) {
+            <li class="w-32 shrink-0">
+              <app-poster-card
+                [title]="item.title"
+                [meta]="item.meta"
+                [image]="item.image"
+                [link]="item.link"
+                [progress]="item.progress"
+                [badges]="item.badges"
+                [width]="128"
+              />
+            </li>
+          } @empty {
+            <li class="text-muted">{{ empty }}</li>
+          }
+        </ul>
+      } @else if (error) {
+        <p class="field-error" role="alert">{{ error }}</p>
+      } @else {
+        <p class="text-muted" role="status">Loading…</p>
+      }
+    </ng-template>
+
+    <section aria-labelledby="movies-heading">
+      <h2 id="movies-heading" class="group-label mb-3">Recently Added Movies</h2>
+      <ng-container
+        *ngTemplateOutlet="
+          row;
+          context: { items: recentMovies(), error: moviesError(), empty: 'No movies yet.' }
+        "
+      />
+    </section>
+
+    <section aria-labelledby="shows-heading">
+      <h2 id="shows-heading" class="group-label mb-3">Recently Added Shows</h2>
+      <ng-container
+        *ngTemplateOutlet="
+          row;
+          context: { items: recentShows(), error: showsError(), empty: 'No shows yet.' }
+        "
+      />
+    </section>
+  }
+
+  @if (transcodes) {
+    <section aria-labelledby="jobs-heading">
+      <h2 id="jobs-heading" class="group-label mb-3">Active Jobs</h2>
+      @if (jobs.value(); as active) {
+        @if (active.list.length) {
+          <ul class="card divide-y divide-line overflow-hidden">
+            @for (job of active.list; track job.id) {
+              <li class="flex items-center gap-3 px-3 py-2.5">
+                <div class="min-w-0 flex-1">
+                  <p class="truncate text-xs font-medium">{{ job.sourceSummary?.title }}</p>
+                  <p class="truncate text-[11px] text-muted">{{ work(job) }}</p>
+                </div>
+                <app-state-tag [state]="stateNames[job.state]" />
+                <app-progress
+                  class="h-1 w-24 shrink-0"
+                  [value]="job.progressPercent"
+                  [label]="'Progress of ' + job.sourceSummary?.title"
+                />
+                <span class="w-8 text-right text-[11px] tabular-nums text-muted">
+                  {{ job.progressPercent }}%
+                </span>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="text-muted">Nothing is being transcoded.</p>
+        }
+      } @else if (jobs.error()) {
+        <p class="field-error" role="alert">{{ jobs.error() }}</p>
+      } @else {
+        <p class="text-muted" role="status">Loading…</p>
+      }
+    </section>
+  }
+</div>

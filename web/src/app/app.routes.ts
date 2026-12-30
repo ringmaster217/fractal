@@ -1,23 +1,58 @@
 import { type Route, type Routes } from '@angular/router';
+import { Permission } from '@gen/fractal/v1/user_pb';
 
 import { permitted, setupPage, signedIn, signInPage } from './core/auth/guards';
 import { Placeholder } from './pages/placeholder';
 import { SECTIONS } from './shell/nav';
 
-/** A route for every page the panel lists; later pages replace the placeholders. */
+const home = () => import('./pages/library/home').then((m) => m.Home);
+const homeList = () => import('./pages/library/home-list').then((m) => m.HomeList);
+const library = () => import('./pages/library/library').then((m) => m.Library);
+
+/** The pages that exist, by the path the panel lists them at. */
+const BUILT: Record<string, Pick<Route, 'loadComponent' | 'data'>> = {
+  '': { loadComponent: home },
+  ...Object.fromEntries(
+    (['continue', 'next-up', 'recent', 'favorites'] as const).map((view) => [
+      `home/${view}`,
+      { loadComponent: homeList, data: { view } },
+    ]),
+  ),
+  ...Object.fromEntries(
+    (['movies', 'tv'] as const).flatMap((kind) =>
+      (['all', 'recent', 'unwatched', 'continuing', 'favorites'] as const).map((view) => [
+        view === 'all' ? kind : `${kind}/${view}`,
+        { loadComponent: library, data: { kind, view } },
+      ]),
+    ),
+  ),
+};
+
+/** A route for every page the panel lists, a placeholder until it is built. */
 const pages: Route[] = SECTIONS.flatMap((section) =>
   section.groups.flatMap((group) =>
     group.items.map((item) => ({
       path: item.path,
       pathMatch: 'full' as const,
       title: item.title ?? item.label,
-      component: Placeholder,
+      ...(BUILT[item.path] ?? { component: Placeholder }),
       canActivate: [section.permission, item.permission]
         .filter((permission) => permission !== undefined)
         .map(permitted),
     })),
   ),
 );
+
+/** The pages of one title, which the panel does not list. */
+const titles: Route[] = [
+  { path: 'movies/:movie', title: 'Movie' },
+  { path: 'tv/:show', title: 'TV Show' },
+  { path: 'episodes/:episode', title: 'Episode' },
+].map((route) => ({
+  ...route,
+  component: Placeholder,
+  canActivate: [permitted(Permission.LIBRARY_READ)],
+}));
 
 /** Set by the build: false in production, where the page is left out. */
 declare const ngDevMode: unknown;
@@ -52,6 +87,7 @@ export const routes: Routes = [
     loadComponent: () => import('./shell/shell').then((m) => m.Shell),
     children: [
       ...pages,
+      ...titles,
       ...development,
       { path: 'admin', redirectTo: 'admin/libraries', pathMatch: 'full' },
       { path: '**', redirectTo: '' },
