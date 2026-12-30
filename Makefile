@@ -17,7 +17,7 @@ DASH_SCHEMA := bin/tools/dash-$(DASH_SCHEMA_COMMIT)/DASH-MPD.xsd
 
 export NG_CLI_ANALYTICS := false
 
-.PHONY: gen gen-check web build test lint check dev dash-schema e2e load
+.PHONY: gen gen-check web build test lint check dev dash-schema e2e load release
 
 # Regenerate the Go and TypeScript types from proto/.
 gen: $(WEB_DEPS)
@@ -44,10 +44,27 @@ $(E2E_DEPS): e2e/package.json e2e/package-lock.json
 web: $(WEB_DEPS)
 	cd web && npm run build
 	@test -f web/dist/browser/index.html
+	find internal/webui/dist -mindepth 1 ! -name .gitkeep -delete
 	cp -R web/dist/browser/. internal/webui/dist/
 
 build: web
 	CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/fractal ./cmd/fractal
+
+# The archives of a release, and their checksums, in dist/.
+RELEASE_PLATFORMS := linux/amd64 linux/arm64
+
+release: web
+	rm -rf dist
+	mkdir -p dist
+	set -e; for platform in $(RELEASE_PLATFORMS); do \
+		os=$${platform%/*}; arch=$${platform#*/}; name=fractal-$(VERSION)-$$os-$$arch; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath \
+			-ldflags "-s -w -X main.version=$(VERSION)" -o dist/$$name/fractal ./cmd/fractal; \
+		cp README.md dist/$$name/; \
+		tar -C dist -czf dist/$$name.tar.gz $$name; \
+		rm -r dist/$$name; \
+	done
+	cd dist && sha256sum *.tar.gz > SHA256SUMS
 
 dash-schema: $(DASH_SCHEMA)
 

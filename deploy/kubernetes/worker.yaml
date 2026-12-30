@@ -1,0 +1,78 @@
+# Transcode workers in Kubernetes. They enrol through a worker pool: in the web
+# app, Jobs > Worker Pools > Add pool, and copy the enrollment token, which is
+# shown once. The pool's maximum of workers must be at least the replicas here.
+#
+#   kubectl create secret generic fractal-worker --from-literal=token=THE-TOKEN
+#   kubectl apply -f deploy/kubernetes/worker.yaml
+#
+# Set FRACTAL_SERVER to where the pods reach the server, and the image to one
+# you have built or a release. Workers need no inbound connections and no
+# volume of the server's.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fractal-worker
+  labels:
+    app: fractal-worker
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: fractal-worker
+  template:
+    metadata:
+      labels:
+        app: fractal-worker
+    spec:
+      # A pod being stopped hands its unfinished tasks back to the queue.
+      terminationGracePeriodSeconds: 120
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: ghcr.io/ringmaster217/fractal:latest
+          args: ["worker"]
+          env:
+            - name: FRACTAL_SERVER
+              value: http://fractal.example.lan:8080
+            - name: FRACTAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: fractal-worker
+                  key: token
+            - name: FRACTAL_MAX_TASKS
+              value: "1"
+            # Downloaded sources kept for further tasks, in bytes (40 GiB).
+            - name: FRACTAL_CACHE_SIZE
+              value: "42949672960"
+          resources:
+            requests:
+              cpu: "4"
+              memory: 4Gi
+            limits:
+              memory: 8Gi
+              # For NVENC, with the NVIDIA device plugin, add:
+              # nvidia.com/gpu: 1
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        # Room for the cache and for what is being made.
+        - name: data
+          emptyDir:
+            sizeLimit: 100Gi
+        - name: tmp
+          emptyDir: {}

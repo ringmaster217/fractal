@@ -1,0 +1,55 @@
+# The server, and a transcode worker on a machine with an NVIDIA GPU. The
+# worker needs the NVIDIA Container Toolkit, and nothing from the server's disks:
+# it downloads what it works on and uploads the result over HTTP.
+#
+# 1. On the server:
+#      export MEDIA_DIR=/path/to/your/media
+#      docker compose -f deploy/compose.gpu-worker.yaml up -d --build
+# 2. In the web app: Jobs > Workers > Add worker. Copy the registration token.
+# 3. On the GPU machine, with a copy of this repository:
+#      export FRACTAL_SERVER=http://server-address:8080
+#      export FRACTAL_WORKER_TOKEN=the-token
+#      docker compose -f deploy/compose.gpu-worker.yaml --profile worker up -d --build worker
+#
+# With both on one machine, leave FRACTAL_SERVER unset.
+
+name: fractal
+
+services:
+  fractal:
+    extends:
+      file: compose.yaml
+      service: fractal
+
+  worker:
+    profiles: [worker]
+    build:
+      context: ..
+      args:
+        VERSION: ${FRACTAL_VERSION:-dev}
+    image: fractal:local
+    command: ["worker"]
+    restart: unless-stopped
+    environment:
+      FRACTAL_SERVER: ${FRACTAL_SERVER:-http://fractal:8080}
+      FRACTAL_TOKEN: ${FRACTAL_WORKER_TOKEN:-}
+      FRACTAL_MAX_TASKS: ${FRACTAL_MAX_TASKS:-2}
+      # NVENC and NVDEC need "video"; "utility" gives nvidia-smi, for the name.
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+    volumes:
+      # Downloads, work in progress and whisper models.
+      - worker:/data
+    # Time to hand unfinished work back.
+    stop_grace_period: 2m
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+volumes:
+  data:
+  transcodes:
+  worker:

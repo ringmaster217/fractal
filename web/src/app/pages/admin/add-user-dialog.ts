@@ -4,6 +4,7 @@ import { Role, type User, UserSchema } from '@gen/fractal/v1/user_pb';
 
 import { ApiClient } from '../../core/api/client';
 import { ApiError, errorMessage } from '../../core/api/errors';
+import { requestId } from '../../core/api/request-id';
 import { DialogFrame } from '../../shared/dialog';
 import { GIVEN_ROLES, ROLE_NAMES } from './user-data';
 
@@ -81,7 +82,7 @@ export class AddUserDialog {
   protected readonly error = signal('');
   private readonly failure = signal<ApiError | null>(null);
   /** The same for every try, so that one user is made. */
-  private readonly requestId = crypto.randomUUID();
+  private readonly requestId = requestId();
 
   protected problem(field: string): string | undefined {
     return this.failure()?.violation(field);
