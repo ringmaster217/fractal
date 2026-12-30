@@ -60,15 +60,15 @@ func TestListMoviesQueries(t *testing.T) {
 		viewer Viewer
 		size   int
 		view   fractalv1.CatalogView
-		want   int // queries: the page, the count, the images, the renditions, the subtitles, and the credits of FULL
+		want   int // queries: the page, the count, the images, the renditions, the subtitles, the trickplay, and the credits of FULL
 	}{
-		{Everything, 1, fractalv1.CatalogView_BASIC, 5},
-		{Everything, 1000, fractalv1.CatalogView_BASIC, 5},
-		{Viewer{LibraryIDs: []string{"films"}}, 1000, fractalv1.CatalogView_BASIC, 5},
-		{Everything, 1000, fractalv1.CatalogView_FULL, 6},
+		{Everything, 1, fractalv1.CatalogView_BASIC, 6},
+		{Everything, 1000, fractalv1.CatalogView_BASIC, 6},
+		{Viewer{LibraryIDs: []string{"films"}}, 1000, fractalv1.CatalogView_BASIC, 6},
+		{Everything, 1000, fractalv1.CatalogView_FULL, 7},
 		// And what the viewer has watched, in one more.
-		{Viewer{UserID: "u_1"}, 1, fractalv1.CatalogView_BASIC, 6},
-		{Viewer{UserID: "u_1"}, 1000, fractalv1.CatalogView_BASIC, 6},
+		{Viewer{UserID: "u_1"}, 1, fractalv1.CatalogView_BASIC, 7},
+		{Viewer{UserID: "u_1"}, 1000, fractalv1.CatalogView_BASIC, 7},
 	} {
 		q := &countingQuerier{Querier: db.Reader()}
 		rows, next, total, err := listMovies(t.Context(), q, test.viewer, ListQuery{Order: order, Size: test.size, View: test.view})

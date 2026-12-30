@@ -209,8 +209,31 @@ func registerTranscodeJobs(rt *Router, opts Options) {
 			return jobs.TranscodeMany(r.Context(), viewer(r), userID(r), f)
 		})))
 
-	// DeleteMovieRenditions (#68) and DeleteEpisodeRenditions (#85).
 	remove := Require(opts.Auth, fractalv1.Permission_MEDIA_DELETE)
+	// Trickplay (#124-#126, episodes #145-#147). Reading it is in catalog.
+	rt.Handle("POST", moviePath+":generateTrickplay", manage(Unary(WholeBody,
+		func(r *http.Request, req *fractalv1.GenerateTrickplayRequest) (*fractalv1.TranscodeJob, error) {
+			req.ItemId = r.PathValue("movie")
+			return jobs.GenerateTrickplay(r.Context(), viewer(r), userID(r), movie(r, req.ItemId), req)
+		})))
+	generate := manage(Unary(WholeBody,
+		func(r *http.Request, req *fractalv1.GenerateTrickplayRequest) (*fractalv1.TranscodeJob, error) {
+			req.ItemId = r.PathValue("episode")
+			return jobs.GenerateTrickplay(r.Context(), viewer(r), userID(r), episodeCheck(r, req.ItemId), req)
+		}))
+	rt.Handle("POST", "/v1/episodes/{episode}:generateTrickplay", generate)
+	rt.Handle("DELETE", moviePath+"/trickplay", remove(Unary(NoBody,
+		func(r *http.Request, _ *fractalv1.DeleteTrickplayRequest) (*emptypb.Empty, error) {
+			id := r.PathValue("movie")
+			return &emptypb.Empty{}, jobs.DeleteTrickplay(r.Context(), id, movie(r, id))
+		})))
+	rt.Handle("DELETE", "/v1/episodes/{episode}/trickplay", remove(Unary(NoBody,
+		func(r *http.Request, _ *fractalv1.DeleteTrickplayRequest) (*emptypb.Empty, error) {
+			id := r.PathValue("episode")
+			return &emptypb.Empty{}, jobs.DeleteTrickplay(r.Context(), id, episodeCheck(r, id))
+		})))
+
+	// DeleteMovieRenditions (#68) and DeleteEpisodeRenditions (#85).
 	deleteRenditions := func(pattern, param string, check func(*http.Request, string) func(*sql.Tx) error) {
 		rt.Handle("POST", pattern+":deleteRenditions", remove(Unary(WholeBody,
 			func(r *http.Request, req *fractalv1.DeleteRenditionsRequest) (*fractalv1.DeleteRenditionsResponse, error) {
@@ -220,13 +243,5 @@ func registerTranscodeJobs(rt *Router, opts Options) {
 	}
 	deleteRenditions(moviePath, "movie", movie)
 	deleteRenditions(episodePath, "episode", func(r *http.Request, _ string) func(*sql.Tx) error { return episode(r) })
-	deleteRenditions("/v1/episodes/{episode}", "episode", func(r *http.Request, id string) func(*sql.Tx) error {
-		return func(tx *sql.Tx) error {
-			item, err := catalog.LoadItem(r.Context(), tx, viewer(r), id)
-			if err == nil && item.Movie {
-				return apierr.NotFound("episode %q not found", id)
-			}
-			return err
-		}
-	})
+	deleteRenditions("/v1/episodes/{episode}", "episode", episodeCheck)
 }

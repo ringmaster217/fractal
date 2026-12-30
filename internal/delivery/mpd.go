@@ -58,17 +58,19 @@ type Representation struct {
 	SupplementalCodecs   string           `xml:"scte214:supplementalCodecs,attr,omitempty"`
 	SupplementalProfiles string           `xml:"scte214:supplementalProfiles,attr,omitempty"`
 	ChannelConfiguration []Descriptor     `xml:"AudioChannelConfiguration,omitempty"`
+	Essential            []Descriptor     `xml:"EssentialProperty,omitempty"`
 	BaseURL              string           `xml:"BaseURL,omitempty"`
 	SegmentList          *segmentList     `xml:"SegmentList,omitempty"`
 	SegmentTemplate      *segmentTemplate `xml:"SegmentTemplate,omitempty"`
 }
 
 type segmentTemplate struct {
-	Timescale      int64    `xml:"timescale,attr"`
-	Initialization string   `xml:"initialization,attr"`
-	Media          string   `xml:"media,attr"`
-	StartNumber    int      `xml:"startNumber,attr"`
-	Timeline       timeline `xml:"SegmentTimeline"`
+	Timescale      int64     `xml:"timescale,attr"`
+	Duration       int64     `xml:"duration,attr,omitempty"` // of every segment, without a timeline
+	Initialization string    `xml:"initialization,attr,omitempty"`
+	Media          string    `xml:"media,attr"`
+	StartNumber    int       `xml:"startNumber,attr"`
+	Timeline       *timeline `xml:"SegmentTimeline,omitempty"`
 }
 
 type segmentList struct {

@@ -419,7 +419,7 @@ func (s *Service) Update(ctx context.Context, id string, in *fractalv1.StorageLo
 }
 
 // Delete removes a location, and its ID from the settings' default. It is
-// refused while the location holds renditions, or while the settings place
+// refused while the location holds output, or while the settings place
 // everything on it. A stale etag is ABORTED; an empty one is not checked.
 // With validateOnly nothing is changed.
 func (s *Service) Delete(ctx context.Context, id, etag string, validateOnly bool) error {
@@ -440,8 +440,8 @@ func (s *Service) Delete(ctx context.Context, id, etag string, validateOnly bool
 				if err != nil {
 					return err
 				}
-				if usage[id].Renditions > 0 {
-					return violation("STORAGE_LOCATION_IN_USE", id, "the storage location still holds renditions")
+				if usage[id].Renditions > 0 || usage[id].UsedBytes > 0 {
+					return violation("STORAGE_LOCATION_IN_USE", id, "the storage location still holds renditions or trickplay")
 				}
 				if usage[id].PendingJobs > 0 {
 					return violation("STORAGE_LOCATION_IN_USE", id, "unfinished transcode jobs are placed on the storage location")

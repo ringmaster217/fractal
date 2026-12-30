@@ -152,7 +152,7 @@ func (s *Service) Open(ctx context.Context, itemID string, movie bool, name stri
 	return nil, apierr.NotFound("no such file")
 }
 
-// openFile opens a file of a rendition, confined to the directory of its item: a
+// openFile opens a file of a rendition or of trickplay, confined to the directory of its item: a
 // symbolic link that leads out of it is PERMISSION_DENIED.
 func (s *Service) openFile(ctx context.Context, r rendition, file string) (*File, error) {
 	base, err := s.locations.Dir(ctx, r.location)
@@ -185,7 +185,7 @@ func (s *Service) openFile(ctx context.Context, r rendition, file string) (*File
 	})
 	var e *apierr.Error
 	if err != nil && errors.As(err, &e) && e.HTTPStatus() == http.StatusInternalServerError {
-		s.log.Warn("reading a rendition", "storage_location", r.location, "path", r.dir, "error", err)
+		s.log.Warn("reading output", "storage_location", r.location, "path", r.dir, "error", err)
 	}
 	return out, err
 }

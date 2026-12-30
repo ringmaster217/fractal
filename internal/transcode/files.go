@@ -90,7 +90,7 @@ func (w *Workers) InputPath(ctx context.Context, workerID, jobID, taskID string)
 var (
 	outputSegment = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
 	renditionFile = regexp.MustCompile(`^(init\.mp4|media\.mp4|seg-[0-9]{5}\.m4s)$`)
-	sheetFile     = regexp.MustCompile(`^[1-9][0-9]{1,4}/[0-9]{1,5}\.(jpg|webp)$`)
+	sheetFile     = regexp.MustCompile(`^[1-9][0-9]{1,4}/sheet-[0-9]{1,5}\.(jpg|webp)$`)
 )
 
 // cleanOutputPath reports whether p is a plain relative path: no "..", nothing

@@ -41,7 +41,7 @@ type Options struct {
 // Usage is what one location holds.
 type Usage struct {
 	Renditions int32
-	UsedBytes  int64 // of those renditions
+	UsedBytes  int64 // of those renditions and the trickplay sets
 	// PendingBytes is the estimated output of the jobs placed there that have
 	// not finished, and PendingJobs how many there are.
 	PendingBytes int64

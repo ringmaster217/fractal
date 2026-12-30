@@ -1854,6 +1854,10 @@ Delivery is §10-class: bare bytes, `Cache-Control: private, max-age=31536000, i
 
 Production is a `TRICKPLAY` task (§8.3) with a `TrickplaySpec` snapshot, defaulting from `Settings.trickplay`. It is a cheap task — a single decode pass at low resolution — and it does not depend on any rendition, so it runs in parallel with them.
 
+**Which thumbnail.** Thumbnail `n` is the picture at `n × interval`, so the one for a position `p` is `n = min(floor(p / interval), thumbnail_count - 1)`. It is on sheet `floor(n / (columns × rows))`, at row `floor((n mod (columns × rows)) / columns)` and column `n mod columns`. Sheets are numbered from 0; the last one is as large as the others, its unused tiles black. `thumbnail_count` is the file's duration divided by the interval, rounded up; where the picture ends before the file does, its last frame stands for what is missing.
+
+One task makes the sets of every configured width, and they replace all the sets the item had; its `trickplay_output` is the set of the first configured width. `GetTrickplay` of an item with none returns a `TrickplayInfo` with no `sets`; `DeleteTrickplay` of one is `NOT_FOUND`. Sets go when their item does, and, with `delete_renditions_on_source_removal`, when its file does. After the file changes they are still served until a new task replaces them; a fan-out with `skip_existing` makes them again then, and when the settings ask for another interval, grid, width or format. Their bytes count in a storage location's `used_bytes` (§7.4). The manifest's image set has one `Representation` for each width.
+
 ---
 
 ## 7. Configuration
@@ -2305,7 +2309,7 @@ Two more output-only fields exist to support automatic placement (§7.2.2): `pen
 
 `state` is `OK`, `DEGRADED` (reachable but reporting errors — repeated write failures, for instance), or `UNREACHABLE`. Only `OK` locations are placement-eligible (§7.2.2); `DEGRADED` and `UNREACHABLE` remain visible and their existing renditions remain servable, but the scheduler stops sending them new work.
 
-`used_bytes` is the total size of the renditions stored in the location and `rendition_count` how many there are; how full the disk is follows from `capacity_bytes` and `available_bytes`. The storage location methods need `SERVER_MANAGE`. `ListStorageLocations` filters and sorts by `id` (the default), `displayName`, `path`, `enabled`, `isDefault`, `reservedBytes`, `createTime` and `updateTime`. `reserved_bytes` is not negative, and a blank `display_name` becomes the ID.
+`used_bytes` is the total size of the renditions and trickplay sheets stored in the location and `rendition_count` how many renditions there are; how full the disk is follows from `capacity_bytes` and `available_bytes`. The storage location methods need `SERVER_MANAGE`. `ListStorageLocations` filters and sorts by `id` (the default), `displayName`, `path`, `enabled`, `isDefault`, `reservedBytes`, `createTime` and `updateTime`. `reserved_bytes` is not negative, and a blank `display_name` becomes the ID.
 
 **The path.** It must be an existing directory inside the browse roots (§7.9.1) that the server can read and write, so with no browse roots no location can be created. The server stores and returns its canonical form, with symlinks resolved. Creating a location, or changing its path, is refused as follows; `validateOnly` applies the same rules and writes nothing.
 
@@ -2324,7 +2328,7 @@ Two more output-only fields exist to support automatic placement (§7.2.2): `pen
 
 **The default.** At most one location has `is_default`. Setting it clears it on the previous one, which changes that one's `etag`. The server never picks one itself.
 
-**Delete.** A location that holds renditions, or that the settings name as the default under the `FIXED` placement policy, is `FAILED_PRECONDITION` (violation `STORAGE_LOCATION_IN_USE` or `DEFAULT_STORAGE_LOCATION`). Under another policy the settings' `defaultStorageLocationId` is cleared. The server removes its marker file and nothing else in the directory.
+**Delete.** A location that holds renditions or trickplay sheets, or that the settings name as the default under the `FIXED` placement policy, is `FAILED_PRECONDITION` (violation `STORAGE_LOCATION_IN_USE` or `DEFAULT_STORAGE_LOCATION`). Under another policy the settings' `defaultStorageLocationId` is cleared. The server removes its marker file and nothing else in the directory.
 
 ```proto
 message StorageLocation {
@@ -3490,7 +3494,7 @@ On-disk layout under a storage location. The rendition directories are also the 
 ├── 480p-h264/…
 ├── aac-stereo-a1/{init.mp4, seg-00001.m4s, …}     audio: {profile}-a{streamIndex}/
 ├── aac-stereo-a2/…
-├── trickplay/320/{index.json, sheet-0.jpg, …}     trickplay/{width}/
+├── trickplay/320/{sheet-0.jpg, sheet-1.jpg, …}    trickplay/{width}/; index.json is made on read
 └── transcript/…
 ```
 

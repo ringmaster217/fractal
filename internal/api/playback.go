@@ -187,7 +187,7 @@ func deliver(svc *delivery.Service, m mediaRequest,
 }
 
 // registerDelivery registers the manifest and segment methods (#185, #186,
-// #192, #193).
+// #192, #193) and those of trickplay (#190, #191, #197, #198).
 func registerDelivery(rt *Router, opts Options) {
 	svc := opts.Playback
 	for _, kind := range []struct {
@@ -210,8 +210,7 @@ func registerDelivery(rt *Router, opts Options) {
 				h.Set("Content-Type", "application/dash+xml")
 				h.Set("Cache-Control", "private, max-age=60, must-revalidate")
 				h.Set("X-Content-Type-Options", "nosniff")
-				sum := sha256.Sum256(body)
-				h.Set("ETag", `"`+base64.RawURLEncoding.EncodeToString(sum[:18])+`"`)
+				h.Set("ETag", contentTag(body))
 				http.ServeContent(w, r, "", modified, bytes.NewReader(body))
 				return served{}, nil
 			}), Bare())
@@ -236,5 +235,49 @@ func registerDelivery(rt *Router, opts Options) {
 				}
 				return sent, nil
 			}), Bare())
+
+		rt.Handle("GET", kind.prefix+"/trickplay/{width}/index.json", deliver(svc, mediaRequest{item: kind.item},
+			func(w http.ResponseWriter, r *http.Request, _ *delivery.Grant) (served, error) {
+				query := url.Values{}
+				if token := r.URL.Query().Get("token"); token != "" {
+					query.Set("token", token)
+				}
+				body, modified, err := svc.TrickplayIndex(r.Context(), r.PathValue(kind.item), kind.movie, r.PathValue("width"), query)
+				if err != nil {
+					return served{}, err
+				}
+				h := w.Header()
+				h.Set("Content-Type", "application/json")
+				h.Set("Cache-Control", "private, max-age=60, must-revalidate")
+				h.Set("X-Content-Type-Options", "nosniff")
+				h.Set("ETag", contentTag(body))
+				http.ServeContent(w, r, "", modified, bytes.NewReader(body))
+				return served{}, nil
+			}), Bare())
+
+		for _, extension := range []string{".jpg", ".webp"} {
+			rt.Handle("GET", kind.prefix+"/trickplay/{width}/sheet-{index}"+extension, deliver(svc, mediaRequest{item: kind.item},
+				func(w http.ResponseWriter, r *http.Request, _ *delivery.Grant) (served, error) {
+					f, err := svc.OpenSheet(r.Context(), r.PathValue(kind.item), kind.movie, r.PathValue("width"), r.PathValue("index"),
+						extension)
+					if err != nil {
+						return served{}, err
+					}
+					defer func() { _ = f.Close() }()
+					h := w.Header()
+					h.Set("Content-Type", f.ContentType)
+					h.Set("Cache-Control", "private, max-age=31536000, immutable")
+					h.Set("X-Content-Type-Options", "nosniff")
+					h.Set("ETag", `"`+strconv.FormatInt(f.Revision, 36)+"-"+strconv.FormatInt(f.Info.Size(), 36)+`"`)
+					http.ServeContent(w, r, "", f.Info.ModTime(), f.File)
+					return served{}, nil
+				}), Bare())
+		}
 	}
+}
+
+// contentTag is the ETag of a generated body.
+func contentTag(body []byte) string {
+	sum := sha256.Sum256(body)
+	return `"` + base64.RawURLEncoding.EncodeToString(sum[:18]) + `"`
 }

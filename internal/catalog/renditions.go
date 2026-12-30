@@ -42,6 +42,13 @@ func fillPlayback(ctx context.Context, q store.Querier, path string, playback ma
 	if err != nil {
 		return nil, err
 	}
+	sets, err := trickplaySets(ctx, q, path, ids)
+	if err != nil {
+		return nil, err
+	}
+	for id, info := range sets {
+		playback[id].Trickplay = info
+	}
 	newest := map[string]int64{}
 	for _, r := range rows {
 		p := playback[r.item]

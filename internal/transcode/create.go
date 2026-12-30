@@ -356,7 +356,15 @@ func covered(ctx context.Context, tx *sql.Tx, itemID string, t plannedTask) (boo
 			WHERE j.item_id = ? AND t.type = ? AND t.profile_id = ? AND t.stream_index = ? AND t.state IN (1, 2, 3)`,
 			itemID, int32(t.typ), t.profileID, t.stream)
 	}
-	// Tasks 31, 32 and 34 of plan.md look at what these leave behind.
+	if t.typ == fractalv1.TranscodeTask_TRICKPLAY {
+		current, err := trickplayCurrent(ctx, tx, itemID, t.spec.GetTrickplaySpec())
+		if err != nil || current {
+			return current, err
+		}
+		return exists(ctx, tx, `SELECT 1 FROM transcode_tasks t JOIN transcode_jobs j ON j.id = t.job_id
+			WHERE j.item_id = ? AND t.type = ? AND t.state IN (1, 2, 3)`, itemID, int32(t.typ))
+	}
+	// Tasks 32 and 34 of plan.md look at what these leave behind.
 	return exists(ctx, tx, `SELECT 1 FROM transcode_tasks t JOIN transcode_jobs j ON j.id = t.job_id
 		WHERE j.item_id = ? AND t.type = ? AND t.profile_id = ? AND t.stream_index = ? AND t.state IN (1, 2, 3, 4)`,
 		itemID, int32(t.typ), t.profileID, t.stream)

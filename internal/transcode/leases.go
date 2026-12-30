@@ -580,6 +580,13 @@ func (w *Workers) Complete(ctx context.Context, workerID, leaseID string, req *f
 ) (out *fractalv1.TranscodeTask, err error) {
 	result, typ, field := outputOf(req)
 	var replaced []outputDir
+	// Read before the transaction, which holds up every other write.
+	var sheets *trickplayOutput
+	if typ == fractalv1.TranscodeTask_TRICKPLAY {
+		if sheets, err = w.readTrickplay(ctx, workerID, leaseID); err != nil {
+			return nil, err
+		}
+	}
 	err = w.withLease(ctx, workerID, leaseID, func(tx *sql.Tx, h held, c *changes) error {
 		var (
 			taskType, leased, media, size int64
@@ -616,6 +623,19 @@ func (w *Workers) Complete(ctx context.Context, workerID, leaseID string, req *f
 			case *fractalv1.AudioRendition:
 				result.AudioRenditionOutput = info
 			}
+			var itemID string
+			if err := tx.QueryRowContext(ctx, "SELECT item_id FROM transcode_jobs WHERE id = ?", h.job).Scan(&itemID); err != nil {
+				return err
+			}
+			c.item(itemID)
+		}
+		if typ == fractalv1.TranscodeTask_TRICKPLAY {
+			old, err := w.storeTrickplay(ctx, tx, h, sheets)
+			if err != nil {
+				return err
+			}
+			// The first width stands for them all.
+			replaced, result.TrickplayOutput = old, sheets.sets[0]
 			var itemID string
 			if err := tx.QueryRowContext(ctx, "SELECT item_id FROM transcode_jobs WHERE id = ?", h.job).Scan(&itemID); err != nil {
 				return err

@@ -102,8 +102,10 @@ func represent(r rendition, m *media, query url.Values) (*Representation, error)
 	if !r.single {
 		out.SegmentTemplate = &segmentTemplate{
 			Timescale: timescale, Initialization: Address(name+"/init.mp4", query, r.revision),
-			Media: Address(name+"/seg-$Number%05d$.m4s", query, r.revision), StartNumber: 1, Timeline: segmentTimeline(r.durations),
+			Media: Address(name+"/seg-$Number%05d$.m4s", query, r.revision), StartNumber: 1,
 		}
+		timeline := segmentTimeline(r.durations)
+		out.SegmentTemplate.Timeline = &timeline
 		return out, nil
 	}
 	if len(m.segments) != len(r.durations) {
@@ -309,6 +311,14 @@ func (s *Service) Manifest(ctx context.Context, itemID string, movie bool, query
 		if at.After(modified) {
 			modified = at
 		}
+	}
+	images, at, err := s.trickplaySets(ctx, itemID, movie, query, duration)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	sets = append(sets, images...)
+	if at.After(modified) {
+		modified = at
 	}
 	for i, set := range sets {
 		set.ID = i

@@ -437,6 +437,11 @@ func (j *Jobs) ItemsDeleting(ctx context.Context, tx *sql.Tx, itemIDs []string) 
 	if err != nil {
 		return nil, err
 	}
+	sheets, err := dropTrickplay(ctx, tx, itemIDs)
+	if err != nil {
+		return nil, err
+	}
+	dirs = append(dirs, sheets...)
 	c.items = nil // the items are going: nothing to announce about them
 	return func(ctx context.Context) {
 		j.publish(ctx, c)
@@ -445,7 +450,7 @@ func (j *Jobs) ItemsDeleting(ctx context.Context, tx *sql.Tx, itemIDs []string) 
 }
 
 // ItemsMissing is a catalog.ItemsFunc: with deleteRenditionsOnSourceRemoval
-// on, the renditions of a file that has gone go too.
+// on, the renditions and trickplay of a file that has gone go too.
 func (j *Jobs) ItemsMissing(ctx context.Context, tx *sql.Tx, itemIDs []string) (func(context.Context), error) {
 	if !j.settings.Current().GetTranscoding().GetDeleteRenditionsOnSourceRemoval() {
 		return nil, nil
@@ -455,6 +460,11 @@ func (j *Jobs) ItemsMissing(ctx context.Context, tx *sql.Tx, itemIDs []string) (
 	if err != nil {
 		return nil, err
 	}
+	sheets, err := dropTrickplay(ctx, tx, itemIDs)
+	if err != nil {
+		return nil, err
+	}
+	dirs = append(dirs, sheets...)
 	for _, id := range itemIDs {
 		if err := refreshPlayback(ctx, tx, id, c); err != nil {
 			return nil, err

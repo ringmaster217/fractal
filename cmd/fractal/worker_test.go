@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -61,7 +64,14 @@ func testHandlers(mode string) func() worker.Handlers {
 				return nil, err
 			}
 			job.SetProgress(&fractalv1.Progress{Percent: 50})
-			if err := os.WriteFile(filepath.Join(dir, "320", "1.jpg"), []byte(fmt.Sprint(info.Size())), 0o644); err != nil {
+			// A sheet the server takes, with the size of the source after the
+			// picture, which a reader passes over.
+			var sheet bytes.Buffer
+			if err := jpeg.Encode(&sheet, image.NewGray(image.Rect(0, 0, 3200, 1800)), nil); err != nil {
+				return nil, err
+			}
+			fmt.Fprint(&sheet, "source:", info.Size())
+			if err := os.WriteFile(filepath.Join(dir, "320", "sheet-0.jpg"), sheet.Bytes(), 0o644); err != nil {
 				return nil, err
 			}
 			return &fractalv1.CompleteLeaseRequest{
@@ -187,9 +197,9 @@ func held(t *fractalv1.TranscodeTask) bool {
 // checkOutput looks for what the test task makes, where delivery would.
 func (s *workerServer) checkOutput(task *fractalv1.TranscodeTask) {
 	s.t.Helper()
-	got, err := os.ReadFile(filepath.Join(s.output, filepath.FromSlash(task.OutputPath), "320", "1.jpg"))
-	if err != nil || string(got) != fmt.Sprint(s.sourceBytes) {
-		s.t.Errorf("output %q, %v", got, err)
+	got, err := os.ReadFile(filepath.Join(s.output, filepath.FromSlash(task.OutputPath), "320", "sheet-0.jpg"))
+	if err != nil || !strings.HasSuffix(string(got), fmt.Sprint("source:", s.sourceBytes)) {
+		s.t.Errorf("output of %d bytes, %v", len(got), err)
 	}
 }
 

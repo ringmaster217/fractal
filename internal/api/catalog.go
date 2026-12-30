@@ -73,6 +73,11 @@ func registerMovies(rt *Router, opts Options) {
 			return svc.GetMovie(r.Context(), viewer(r), r.PathValue("movie"), getView(req.View))
 		})))
 
+	rt.Handle("GET", "/v1/movies/{movie}/trickplay", read(Unary(NoBody,
+		func(r *http.Request, _ *fractalv1.GetTrickplayRequest) (*fractalv1.TrickplayInfo, error) {
+			return svc.GetTrickplay(r.Context(), viewer(r), r.PathValue("movie"), true)
+		})))
+
 	rt.Handle("GET", "/v1/movies", read(Unary(NoBody,
 		func(r *http.Request, req *fractalv1.ListMoviesRequest) (*fractalv1.ListMoviesResponse, error) {
 			q, err := listQuery(r, catalog.MovieListSchema, req)
@@ -204,6 +209,11 @@ func registerEpisodes(rt *Router, opts Options) {
 		}))
 	rt.Handle("GET", collection+"/{episode}", get)
 	rt.Handle("GET", "/v1/episodes/{episode}", get)
+
+	rt.Handle("GET", "/v1/episodes/{episode}/trickplay", read(Unary(NoBody,
+		func(r *http.Request, _ *fractalv1.GetTrickplayRequest) (*fractalv1.TrickplayInfo, error) {
+			return svc.GetTrickplay(r.Context(), viewer(r), r.PathValue("episode"), false)
+		})))
 
 	rt.Handle("GET", collection, read(Unary(NoBody,
 		func(r *http.Request, req *fractalv1.ListEpisodesRequest) (*fractalv1.ListEpisodesResponse, error) {
