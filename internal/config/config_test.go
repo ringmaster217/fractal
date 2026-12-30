@@ -33,14 +33,16 @@ func parse(t *testing.T, args []string, vars map[string]string) Config {
 func TestDefaults(t *testing.T) {
 	got := parse(t, nil, map[string]string{"HOME": "/home/u"})
 	want := Config{
-		Listen:         ":8080",
-		DataDir:        "/home/u/.local/share/fractal",
-		FFmpegPath:     "ffmpeg",
-		FFprobePath:    "ffprobe",
-		WhisperCLIPath: "whisper-cli",
-		FpcalcPath:     "fpcalc",
-		LogLevel:       slog.LevelInfo,
-		LogFormat:      "text",
+		Listen:                  ":8080",
+		DataDir:                 "/home/u/.local/share/fractal",
+		FFmpegPath:              "ffmpeg",
+		FFprobePath:             "ffprobe",
+		WhisperCLIPath:          "whisper-cli",
+		FpcalcPath:              "fpcalc",
+		EventConnections:        200,
+		EventConnectionsPerUser: 10,
+		LogLevel:                slog.LevelInfo,
+		LogFormat:               "text",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
@@ -108,12 +110,14 @@ func wantAllSettings() Config {
 			netip.MustParsePrefix("192.168.1.1/32"),
 			netip.MustParsePrefix("::1/128"),
 		},
-		FFmpegPath:     "/opt/ffmpeg",
-		FFprobePath:    "/opt/ffprobe",
-		WhisperCLIPath: "/opt/whisper-cli",
-		FpcalcPath:     "/opt/fpcalc",
-		LogLevel:       slog.LevelDebug,
-		LogFormat:      "json",
+		FFmpegPath:              "/opt/ffmpeg",
+		FFprobePath:             "/opt/ffprobe",
+		WhisperCLIPath:          "/opt/whisper-cli",
+		FpcalcPath:              "/opt/fpcalc",
+		EventConnections:        200,
+		EventConnectionsPerUser: 10,
+		LogLevel:                slog.LevelDebug,
+		LogFormat:               "json",
 	}
 }
 

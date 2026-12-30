@@ -11,6 +11,7 @@ import (
 
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	"github.com/ringmaster217/fractal/internal/auth"
+	"github.com/ringmaster217/fractal/internal/events"
 	"github.com/ringmaster217/fractal/internal/fsaccess"
 	"github.com/ringmaster217/fractal/internal/operation"
 	"github.com/ringmaster217/fractal/internal/settings"
@@ -49,6 +50,8 @@ type Options struct {
 	// Replay remembers results by requestId. Nil: NewHandler makes one that keeps
 	// 10,000 results for 12 hours.
 	Replay *ReplayCache
+	// Events serves /v1/events:*. Nil: no such routes.
+	Events *events.Hub
 }
 
 // NewHandler returns the server's root handler.
@@ -78,6 +81,9 @@ func NewHandler(opts Options) http.Handler {
 		}
 		if opts.Filesystem != nil {
 			registerFilesystem(rt, opts)
+		}
+		if opts.Events != nil {
+			registerEvents(rt, opts)
 		}
 	}
 	return Root(opts, rt)

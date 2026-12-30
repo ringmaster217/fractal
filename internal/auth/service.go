@@ -42,6 +42,7 @@ type Service struct {
 
 	mu        sync.RWMutex
 	verifiers map[string]Verifier
+	watchers  []func(userID string)
 
 	// onVerify is called each time a password hash is checked. Tests count it.
 	onVerify func()

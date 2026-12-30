@@ -291,6 +291,7 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string, c Client) (*
 		return nil, err
 	}
 	if keep != nil {
+		s.changed("") // a session may have been revoked
 		return nil, keep
 	}
 	return s.tokens(key, u, result, sv, now, active)
@@ -298,6 +299,7 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string, c Client) (*
 
 // SignOut revokes a session.
 func (s *Service) SignOut(ctx context.Context, sessionID string) error {
+	defer s.changed("")
 	return s.db.Write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE id = ?", sessionID); err != nil {
 			return internal(err)
@@ -308,6 +310,7 @@ func (s *Service) SignOut(ctx context.Context, sessionID string) error {
 
 // SignOutAll revokes every session of a user.
 func (s *Service) SignOutAll(ctx context.Context, userID string) error {
+	defer s.changed(userID)
 	return s.db.Write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ?", userID); err != nil {
 			return internal(err)
@@ -424,6 +427,7 @@ func (s *Service) GetSession(ctx context.Context, userID, id string) (*Session, 
 // DeleteSession revokes a live session of the user, and with it its refresh
 // tokens. The rules for NOT_FOUND are those of GetSession.
 func (s *Service) DeleteSession(ctx context.Context, userID, id string) error {
+	defer s.changed(userID)
 	return s.db.Write(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE id = ? AND user_id = ? AND expire_time > ?",
 			id, userID, s.now().UnixMicro())

@@ -268,6 +268,7 @@ func (s *Service) GetAPIKey(ctx context.Context, userID, id string) (*APIKey, er
 
 // DeleteAPIKey deletes a key of the user; it stops working at once.
 func (s *Service) DeleteAPIKey(ctx context.Context, userID, id string) error {
+	defer s.changed(userID)
 	return s.db.Write(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, "DELETE FROM api_keys WHERE id = ? AND user_id = ?", id, userID)
 		if err != nil {

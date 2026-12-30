@@ -3575,6 +3575,8 @@ The split between lossy and reliable types is the core of the design: progress i
 
 Every frame carries a monotonic `sequence` scoped to the user. A bounded replay buffer (default 1000 events or 5 minutes) supports `?lastSequence=`. Reliable events replay; `PROGRESS` never does, because stale progress is worse than none. If the sequence has aged out, the server sends `EVENTS_DROPPED` with `SEQUENCE_EXPIRED` and the client resynchronises by re-listing.
 
+Replay covers the topics named in `topics` on the reconnecting request, so a client resumes with both parameters. A `sequence` is larger than any the server issued before a restart, so an old one is recognised as expired.
+
 The contract is **at-most-once with gap detection**. The client must be able to rebuild its state from REST at any time; the socket is an accelerator, never the source of truth.
 
 ### 11.7 Flow control

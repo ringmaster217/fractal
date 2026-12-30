@@ -16,6 +16,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/api"
 	"github.com/ringmaster217/fractal/internal/auth"
 	"github.com/ringmaster217/fractal/internal/config"
+	"github.com/ringmaster217/fractal/internal/events"
 	"github.com/ringmaster217/fractal/internal/fsaccess"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
 	"github.com/ringmaster217/fractal/internal/operation"
@@ -67,8 +68,26 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 	ops := operation.New(db, operation.Options{Log: log})
 	// The settings are created on the first start, with the seeded profiles.
 	settingsStarted := rd.Starting("settings")
+	// The hub checks credentials with the auth service, which is made below, as
+	// its settings come from the service that tells the hub of their changes.
+	var authSvc *auth.Service
+	hub := events.New(events.Options{
+		Log:                   log,
+		MaxConnections:        cfg.EventConnections,
+		MaxConnectionsPerUser: cfg.EventConnectionsPerUser,
+		Revalidate: func(ctx context.Context, p *auth.Principal) (*auth.Principal, error) {
+			return authSvc.Revalidate(ctx, p)
+		},
+	})
 	cfgSvc := settings.New(db, settings.Options{
-		Log: log, Seed: transcode.SeedProfiles, Check: checkSettings,
+		Log: log, Seed: transcode.SeedProfiles, Check: checkSettings, Events: hub,
+	})
+	authSvc = auth.New(db, auth.Options{Log: log, Settings: cfgSvc.AuthSettings})
+	authSvc.OnChange(hub.PrincipalChanged)
+	cfgSvc.OnChange(func(c settings.Change) {
+		if c.Touches("auth.allow_api_keys") {
+			hub.PrincipalChanged("")
+		}
 	})
 	profiles := transcode.NewProfiles(db, transcode.ProfileOptions{Settings: cfgSvc})
 	// Two hooks are not wired yet, as what they read does not exist:
@@ -79,7 +98,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 		Roots:            cfg.BrowseRoots,
 		StorageLocations: func(ctx context.Context) ([]fsaccess.StoragePath, error) { return locations.Paths(ctx) },
 	})
-	locations = storage.New(db, storage.Options{Settings: cfgSvc, FS: fsys, Log: log})
+	locations = storage.New(db, storage.Options{Settings: cfgSvc, FS: fsys, Log: log, Events: hub})
 	rd.Register(locations.Checks)
 
 	// No read or write timeout: media uploads and downloads can take a long
@@ -92,7 +111,8 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			UI:             webui.Handler(),
 			Readiness:      rd,
 			DB:             db,
-			Auth:           auth.New(db, auth.Options{Log: log, Settings: cfgSvc.AuthSettings}),
+			Auth:           authSvc,
+			Events:         hub,
 			Operations:     ops,
 			Settings:       cfgSvc,
 			Profiles:       profiles,
@@ -104,6 +124,13 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 		IdleTimeout:       2 * time.Minute,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
+	// The server's own shutdown does not wait for WebSockets.
+	shutdownHub := func() {
+		ctx, stop := context.WithTimeout(context.Background(), shutdownGrace)
+		defer stop()
+		hub.Shutdown(ctx)
+	}
+	srv.RegisterOnShutdown(shutdownHub)
 	if ready != nil {
 		ready(ln.Addr())
 	}
@@ -146,6 +173,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 	err = serveUntil(ctx, srv, ln, shutdownGrace, log)
 	cancel()
 	wg.Wait()
+	shutdownHub()
 	locations.Close()
 	// The requests are over: stop the operations that are left, and record them,
 	// before the database closes.

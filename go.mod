@@ -5,6 +5,7 @@ go 1.27.5
 ignore node_modules
 
 require (
+	github.com/coder/websocket v1.8.17
 	github.com/pressly/goose/v3 v3.29.0
 	golang.org/x/crypto v0.62.0
 	golang.org/x/sys v0.51.0

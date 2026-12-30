@@ -20,6 +20,7 @@ import (
 
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	"github.com/ringmaster217/fractal/internal/auth"
+	"github.com/ringmaster217/fractal/internal/events"
 	"github.com/ringmaster217/fractal/internal/fsaccess"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
 	"github.com/ringmaster217/fractal/internal/operation"
@@ -58,6 +59,7 @@ type authEnv struct {
 	h     http.Handler
 	ops   *operation.Runner
 	cfg   *settings.Service
+	hub   *events.Hub
 }
 
 type envOptions struct {
@@ -75,8 +77,21 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	t.Helper()
 	db := storetest.Open(t)
 	clock := &testClock{t: time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)}
+	var authSvc *auth.Service
+	hub := events.New(events.Options{
+		Log: eo.log, Coalesce: 10 * time.Millisecond,
+		Revalidate: func(ctx context.Context, p *auth.Principal) (*auth.Principal, error) {
+			return authSvc.Revalidate(ctx, p)
+		},
+	})
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		hub.Shutdown(ctx)
+	})
 	cfg := settings.New(db, settings.Options{
-		Log: eo.log, Now: clock.Now, Seed: transcode.SeedProfiles,
+		Events: hub,
+		Log:    eo.log, Now: clock.Now, Seed: transcode.SeedProfiles,
 		Check: func(ctx context.Context, q store.Querier, s *fractalv1.Settings) error {
 			if err := transcode.CheckDefaultProfiles(ctx, q, s); err != nil {
 				return err
@@ -99,6 +114,8 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 		// Cheap, so that the tests are fast even with the race detector.
 		Hash: auth.HashParams{Memory: 64, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32},
 	})
+	authSvc = svc
+	svc.OnChange(hub.PrincipalChanged)
 	ops := operation.New(db, operation.Options{Now: clock.Now, ProgressInterval: -1})
 	if err := ops.Open(t.Context()); err != nil {
 		t.Fatal(err)
@@ -117,7 +134,7 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 		Roots:            eo.browseRoots,
 		StorageLocations: func(ctx context.Context) ([]fsaccess.StoragePath, error) { return locations.Paths(ctx) },
 	})
-	locations = storage.New(db, storage.Options{Settings: cfg, FS: fsys, Log: eo.log, Now: clock.Now, Usage: eo.usage})
+	locations = storage.New(db, storage.Options{Settings: cfg, FS: fsys, Log: eo.log, Now: clock.Now, Usage: eo.usage, Events: hub})
 	if err := locations.Open(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +144,7 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	opts := Options{
 		Log: eo.log, DB: db, Auth: svc, Version: "1.2.3", Operations: ops, Settings: cfg, Profiles: profiles,
 		Storage: locations, Filesystem: fsys, FilesystemLimiter: NewRateLimiter(filesystemBurst, filesystemPerSecond, clock.Now),
-		Readiness: rd,
+		Readiness: rd, Events: hub,
 	}
 	rt := NewRouter()
 	registerServerInfo(rt, opts)
@@ -140,10 +157,11 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	registerTranscodeProfiles(rt, opts)
 	registerStorageLocations(rt, opts)
 	registerFilesystem(rt, opts)
+	registerEvents(rt, opts)
 	if eo.routes != nil {
 		eo.routes(rt, svc)
 	}
-	return &authEnv{t: t, db: db, svc: svc, clock: clock, h: Root(opts, rt), ops: ops, cfg: cfg}
+	return &authEnv{t: t, db: db, svc: svc, clock: clock, h: Root(opts, rt), ops: ops, cfg: cfg, hub: hub}
 }
 
 type response struct {

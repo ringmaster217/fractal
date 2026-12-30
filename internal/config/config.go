@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -26,8 +27,11 @@ type Config struct {
 	FFprobePath    string
 	WhisperCLIPath string
 	FpcalcPath     string
-	LogLevel       slog.Level
-	LogFormat      string // "text" or "json"
+	// The limits of the event WebSocket (spec 11.7).
+	EventConnections        int
+	EventConnectionsPerUser int
+	LogLevel                slog.Level
+	LogFormat               string // "text" or "json"
 }
 
 // Parse reads the configuration of "fractal serve". A flag wins over its
@@ -45,6 +49,9 @@ func Parse(args []string, lookupEnv func(string) (string, bool), out io.Writer) 
 		FpcalcPath:     "fpcalc",
 		LogLevel:       slog.LevelInfo,
 		LogFormat:      "text",
+
+		EventConnections:        200,
+		EventConnectionsPerUser: 10,
 	}
 
 	fs := flag.NewFlagSet("fractal serve", flag.ContinueOnError)
@@ -68,6 +75,8 @@ func Parse(args []string, lookupEnv func(string) (string, bool), out io.Writer) 
 	define("ffprobe-path", "ffprobe `program`", &stringValue{&cfg.FFprobePath, checkNotEmpty})
 	define("whisper-cli-path", "whisper.cpp `program`", &stringValue{&cfg.WhisperCLIPath, checkNotEmpty})
 	define("fpcalc-path", "Chromaprint fpcalc `program`", &stringValue{&cfg.FpcalcPath, checkNotEmpty})
+	define("event-connections", "most `number` of event WebSockets at once", &countValue{&cfg.EventConnections})
+	define("event-connections-per-user", "most `number` of event WebSockets of one user", &countValue{&cfg.EventConnectionsPerUser})
 	define("log-level", "minimum `level` to log: debug, info, warn or error", &levelValue{&cfg.LogLevel})
 	define("log-format", "log `format`: text or json", &stringValue{&cfg.LogFormat, checkLogFormat})
 
@@ -180,6 +189,25 @@ func (v *listValue[T]) Set(s string) error {
 		}
 		*v.dst = append(*v.dst, parsed)
 	}
+	return nil
+}
+
+// countValue is a flag holding a positive number.
+type countValue struct{ dst *int }
+
+func (v *countValue) String() string {
+	if v.dst == nil {
+		return ""
+	}
+	return strconv.Itoa(*v.dst)
+}
+
+func (v *countValue) Set(s string) error {
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 1 {
+		return errors.New("must be a number, 1 or more")
+	}
+	*v.dst = n
 	return nil
 }
 

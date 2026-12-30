@@ -19,6 +19,7 @@ import (
 
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	"github.com/ringmaster217/fractal/internal/api/codec"
+	"github.com/ringmaster217/fractal/internal/events"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
 	"github.com/ringmaster217/fractal/internal/store"
 )
@@ -34,6 +35,8 @@ type Options struct {
 	// Check validates what the settings refer to in other tables, inside the
 	// writing transaction, after the settings' own validation.
 	Check func(ctx context.Context, q store.Querier, s *fractalv1.Settings) error
+	// Events is told of each change. Nil tells nobody.
+	Events *events.Hub
 }
 
 // Service is the Settings singleton.
@@ -355,6 +358,10 @@ func (s *Service) Update(ctx context.Context, o UpdateOptions, fn func(tx *sql.T
 		// The paths only: never a value, which may be the TMDB key.
 		s.log.Info("settings updated", "paths", change.Paths)
 		s.notify(*change)
+		s.opts.Events.Publish(events.Event{
+			Topics: []string{events.TopicSettings}, Type: fractalv1.Event_RESOURCE_UPDATED,
+			ResourceType: "Settings", ResourceID: events.TopicSettings, Payload: result,
+		})
 	}
 	return result, nil
 }

@@ -10,10 +10,12 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	"github.com/ringmaster217/fractal/internal/api/codec"
+	"github.com/ringmaster217/fractal/internal/events"
 	"github.com/ringmaster217/fractal/internal/filter"
 	"github.com/ringmaster217/fractal/internal/fsaccess"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
@@ -32,6 +34,7 @@ type Options struct {
 	Now      func() time.Time // nil = time.Now
 	Interval time.Duration    // between health probes; 0 = 30s
 	Probe    ProbeFunc        // nil = Probe; tests replace it
+	Events   *events.Hub      // told of changes; nil tells nobody
 }
 
 // Usage is what one location holds.
@@ -53,6 +56,7 @@ type Service struct {
 	nowFn    func() time.Time
 	interval time.Duration
 	probe    ProbeFunc
+	events   *events.Hub
 
 	mu sync.Mutex // serialises Create, Update and Delete
 
@@ -77,7 +81,7 @@ type cached struct {
 func New(db *store.DB, opts Options) *Service {
 	s := &Service{
 		db: db, settings: opts.Settings, fs: opts.FS, usageFn: opts.Usage,
-		log: opts.Log, nowFn: opts.Now, interval: opts.Interval, probe: opts.Probe,
+		log: opts.Log, nowFn: opts.Now, interval: opts.Interval, probe: opts.Probe, events: opts.Events,
 		health: map[string]*cached{},
 	}
 	if s.log == nil {
@@ -176,6 +180,26 @@ func effective(available, reserved, pending int64) int64 {
 		return math.MinInt64
 	}
 	return n - pending
+}
+
+// announce publishes a change to a location. It reads it again, so call it
+// after the commit and without the locks.
+func (s *Service) announce(ctx context.Context, typ fractalv1.Event_Type, id string) {
+	if s.events == nil {
+		return
+	}
+	var payload proto.Message = &fractalv1.ResourceDeletedPayload{Id: id}
+	if typ != fractalv1.Event_RESOURCE_DELETED {
+		location, err := s.Get(context.WithoutCancel(ctx), id)
+		if err != nil {
+			return // deleted meanwhile, which is announced too
+		}
+		payload = location
+	}
+	s.events.Publish(events.Event{
+		Topics: []string{events.TopicStorageLocations}, Type: typ,
+		ResourceType: "StorageLocation", ResourceID: id, Payload: payload,
+	})
 }
 
 func errNotFound(id string) error { return apierr.NotFound("storage location %q not found", id) }

@@ -108,6 +108,9 @@ func (s *Service) probeOne(ctx context.Context, t target) {
 	h.probed, h.Health = true, found
 	s.healthMu.Unlock()
 
+	if changed && !first {
+		s.announce(ctx, fractalv1.Event_RESOURCE_UPDATED, t.id)
+	}
 	switch {
 	case found.State != fractalv1.StorageLocation_OK && changed:
 		s.log.Warn("storage location is not healthy", "id", t.id, "path", t.path, "state", found.State.String(), "error", found.Cause)
