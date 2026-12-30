@@ -41,7 +41,7 @@ const SKIPS: Record<string, string> = {
   SOURCE_TOO_LONG: 'Skipped: the source is too long for this.',
 };
 
-const TYPES: Record<TranscodeTask_Type, string> = {
+export const TASK_TYPES: Record<TranscodeTask_Type, string> = {
   [TranscodeTask_Type.TYPE_UNSPECIFIED]: 'Task',
   [TranscodeTask_Type.RENDITION]: 'Video',
   [TranscodeTask_Type.AUDIO_RENDITION]: 'Audio',
@@ -51,7 +51,7 @@ const TYPES: Record<TranscodeTask_Type, string> = {
 };
 
 export function taskName(task: TranscodeTask): string {
-  const type = TYPES[task.type];
+  const type = TASK_TYPES[task.type];
   const profile = task.profileDisplayName || task.profileId;
   if (!profile) {
     return type;

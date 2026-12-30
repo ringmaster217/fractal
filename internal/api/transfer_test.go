@@ -321,6 +321,13 @@ func TestExportImport(t *testing.T) {
 	if !slices.ContainsFunc(imp.UnmatchedSamples, func(s string) bool { return strings.Contains(s, "userIdMapping") }) {
 		t.Errorf("unmapped: %v", imp)
 	}
+	if !slices.ContainsFunc(imp.Users, func(u *fractalv1.ImportUser) bool {
+		return u.Outcome == fractalv1.ImportUser_UNMATCHED && u.ArchiveUserId != "" && u.Username != "" && u.LocalUserId == ""
+	}) || !slices.ContainsFunc(imp.Users, func(u *fractalv1.ImportUser) bool {
+		return u.Outcome == fractalv1.ImportUser_CREATED && u.Username == "mary" && u.LocalUserId != ""
+	}) {
+		t.Errorf("accounts: %v", imp.Users)
+	}
 	c.errStatus(c.get(myStates+"/"+movie3, c.token), 404, "NOT_FOUND") // not given to someone by name
 
 	list := decode(b.authEnv, b.get("/v1/imports?pageSize=2", b.token), &fractalv1.ListImportsResponse{})

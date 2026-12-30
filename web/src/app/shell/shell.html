@@ -97,6 +97,9 @@
       <app-search-box />
     }
     <div class="flex-1"></div>
+    @if (manages()) {
+      <app-health-dot />
+    }
     @if (server.info(); as info) {
       <span class="font-mono text-[11px] text-muted max-sm:hidden">{{ info.version }}</span>
     }

@@ -256,6 +256,58 @@ func (Import_State) EnumDescriptor() ([]byte, []int) {
 	return file_fractal_v1_export_proto_rawDescGZIP(), []int{1, 1}
 }
 
+type ImportUser_Outcome int32
+
+const (
+	ImportUser_OUTCOME_UNSPECIFIED ImportUser_Outcome = 0
+	ImportUser_MATCHED             ImportUser_Outcome = 1 // its records go to local_user_id
+	ImportUser_CREATED             ImportUser_Outcome = 2 // the USERS scope makes the account
+	ImportUser_UNMATCHED           ImportUser_Outcome = 3 // nothing of it is imported unless it is mapped
+)
+
+// Enum value maps for ImportUser_Outcome.
+var (
+	ImportUser_Outcome_name = map[int32]string{
+		0: "OUTCOME_UNSPECIFIED",
+		1: "MATCHED",
+		2: "CREATED",
+		3: "UNMATCHED",
+	}
+	ImportUser_Outcome_value = map[string]int32{
+		"OUTCOME_UNSPECIFIED": 0,
+		"MATCHED":             1,
+		"CREATED":             2,
+		"UNMATCHED":           3,
+	}
+)
+
+func (x ImportUser_Outcome) Enum() *ImportUser_Outcome {
+	p := new(ImportUser_Outcome)
+	*p = x
+	return p
+}
+
+func (x ImportUser_Outcome) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ImportUser_Outcome) Descriptor() protoreflect.EnumDescriptor {
+	return file_fractal_v1_export_proto_enumTypes[4].Descriptor()
+}
+
+func (ImportUser_Outcome) Type() protoreflect.EnumType {
+	return &file_fractal_v1_export_proto_enumTypes[4]
+}
+
+func (x ImportUser_Outcome) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ImportUser_Outcome.Descriptor instead.
+func (ImportUser_Outcome) EnumDescriptor() ([]byte, []int) {
+	return file_fractal_v1_export_proto_rawDescGZIP(), []int{2, 0}
+}
+
 type Export struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Id      string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"` // ex_
@@ -434,8 +486,10 @@ type Import struct {
 	CreatedByUserId  string                 `protobuf:"bytes,14,opt,name=created_by_user_id,json=createdByUserId,proto3" json:"created_by_user_id,omitempty"`
 	CreateTime       *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
 	CompleteTime     *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=complete_time,json=completeTime,proto3" json:"complete_time,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The accounts whose records the import reads (§7.10).
+	Users         []*ImportUser `protobuf:"bytes,17,rep,name=users,proto3" json:"users,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Import) Reset() {
@@ -580,6 +634,82 @@ func (x *Import) GetCompleteTime() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Import) GetUsers() []*ImportUser {
+	if x != nil {
+		return x.Users
+	}
+	return nil
+}
+
+// An account of an archive, and whom it is here.
+type ImportUser struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ArchiveUserId string                 `protobuf:"bytes,1,opt,name=archive_user_id,json=archiveUserId,proto3" json:"archive_user_id,omitempty"`
+	Username      string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
+	Outcome       ImportUser_Outcome     `protobuf:"varint,3,opt,name=outcome,proto3,enum=fractal.v1.ImportUser_Outcome" json:"outcome,omitempty"`
+	LocalUserId   string                 `protobuf:"bytes,4,opt,name=local_user_id,json=localUserId,proto3" json:"local_user_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportUser) Reset() {
+	*x = ImportUser{}
+	mi := &file_fractal_v1_export_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportUser) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportUser) ProtoMessage() {}
+
+func (x *ImportUser) ProtoReflect() protoreflect.Message {
+	mi := &file_fractal_v1_export_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportUser.ProtoReflect.Descriptor instead.
+func (*ImportUser) Descriptor() ([]byte, []int) {
+	return file_fractal_v1_export_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ImportUser) GetArchiveUserId() string {
+	if x != nil {
+		return x.ArchiveUserId
+	}
+	return ""
+}
+
+func (x *ImportUser) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *ImportUser) GetOutcome() ImportUser_Outcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return ImportUser_OUTCOME_UNSPECIFIED
+}
+
+func (x *ImportUser) GetLocalUserId() string {
+	if x != nil {
+		return x.LocalUserId
+	}
+	return ""
+}
+
 // CreateExport (#51): POST /v1/exports, body: export.
 // Returns Operation (metadata ExportMetadata, response Export).
 type CreateExportRequest struct {
@@ -592,7 +722,7 @@ type CreateExportRequest struct {
 
 func (x *CreateExportRequest) Reset() {
 	*x = CreateExportRequest{}
-	mi := &file_fractal_v1_export_proto_msgTypes[2]
+	mi := &file_fractal_v1_export_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -604,7 +734,7 @@ func (x *CreateExportRequest) String() string {
 func (*CreateExportRequest) ProtoMessage() {}
 
 func (x *CreateExportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fractal_v1_export_proto_msgTypes[2]
+	mi := &file_fractal_v1_export_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -617,7 +747,7 @@ func (x *CreateExportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateExportRequest.ProtoReflect.Descriptor instead.
 func (*CreateExportRequest) Descriptor() ([]byte, []int) {
-	return file_fractal_v1_export_proto_rawDescGZIP(), []int{2}
+	return file_fractal_v1_export_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *CreateExportRequest) GetExport() *Export {
@@ -643,7 +773,7 @@ type ExportMetadata struct {
 
 func (x *ExportMetadata) Reset() {
 	*x = ExportMetadata{}
-	mi := &file_fractal_v1_export_proto_msgTypes[3]
+	mi := &file_fractal_v1_export_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -655,7 +785,7 @@ func (x *ExportMetadata) String() string {
 func (*ExportMetadata) ProtoMessage() {}
 
 func (x *ExportMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_fractal_v1_export_proto_msgTypes[3]
+	mi := &file_fractal_v1_export_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -668,7 +798,7 @@ func (x *ExportMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportMetadata.ProtoReflect.Descriptor instead.
 func (*ExportMetadata) Descriptor() ([]byte, []int) {
-	return file_fractal_v1_export_proto_rawDescGZIP(), []int{3}
+	return file_fractal_v1_export_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ExportMetadata) GetExportId() string {
@@ -688,7 +818,7 @@ type GetExportRequest struct {
 
 func (x *GetExportRequest) Reset() {
 	*x = GetExportRequest{}
-	mi := &file_fractal_v1_export_proto_msgTypes[4]
+	mi := &file_fractal_v1_export_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -700,7 +830,7 @@ func (x *GetExportRequest) String() string {
 func (*GetExportRequest) ProtoMessage() {}
 
 func (x *GetExportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fractal_v1_export_proto_msgTypes[4]
+	mi := &file_fractal_v1_export_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -713,7 +843,7 @@ func (x *GetExportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetExportRequest.ProtoReflect.Descriptor instead.
 func (*GetExportRequest) Descriptor() ([]byte, []int) {
-	return file_fractal_v1_export_proto_rawDescGZIP(), []int{4}
+	return file_fractal_v1_export_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *GetExportRequest) GetId() string {
@@ -736,7 +866,7 @@ type ListExportsRequest struct {
 
 func (x *ListExportsRequest) Reset() {
 	*x = ListExportsRequest{}
-	mi := &file_fractal_v1_export_proto_msgTypes[5]
+	mi := &file_fractal_v1_export_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -748,7 +878,7 @@ func (x *ListExportsRequest) String() string {
 func (*ListExportsRequest) ProtoMessage() {}
 
 func (x *ListExportsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fractal_v1_export_proto_msgTypes[5]
+	mi := &file_fractal_v1_export_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -761,7 +891,7 @@ func (x *ListExportsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListExportsRequest.ProtoReflect.Descriptor instead.
 func (*ListExportsRequest) Descriptor() ([]byte, []int) {
-	return file_fractal_v1_export_proto_rawDescGZIP(), []int{5}
+	return file_fractal_v1_export_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ListExportsRequest) GetPageSize() int32 {
@@ -803,7 +933,7 @@ type ListExportsResponse struct {
 
 func (x *ListExportsResponse) Reset() {
 	*x = ListExportsResponse{}
-	mi := &file_fractal_v1_export_proto_msgTypes[6]
+	mi := &file_fractal_v1_export_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -815,7 +945,7 @@ func (x *ListExportsResponse) String() string {
 func (*ListExportsResponse) ProtoMessage() {}
 
 func (x *ListExportsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fractal_v1_export_proto_msgTypes[6]
+	mi := &file_fractal_v1_export_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -828,7 +958,7 @@ func (x *ListExportsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListExportsResponse.ProtoReflect.Descriptor instead.
 func (*ListExportsResponse) Descriptor() ([]byte, []int) {
-	return file_fractal_v1_export_proto_rawDescGZIP(), []int{6}
+	return file_fractal_v1_export_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ListExportsResponse) GetExports() []*Export {
@@ -862,7 +992,7 @@ type DeleteExportRequest struct {
 
 func (x *DeleteExportRequest) Reset() {
 	*x = DeleteExportRequest{}
-	mi := &file_fractal_v1_export_proto_msgTypes[7]
+	mi := &file_fractal_v1_export_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -874,7 +1004,7 @@ func (x *DeleteExportRequest) String() string {
 func (*DeleteExportRequest) ProtoMessage() {}
 
 func (x *DeleteExportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fractal_v1_export_proto_msgTypes[7]
+	mi := &file_fractal_v1_export_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -887,7 +1017,7 @@ func (x *DeleteExportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteExportRequest.ProtoReflect.Descriptor instead.
 func (*DeleteExportRequest) Descriptor() ([]byte, []int) {
-	return file_fractal_v1_export_proto_rawDescGZIP(), []int{7}
+	return file_fractal_v1_export_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *DeleteExportRequest) GetId() string {
@@ -907,7 +1037,7 @@ type ExportUserDataRequest struct {
 
 func (x *ExportUserDataRequest) Reset() {
 	*x = ExportUserDataRequest{}
-	mi := &file_fractal_v1_export_proto_msgTypes[8]
+	mi := &file_fractal_v1_export_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -919,7 +1049,7 @@ func (x *ExportUserDataRequest) String() string {
 func (*ExportUserDataRequest) ProtoMessage() {}
 
 func (x *ExportUserDataRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fractal_v1_export_proto_msgTypes[8]
+	mi := &file_fractal_v1_export_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -932,7 +1062,7 @@ func (x *ExportUserDataRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportUserDataRequest.ProtoReflect.Descriptor instead.
 func (*ExportUserDataRequest) Descriptor() ([]byte, []int) {
-	return file_fractal_v1_export_proto_rawDescGZIP(), []int{8}
+	return file_fractal_v1_export_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ExportUserDataRequest) GetId() string {
@@ -953,7 +1083,7 @@ type CreateImportRequest struct {
 
 func (x *CreateImportRequest) Reset() {
 	*x = CreateImportRequest{}
-	mi := &file_fractal_v1_export_proto_msgTypes[9]
+	mi := &file_fractal_v1_export_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -965,7 +1095,7 @@ func (x *CreateImportRequest) String() string {
 func (*CreateImportRequest) ProtoMessage() {}
 
 func (x *CreateImportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fractal_v1_export_proto_msgTypes[9]
+	mi := &file_fractal_v1_export_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -978,7 +1108,7 @@ func (x *CreateImportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateImportRequest.ProtoReflect.Descriptor instead.
 func (*CreateImportRequest) Descriptor() ([]byte, []int) {
-	return file_fractal_v1_export_proto_rawDescGZIP(), []int{9}
+	return file_fractal_v1_export_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *CreateImportRequest) GetImportRecord() *Import {
@@ -1000,7 +1130,7 @@ type ImportMetadata struct {
 
 func (x *ImportMetadata) Reset() {
 	*x = ImportMetadata{}
-	mi := &file_fractal_v1_export_proto_msgTypes[10]
+	mi := &file_fractal_v1_export_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1012,7 +1142,7 @@ func (x *ImportMetadata) String() string {
 func (*ImportMetadata) ProtoMessage() {}
 
 func (x *ImportMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_fractal_v1_export_proto_msgTypes[10]
+	mi := &file_fractal_v1_export_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1025,7 +1155,7 @@ func (x *ImportMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportMetadata.ProtoReflect.Descriptor instead.
 func (*ImportMetadata) Descriptor() ([]byte, []int) {
-	return file_fractal_v1_export_proto_rawDescGZIP(), []int{10}
+	return file_fractal_v1_export_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ImportMetadata) GetImportId() string {
@@ -1066,7 +1196,7 @@ type GetImportRequest struct {
 
 func (x *GetImportRequest) Reset() {
 	*x = GetImportRequest{}
-	mi := &file_fractal_v1_export_proto_msgTypes[11]
+	mi := &file_fractal_v1_export_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1078,7 +1208,7 @@ func (x *GetImportRequest) String() string {
 func (*GetImportRequest) ProtoMessage() {}
 
 func (x *GetImportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fractal_v1_export_proto_msgTypes[11]
+	mi := &file_fractal_v1_export_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1091,7 +1221,7 @@ func (x *GetImportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetImportRequest.ProtoReflect.Descriptor instead.
 func (*GetImportRequest) Descriptor() ([]byte, []int) {
-	return file_fractal_v1_export_proto_rawDescGZIP(), []int{11}
+	return file_fractal_v1_export_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *GetImportRequest) GetId() string {
@@ -1114,7 +1244,7 @@ type ListImportsRequest struct {
 
 func (x *ListImportsRequest) Reset() {
 	*x = ListImportsRequest{}
-	mi := &file_fractal_v1_export_proto_msgTypes[12]
+	mi := &file_fractal_v1_export_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1126,7 +1256,7 @@ func (x *ListImportsRequest) String() string {
 func (*ListImportsRequest) ProtoMessage() {}
 
 func (x *ListImportsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fractal_v1_export_proto_msgTypes[12]
+	mi := &file_fractal_v1_export_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1139,7 +1269,7 @@ func (x *ListImportsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListImportsRequest.ProtoReflect.Descriptor instead.
 func (*ListImportsRequest) Descriptor() ([]byte, []int) {
-	return file_fractal_v1_export_proto_rawDescGZIP(), []int{12}
+	return file_fractal_v1_export_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ListImportsRequest) GetPageSize() int32 {
@@ -1181,7 +1311,7 @@ type ListImportsResponse struct {
 
 func (x *ListImportsResponse) Reset() {
 	*x = ListImportsResponse{}
-	mi := &file_fractal_v1_export_proto_msgTypes[13]
+	mi := &file_fractal_v1_export_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1193,7 +1323,7 @@ func (x *ListImportsResponse) String() string {
 func (*ListImportsResponse) ProtoMessage() {}
 
 func (x *ListImportsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fractal_v1_export_proto_msgTypes[13]
+	mi := &file_fractal_v1_export_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1206,7 +1336,7 @@ func (x *ListImportsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListImportsResponse.ProtoReflect.Descriptor instead.
 func (*ListImportsResponse) Descriptor() ([]byte, []int) {
-	return file_fractal_v1_export_proto_rawDescGZIP(), []int{13}
+	return file_fractal_v1_export_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ListImportsResponse) GetImports() []*Import {
@@ -1279,7 +1409,7 @@ const file_fractal_v1_export_proto_rawDesc = "" +
 	"\tSUCCEEDED\x10\x02\x12\n" +
 	"\n" +
 	"\x06FAILED\x10\x03\x12\v\n" +
-	"\aEXPIRED\x10\x04\"\xcb\b\n" +
+	"\aEXPIRED\x10\x04\"\xff\b\n" +
 	"\x06Import\x12\x14\n" +
 	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\bR\x02id\x12#\n" +
 	"\n" +
@@ -1299,7 +1429,8 @@ const file_fractal_v1_export_proto_rawDesc = "" +
 	"\x12created_by_user_id\x18\x0e \x01(\tB\x04\xe2A\x01\x03R\x0fcreatedByUserId\x12A\n" +
 	"\vcreate_time\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\n" +
 	"createTime\x12E\n" +
-	"\rcomplete_time\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\fcompleteTime\x1a@\n" +
+	"\rcomplete_time\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\fcompleteTime\x122\n" +
+	"\x05users\x18\x11 \x03(\v2\x16.fractal.v1.ImportUserB\x04\xe2A\x01\x03R\x05users\x1a@\n" +
 	"\x12UserIdMappingEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a?\n" +
@@ -1315,7 +1446,18 @@ const file_fractal_v1_export_proto_rawDesc = "" +
 	"\aRUNNING\x10\x01\x12\r\n" +
 	"\tSUCCEEDED\x10\x02\x12\n" +
 	"\n" +
-	"\x06FAILED\x10\x03\"f\n" +
+	"\x06FAILED\x10\x03\"\xfb\x01\n" +
+	"\n" +
+	"ImportUser\x12&\n" +
+	"\x0farchive_user_id\x18\x01 \x01(\tR\rarchiveUserId\x12\x1a\n" +
+	"\busername\x18\x02 \x01(\tR\busername\x128\n" +
+	"\aoutcome\x18\x03 \x01(\x0e2\x1e.fractal.v1.ImportUser.OutcomeR\aoutcome\x12\"\n" +
+	"\rlocal_user_id\x18\x04 \x01(\tR\vlocalUserId\"K\n" +
+	"\aOutcome\x12\x17\n" +
+	"\x13OUTCOME_UNSPECIFIED\x10\x00\x12\v\n" +
+	"\aMATCHED\x10\x01\x12\v\n" +
+	"\aCREATED\x10\x02\x12\r\n" +
+	"\tUNMATCHED\x10\x03\"f\n" +
 	"\x13CreateExportRequest\x12*\n" +
 	"\x06export\x18\x01 \x01(\v2\x12.fractal.v1.ExportR\x06export\x12#\n" +
 	"\rvalidate_only\x18\x02 \x01(\bR\fvalidateOnly\"-\n" +
@@ -1376,58 +1518,62 @@ func file_fractal_v1_export_proto_rawDescGZIP() []byte {
 	return file_fractal_v1_export_proto_rawDescData
 }
 
-var file_fractal_v1_export_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_fractal_v1_export_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_fractal_v1_export_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
+var file_fractal_v1_export_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_fractal_v1_export_proto_goTypes = []any{
 	(Export_Scope)(0),             // 0: fractal.v1.Export.Scope
 	(Export_State)(0),             // 1: fractal.v1.Export.State
 	(Import_Mode)(0),              // 2: fractal.v1.Import.Mode
 	(Import_State)(0),             // 3: fractal.v1.Import.State
-	(*Export)(nil),                // 4: fractal.v1.Export
-	(*Import)(nil),                // 5: fractal.v1.Import
-	(*CreateExportRequest)(nil),   // 6: fractal.v1.CreateExportRequest
-	(*ExportMetadata)(nil),        // 7: fractal.v1.ExportMetadata
-	(*GetExportRequest)(nil),      // 8: fractal.v1.GetExportRequest
-	(*ListExportsRequest)(nil),    // 9: fractal.v1.ListExportsRequest
-	(*ListExportsResponse)(nil),   // 10: fractal.v1.ListExportsResponse
-	(*DeleteExportRequest)(nil),   // 11: fractal.v1.DeleteExportRequest
-	(*ExportUserDataRequest)(nil), // 12: fractal.v1.ExportUserDataRequest
-	(*CreateImportRequest)(nil),   // 13: fractal.v1.CreateImportRequest
-	(*ImportMetadata)(nil),        // 14: fractal.v1.ImportMetadata
-	(*GetImportRequest)(nil),      // 15: fractal.v1.GetImportRequest
-	(*ListImportsRequest)(nil),    // 16: fractal.v1.ListImportsRequest
-	(*ListImportsResponse)(nil),   // 17: fractal.v1.ListImportsResponse
-	nil,                           // 18: fractal.v1.Export.RecordCountsEntry
-	nil,                           // 19: fractal.v1.Import.UserIdMappingEntry
-	nil,                           // 20: fractal.v1.Import.RecordCountsEntry
-	(*status.Status)(nil),         // 21: google.rpc.Status
-	(*timestamppb.Timestamp)(nil), // 22: google.protobuf.Timestamp
+	(ImportUser_Outcome)(0),       // 4: fractal.v1.ImportUser.Outcome
+	(*Export)(nil),                // 5: fractal.v1.Export
+	(*Import)(nil),                // 6: fractal.v1.Import
+	(*ImportUser)(nil),            // 7: fractal.v1.ImportUser
+	(*CreateExportRequest)(nil),   // 8: fractal.v1.CreateExportRequest
+	(*ExportMetadata)(nil),        // 9: fractal.v1.ExportMetadata
+	(*GetExportRequest)(nil),      // 10: fractal.v1.GetExportRequest
+	(*ListExportsRequest)(nil),    // 11: fractal.v1.ListExportsRequest
+	(*ListExportsResponse)(nil),   // 12: fractal.v1.ListExportsResponse
+	(*DeleteExportRequest)(nil),   // 13: fractal.v1.DeleteExportRequest
+	(*ExportUserDataRequest)(nil), // 14: fractal.v1.ExportUserDataRequest
+	(*CreateImportRequest)(nil),   // 15: fractal.v1.CreateImportRequest
+	(*ImportMetadata)(nil),        // 16: fractal.v1.ImportMetadata
+	(*GetImportRequest)(nil),      // 17: fractal.v1.GetImportRequest
+	(*ListImportsRequest)(nil),    // 18: fractal.v1.ListImportsRequest
+	(*ListImportsResponse)(nil),   // 19: fractal.v1.ListImportsResponse
+	nil,                           // 20: fractal.v1.Export.RecordCountsEntry
+	nil,                           // 21: fractal.v1.Import.UserIdMappingEntry
+	nil,                           // 22: fractal.v1.Import.RecordCountsEntry
+	(*status.Status)(nil),         // 23: google.rpc.Status
+	(*timestamppb.Timestamp)(nil), // 24: google.protobuf.Timestamp
 }
 var file_fractal_v1_export_proto_depIdxs = []int32{
 	0,  // 0: fractal.v1.Export.scopes:type_name -> fractal.v1.Export.Scope
 	1,  // 1: fractal.v1.Export.state:type_name -> fractal.v1.Export.State
-	18, // 2: fractal.v1.Export.record_counts:type_name -> fractal.v1.Export.RecordCountsEntry
-	21, // 3: fractal.v1.Export.error:type_name -> google.rpc.Status
-	22, // 4: fractal.v1.Export.create_time:type_name -> google.protobuf.Timestamp
-	22, // 5: fractal.v1.Export.complete_time:type_name -> google.protobuf.Timestamp
-	22, // 6: fractal.v1.Export.expire_time:type_name -> google.protobuf.Timestamp
+	20, // 2: fractal.v1.Export.record_counts:type_name -> fractal.v1.Export.RecordCountsEntry
+	23, // 3: fractal.v1.Export.error:type_name -> google.rpc.Status
+	24, // 4: fractal.v1.Export.create_time:type_name -> google.protobuf.Timestamp
+	24, // 5: fractal.v1.Export.complete_time:type_name -> google.protobuf.Timestamp
+	24, // 6: fractal.v1.Export.expire_time:type_name -> google.protobuf.Timestamp
 	2,  // 7: fractal.v1.Import.mode:type_name -> fractal.v1.Import.Mode
 	0,  // 8: fractal.v1.Import.scopes:type_name -> fractal.v1.Export.Scope
-	19, // 9: fractal.v1.Import.user_id_mapping:type_name -> fractal.v1.Import.UserIdMappingEntry
+	21, // 9: fractal.v1.Import.user_id_mapping:type_name -> fractal.v1.Import.UserIdMappingEntry
 	3,  // 10: fractal.v1.Import.state:type_name -> fractal.v1.Import.State
-	20, // 11: fractal.v1.Import.record_counts:type_name -> fractal.v1.Import.RecordCountsEntry
-	21, // 12: fractal.v1.Import.error:type_name -> google.rpc.Status
-	22, // 13: fractal.v1.Import.create_time:type_name -> google.protobuf.Timestamp
-	22, // 14: fractal.v1.Import.complete_time:type_name -> google.protobuf.Timestamp
-	4,  // 15: fractal.v1.CreateExportRequest.export:type_name -> fractal.v1.Export
-	4,  // 16: fractal.v1.ListExportsResponse.exports:type_name -> fractal.v1.Export
-	5,  // 17: fractal.v1.CreateImportRequest.import_record:type_name -> fractal.v1.Import
-	5,  // 18: fractal.v1.ListImportsResponse.imports:type_name -> fractal.v1.Import
-	19, // [19:19] is the sub-list for method output_type
-	19, // [19:19] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	22, // 11: fractal.v1.Import.record_counts:type_name -> fractal.v1.Import.RecordCountsEntry
+	23, // 12: fractal.v1.Import.error:type_name -> google.rpc.Status
+	24, // 13: fractal.v1.Import.create_time:type_name -> google.protobuf.Timestamp
+	24, // 14: fractal.v1.Import.complete_time:type_name -> google.protobuf.Timestamp
+	7,  // 15: fractal.v1.Import.users:type_name -> fractal.v1.ImportUser
+	4,  // 16: fractal.v1.ImportUser.outcome:type_name -> fractal.v1.ImportUser.Outcome
+	5,  // 17: fractal.v1.CreateExportRequest.export:type_name -> fractal.v1.Export
+	5,  // 18: fractal.v1.ListExportsResponse.exports:type_name -> fractal.v1.Export
+	6,  // 19: fractal.v1.CreateImportRequest.import_record:type_name -> fractal.v1.Import
+	6,  // 20: fractal.v1.ListImportsResponse.imports:type_name -> fractal.v1.Import
+	21, // [21:21] is the sub-list for method output_type
+	21, // [21:21] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_fractal_v1_export_proto_init() }
@@ -1435,15 +1581,15 @@ func file_fractal_v1_export_proto_init() {
 	if File_fractal_v1_export_proto != nil {
 		return
 	}
-	file_fractal_v1_export_proto_msgTypes[6].OneofWrappers = []any{}
-	file_fractal_v1_export_proto_msgTypes[13].OneofWrappers = []any{}
+	file_fractal_v1_export_proto_msgTypes[7].OneofWrappers = []any{}
+	file_fractal_v1_export_proto_msgTypes[14].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fractal_v1_export_proto_rawDesc), len(file_fractal_v1_export_proto_rawDesc)),
-			NumEnums:      4,
-			NumMessages:   17,
+			NumEnums:      5,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

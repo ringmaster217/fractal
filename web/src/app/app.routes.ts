@@ -20,6 +20,8 @@ const storageList = () => import('./pages/admin/storage-list').then((m) => m.Sto
 const streams = () => import('./pages/admin/streams').then((m) => m.Streams);
 const users = () => import('./pages/admin/users').then((m) => m.Users);
 const settings = () => import('./pages/admin/settings').then((m) => m.SettingsPage);
+const health = () => import('./pages/admin/health').then((m) => m.HealthPage);
+const exportPage = () => import('./pages/admin/export').then((m) => m.ExportPage);
 const apiKeys = () => import('./pages/admin/api-keys').then((m) => m.ApiKeys);
 
 /** The pages that exist, by the path the panel lists them at. */
@@ -35,6 +37,8 @@ const BUILT: Record<string, Pick<Route, 'loadComponent' | 'data' | 'canDeactivat
   'admin/streams': { loadComponent: streams },
   'admin/users': { loadComponent: users },
   'admin/api-keys': { loadComponent: apiKeys },
+  'admin/health': { loadComponent: health },
+  'admin/export': { loadComponent: exportPage },
   'admin/settings': {
     loadComponent: settings,
     canDeactivate: [(page: { mayLeave: () => boolean | Promise<boolean> }) => page.mayLeave()],

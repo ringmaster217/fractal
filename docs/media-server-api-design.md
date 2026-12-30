@@ -2702,6 +2702,22 @@ message Import {
   string created_by_user_id = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
   google.protobuf.Timestamp create_time = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
   google.protobuf.Timestamp complete_time = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The accounts whose records the import reads.
+  repeated ImportUser users = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// An account of an archive, and whom it is here.
+message ImportUser {
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    MATCHED = 1;   // its records go to local_user_id
+    CREATED = 2;   // the USERS scope makes the account
+    UNMATCHED = 3; // nothing of it is imported unless it is mapped
+  }
+  string archive_user_id = 1;
+  string username = 2;
+  Outcome outcome = 3;
+  string local_user_id = 4;
 }
 ```
 
@@ -2737,7 +2753,7 @@ An archive whose `format_version` implies a different major API version is rejec
 
 **Credentials** (`includeCredentials`) are password hashes, API key hashes, the TMDB key, and worker registration and pool token hashes.
 
-**Users** are matched by `userIdMapping`, else by an equal ID, and never by name. With the `USERS` scope one that matches nobody is created, unless its username is taken, which is reported for mapping. A created account without a password hash has none until it is given one. An imported owner becomes an `ADMIN`, and only the destination's owner may import into the owner's account.
+**Users** are matched by `userIdMapping`, else by an equal ID, and never by name. `Import.users` lists each account whose records the import read and what became of it, so a client can offer a mapping after a `validateOnly` run. With the `USERS` scope one that matches nobody is created, unless its username is taken, which is reported for mapping. A created account without a password hash has none until it is given one. An imported owner becomes an `ADMIN`, and only the destination's owner may import into the owner's account.
 
 **What each mode writes.** Neither deletes, except that under `REPLACE` the markers of a type the archive has for an item replace that item's markers of the type. Settings exist on every server, so `MERGE` only fills in a missing TMDB key; `REPLACE` applies them all but the image cache path. Libraries, storage locations and profiles are matched by ID and go through the same checks as their methods: what is refused (a directory that is not there, say) is reported in `unmatchedSamples` and left out, and a replaced storage location keeps its path. Catalog metadata carries locked (hand-edited) titles, seasons and episodes, and which `tmdb_id` each title was matched to, which is looked up again. Of transcode history only ended jobs travel, without their output.
 

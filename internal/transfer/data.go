@@ -35,6 +35,7 @@ type dataRun struct {
 	tracks    map[string]string // subtitle tracks, likewise
 	changed   map[string]bool   // items to announce
 	principal map[string]bool   // users to announce
+	reported  map[string]bool   // accounts already in the report
 	written   []string          // subtitle files added
 	unusable  string            // the password hash of an account without one
 }
@@ -49,6 +50,7 @@ func (r *importRun) data(ctx context.Context) error {
 	err = s.db.Write(ctx, func(tx *sql.Tx) error {
 		d.tx, d.now = tx, s.now().UnixMicro()
 		d.users, d.tracks, d.changed, d.principal = map[string]string{}, map[string]string{}, map[string]bool{}, map[string]bool{}
+		d.reported = map[string]bool{}
 		var err error
 		if d.match, err = newMatcher(ctx, tx, r.dir); err != nil {
 			return err
@@ -155,7 +157,19 @@ func (d *dataRun) mapped(ctx context.Context, archiveID string) (string, error) 
 	return local, nil
 }
 
+// account records in the report whom an archive's user is here.
+func (d *dataRun) account(archiveID, username, local string, outcome fractalv1.ImportUser_Outcome) {
+	if d.reported[archiveID] {
+		return
+	}
+	d.reported[archiveID] = true
+	d.record.Users = append(d.record.Users, &fractalv1.ImportUser{
+		ArchiveUserId: archiveID, Username: username, LocalUserId: local, Outcome: outcome,
+	})
+}
+
 func (d *dataRun) unknownUser(username, id string) {
+	d.account(id, username, "", fractalv1.ImportUser_UNMATCHED)
 	d.note("user %s (%s): map them to a user here with userIdMapping", username, id)
 }
 
@@ -184,6 +198,7 @@ func (d *dataRun) importUsers(ctx context.Context) error {
 			if err := d.addUser(ctx, u); err != nil {
 				return err
 			}
+			d.account(u.ID, u.Username, d.users[u.ID], fractalv1.ImportUser_CREATED)
 			continue
 		}
 		var role int32
@@ -195,6 +210,7 @@ func (d *dataRun) importUsers(ctx context.Context) error {
 		if !found {
 			continue
 		}
+		d.account(u.ID, u.Username, local, fractalv1.ImportUser_MATCHED)
 		// No one but the owner changes the owner's account.
 		if role == roleOwner && !d.owner {
 			if d.replace() {
@@ -608,6 +624,7 @@ func (d *dataRun) importWatchStates(ctx context.Context) error {
 			d.unknownUser(r.Username, r.UserID)
 			continue
 		}
+		d.account(r.UserID, r.Username, user, fractalv1.ImportUser_MATCHED)
 		if target == "" {
 			continue
 		}

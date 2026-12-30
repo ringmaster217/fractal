@@ -17,6 +17,7 @@ import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
 import { Logo } from '../shared/logo';
 import { Counts } from './counts';
+import { HealthDot } from './health-dot';
 import { sectionOf, visibleSections } from './nav';
 import { SearchBox } from './search-box';
 
@@ -30,6 +31,7 @@ const COUNT_AGAIN_AFTER_MS = 3000;
     CdkMenu,
     CdkMenuItem,
     CdkMenuTrigger,
+    HealthDot,
     Icon,
     Logo,
     PlayerView,
@@ -68,6 +70,7 @@ export class Shell {
     { initialValue: this.router.url },
   );
 
+  protected readonly manages = computed(() => this.auth.can(Permission.SERVER_MANAGE));
   protected readonly canSearch = computed(() => this.auth.can(Permission.LIBRARY_READ));
   protected readonly sections = computed(() => visibleSections((p) => this.auth.can(p)));
   protected readonly section = computed(() => {

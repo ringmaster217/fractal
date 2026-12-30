@@ -15,7 +15,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file fractal/v1/export.proto.
  */
 export const file_fractal_v1_export: GenFile = /*@__PURE__*/
-  fileDesc("ChdmcmFjdGFsL3YxL2V4cG9ydC5wcm90bxIKZnJhY3RhbC52MSK3BwoGRXhwb3J0EhAKAmlkGAEgASgJQgTiQQEIEi4KBnNjb3BlcxgCIAMoDjIYLmZyYWN0YWwudjEuRXhwb3J0LlNjb3BlQgTiQQECEhAKCHVzZXJfaWRzGAMgAygJEhsKE2luY2x1ZGVfY3JlZGVudGlhbHMYBCABKAgSLQoFc3RhdGUYBSABKA4yGC5mcmFjdGFsLnYxLkV4cG9ydC5TdGF0ZUIE4kEBAxIcCg5mb3JtYXRfdmVyc2lvbhgGIAEoCUIE4kEBAxIaCgxjb250ZW50X3BhdGgYByABKAlCBOJBAQMSGAoKc2l6ZV9ieXRlcxgIIAEoA0IE4kEBAxIUCgZzaGEyNTYYCSABKAlCBOJBAQMSQQoNcmVjb3JkX2NvdW50cxgKIAMoCzIkLmZyYWN0YWwudjEuRXhwb3J0LlJlY29yZENvdW50c0VudHJ5QgTiQQEDEicKBWVycm9yGAsgASgLMhIuZ29vZ2xlLnJwYy5TdGF0dXNCBOJBAQMSIAoSY3JlYXRlZF9ieV91c2VyX2lkGAwgASgJQgTiQQEDEjUKC2NyZWF0ZV90aW1lGA0gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEIE4kEBAxI3Cg1jb21wbGV0ZV90aW1lGA4gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEIE4kEBAxI1CgtleHBpcmVfdGltZRgPIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCBOJBAQMaMwoRUmVjb3JkQ291bnRzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgDOgI4ASLjAQoFU2NvcGUSFQoRU0NPUEVfVU5TUEVDSUZJRUQQABIMCghTRVRUSU5HUxABEg0KCUxJQlJBUklFUxACEhUKEVNUT1JBR0VfTE9DQVRJT05TEAMSFgoSVFJBTlNDT0RFX1BST0ZJTEVTEAQSEQoNV09SS0VSX0NPTkZJRxAFEgkKBVVTRVJTEAYSEAoMV0FUQ0hfU1RBVEVTEAcSDQoJU1VCVElUTEVTEAgSCwoHTUFSS0VSUxAJEhQKEENBVEFMT0dfTUVUQURBVEEQChIVChFUUkFOU0NPREVfSElTVE9SWRALIlMKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASCwoHUlVOTklORxABEg0KCVNVQ0NFRURFRBACEgoKBkZBSUxFRBADEgsKB0VYUElSRUQQBCLzBgoGSW1wb3J0EhAKAmlkGAEgASgJQgTiQQEIEhgKCnNvdXJjZV91cmkYAiABKAlCBOJBAQISKwoEbW9kZRgDIAEoDjIXLmZyYWN0YWwudjEuSW1wb3J0Lk1vZGVCBOJBAQISKAoGc2NvcGVzGAQgAygOMhguZnJhY3RhbC52MS5FeHBvcnQuU2NvcGUSPgoPdXNlcl9pZF9tYXBwaW5nGAUgAygLMiUuZnJhY3RhbC52MS5JbXBvcnQuVXNlcklkTWFwcGluZ0VudHJ5EhUKDXZhbGlkYXRlX29ubHkYBiABKAgSLQoFc3RhdGUYByABKA4yGC5mcmFjdGFsLnYxLkltcG9ydC5TdGF0ZUIE4kEBAxIcCg5mb3JtYXRfdmVyc2lvbhgIIAEoCUIE4kEBAxIbCg1tYXRjaGVkX2NvdW50GAkgASgFQgTiQQEDEh0KD3VubWF0Y2hlZF9jb3VudBgKIAEoBUIE4kEBAxIfChF1bm1hdGNoZWRfc2FtcGxlcxgLIAMoCUIE4kEBAxJBCg1yZWNvcmRfY291bnRzGAwgAygLMiQuZnJhY3RhbC52MS5JbXBvcnQuUmVjb3JkQ291bnRzRW50cnlCBOJBAQMSJwoFZXJyb3IYDSABKAsyEi5nb29nbGUucnBjLlN0YXR1c0IE4kEBAxIgChJjcmVhdGVkX2J5X3VzZXJfaWQYDiABKAlCBOJBAQMSNQoLY3JlYXRlX3RpbWUYDyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgTiQQEDEjcKDWNvbXBsZXRlX3RpbWUYECABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgTiQQEDGjQKElVzZXJJZE1hcHBpbmdFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBGjMKEVJlY29yZENvdW50c0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoAzoCOAEiNAoETW9kZRIUChBNT0RFX1VOU1BFQ0lGSUVEEAASCQoFTUVSR0UQARILCgdSRVBMQUNFEAIiRgoFU3RhdGUSFQoRU1RBVEVfVU5TUEVDSUZJRUQQABILCgdSVU5OSU5HEAESDQoJU1VDQ0VFREVEEAISCgoGRkFJTEVEEAMiUAoTQ3JlYXRlRXhwb3J0UmVxdWVzdBIiCgZleHBvcnQYASABKAsyEi5mcmFjdGFsLnYxLkV4cG9ydBIVCg12YWxpZGF0ZV9vbmx5GAIgASgIIiMKDkV4cG9ydE1ldGFkYXRhEhEKCWV4cG9ydF9pZBgBIAEoCSIeChBHZXRFeHBvcnRSZXF1ZXN0EgoKAmlkGAEgASgJIl0KEkxpc3RFeHBvcnRzUmVxdWVzdBIRCglwYWdlX3NpemUYASABKAUSEgoKcGFnZV90b2tlbhgCIAEoCRIOCgZmaWx0ZXIYAyABKAkSEAoIb3JkZXJfYnkYBCABKAkiewoTTGlzdEV4cG9ydHNSZXNwb25zZRIjCgdleHBvcnRzGAEgAygLMhIuZnJhY3RhbC52MS5FeHBvcnQSFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJEhcKCnRvdGFsX3NpemUYAyABKAVIAIgBAUINCgtfdG90YWxfc2l6ZSIhChNEZWxldGVFeHBvcnRSZXF1ZXN0EgoKAmlkGAEgASgJIiMKFUV4cG9ydFVzZXJEYXRhUmVxdWVzdBIKCgJpZBgBIAEoCSJAChNDcmVhdGVJbXBvcnRSZXF1ZXN0EikKDWltcG9ydF9yZWNvcmQYASABKAsyEi5mcmFjdGFsLnYxLkltcG9ydCJiCg5JbXBvcnRNZXRhZGF0YRIRCglpbXBvcnRfaWQYASABKAkSDwoHbWF0Y2hlZBgCIAEoBRIRCgl1bm1hdGNoZWQYAyABKAUSGQoRdW5tYXRjaGVkX3NhbXBsZXMYBCADKAkiHgoQR2V0SW1wb3J0UmVxdWVzdBIKCgJpZBgBIAEoCSJdChJMaXN0SW1wb3J0c1JlcXVlc3QSEQoJcGFnZV9zaXplGAEgASgFEhIKCnBhZ2VfdG9rZW4YAiABKAkSDgoGZmlsdGVyGAMgASgJEhAKCG9yZGVyX2J5GAQgASgJInsKE0xpc3RJbXBvcnRzUmVzcG9uc2USIwoHaW1wb3J0cxgBIAMoCzISLmZyYWN0YWwudjEuSW1wb3J0EhcKD25leHRfcGFnZV90b2tlbhgCIAEoCRIXCgp0b3RhbF9zaXplGAMgASgFSACIAQFCDQoLX3RvdGFsX3NpemVCqgEKDmNvbS5mcmFjdGFsLnYxQgtFeHBvcnRQcm90b1ABWkJnaXRodWIuY29tL3JpbmdtYXN0ZXIyMTcvZnJhY3RhbC9pbnRlcm5hbC9nZW4vZnJhY3RhbC92MTtmcmFjdGFsdjGiAgNGWFiqAgpGcmFjdGFsLlYxygIKRnJhY3RhbFxWMeICFkZyYWN0YWxcVjFcR1BCTWV0YWRhdGHqAgtGcmFjdGFsOjpWMWIGcHJvdG8z", [file_google_api_field_behavior, file_google_protobuf_timestamp, file_google_rpc_status]);
+  fileDesc("ChdmcmFjdGFsL3YxL2V4cG9ydC5wcm90bxIKZnJhY3RhbC52MSK3BwoGRXhwb3J0EhAKAmlkGAEgASgJQgTiQQEIEi4KBnNjb3BlcxgCIAMoDjIYLmZyYWN0YWwudjEuRXhwb3J0LlNjb3BlQgTiQQECEhAKCHVzZXJfaWRzGAMgAygJEhsKE2luY2x1ZGVfY3JlZGVudGlhbHMYBCABKAgSLQoFc3RhdGUYBSABKA4yGC5mcmFjdGFsLnYxLkV4cG9ydC5TdGF0ZUIE4kEBAxIcCg5mb3JtYXRfdmVyc2lvbhgGIAEoCUIE4kEBAxIaCgxjb250ZW50X3BhdGgYByABKAlCBOJBAQMSGAoKc2l6ZV9ieXRlcxgIIAEoA0IE4kEBAxIUCgZzaGEyNTYYCSABKAlCBOJBAQMSQQoNcmVjb3JkX2NvdW50cxgKIAMoCzIkLmZyYWN0YWwudjEuRXhwb3J0LlJlY29yZENvdW50c0VudHJ5QgTiQQEDEicKBWVycm9yGAsgASgLMhIuZ29vZ2xlLnJwYy5TdGF0dXNCBOJBAQMSIAoSY3JlYXRlZF9ieV91c2VyX2lkGAwgASgJQgTiQQEDEjUKC2NyZWF0ZV90aW1lGA0gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEIE4kEBAxI3Cg1jb21wbGV0ZV90aW1lGA4gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEIE4kEBAxI1CgtleHBpcmVfdGltZRgPIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCBOJBAQMaMwoRUmVjb3JkQ291bnRzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgDOgI4ASLjAQoFU2NvcGUSFQoRU0NPUEVfVU5TUEVDSUZJRUQQABIMCghTRVRUSU5HUxABEg0KCUxJQlJBUklFUxACEhUKEVNUT1JBR0VfTE9DQVRJT05TEAMSFgoSVFJBTlNDT0RFX1BST0ZJTEVTEAQSEQoNV09SS0VSX0NPTkZJRxAFEgkKBVVTRVJTEAYSEAoMV0FUQ0hfU1RBVEVTEAcSDQoJU1VCVElUTEVTEAgSCwoHTUFSS0VSUxAJEhQKEENBVEFMT0dfTUVUQURBVEEQChIVChFUUkFOU0NPREVfSElTVE9SWRALIlMKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASCwoHUlVOTklORxABEg0KCVNVQ0NFRURFRBACEgoKBkZBSUxFRBADEgsKB0VYUElSRUQQBCKgBwoGSW1wb3J0EhAKAmlkGAEgASgJQgTiQQEIEhgKCnNvdXJjZV91cmkYAiABKAlCBOJBAQISKwoEbW9kZRgDIAEoDjIXLmZyYWN0YWwudjEuSW1wb3J0Lk1vZGVCBOJBAQISKAoGc2NvcGVzGAQgAygOMhguZnJhY3RhbC52MS5FeHBvcnQuU2NvcGUSPgoPdXNlcl9pZF9tYXBwaW5nGAUgAygLMiUuZnJhY3RhbC52MS5JbXBvcnQuVXNlcklkTWFwcGluZ0VudHJ5EhUKDXZhbGlkYXRlX29ubHkYBiABKAgSLQoFc3RhdGUYByABKA4yGC5mcmFjdGFsLnYxLkltcG9ydC5TdGF0ZUIE4kEBAxIcCg5mb3JtYXRfdmVyc2lvbhgIIAEoCUIE4kEBAxIbCg1tYXRjaGVkX2NvdW50GAkgASgFQgTiQQEDEh0KD3VubWF0Y2hlZF9jb3VudBgKIAEoBUIE4kEBAxIfChF1bm1hdGNoZWRfc2FtcGxlcxgLIAMoCUIE4kEBAxJBCg1yZWNvcmRfY291bnRzGAwgAygLMiQuZnJhY3RhbC52MS5JbXBvcnQuUmVjb3JkQ291bnRzRW50cnlCBOJBAQMSJwoFZXJyb3IYDSABKAsyEi5nb29nbGUucnBjLlN0YXR1c0IE4kEBAxIgChJjcmVhdGVkX2J5X3VzZXJfaWQYDiABKAlCBOJBAQMSNQoLY3JlYXRlX3RpbWUYDyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgTiQQEDEjcKDWNvbXBsZXRlX3RpbWUYECABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgTiQQEDEisKBXVzZXJzGBEgAygLMhYuZnJhY3RhbC52MS5JbXBvcnRVc2VyQgTiQQEDGjQKElVzZXJJZE1hcHBpbmdFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBGjMKEVJlY29yZENvdW50c0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoAzoCOAEiNAoETW9kZRIUChBNT0RFX1VOU1BFQ0lGSUVEEAASCQoFTUVSR0UQARILCgdSRVBMQUNFEAIiRgoFU3RhdGUSFQoRU1RBVEVfVU5TUEVDSUZJRUQQABILCgdSVU5OSU5HEAESDQoJU1VDQ0VFREVEEAISCgoGRkFJTEVEEAMizAEKCkltcG9ydFVzZXISFwoPYXJjaGl2ZV91c2VyX2lkGAEgASgJEhAKCHVzZXJuYW1lGAIgASgJEi8KB291dGNvbWUYAyABKA4yHi5mcmFjdGFsLnYxLkltcG9ydFVzZXIuT3V0Y29tZRIVCg1sb2NhbF91c2VyX2lkGAQgASgJIksKB091dGNvbWUSFwoTT1VUQ09NRV9VTlNQRUNJRklFRBAAEgsKB01BVENIRUQQARILCgdDUkVBVEVEEAISDQoJVU5NQVRDSEVEEAMiUAoTQ3JlYXRlRXhwb3J0UmVxdWVzdBIiCgZleHBvcnQYASABKAsyEi5mcmFjdGFsLnYxLkV4cG9ydBIVCg12YWxpZGF0ZV9vbmx5GAIgASgIIiMKDkV4cG9ydE1ldGFkYXRhEhEKCWV4cG9ydF9pZBgBIAEoCSIeChBHZXRFeHBvcnRSZXF1ZXN0EgoKAmlkGAEgASgJIl0KEkxpc3RFeHBvcnRzUmVxdWVzdBIRCglwYWdlX3NpemUYASABKAUSEgoKcGFnZV90b2tlbhgCIAEoCRIOCgZmaWx0ZXIYAyABKAkSEAoIb3JkZXJfYnkYBCABKAkiewoTTGlzdEV4cG9ydHNSZXNwb25zZRIjCgdleHBvcnRzGAEgAygLMhIuZnJhY3RhbC52MS5FeHBvcnQSFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJEhcKCnRvdGFsX3NpemUYAyABKAVIAIgBAUINCgtfdG90YWxfc2l6ZSIhChNEZWxldGVFeHBvcnRSZXF1ZXN0EgoKAmlkGAEgASgJIiMKFUV4cG9ydFVzZXJEYXRhUmVxdWVzdBIKCgJpZBgBIAEoCSJAChNDcmVhdGVJbXBvcnRSZXF1ZXN0EikKDWltcG9ydF9yZWNvcmQYASABKAsyEi5mcmFjdGFsLnYxLkltcG9ydCJiCg5JbXBvcnRNZXRhZGF0YRIRCglpbXBvcnRfaWQYASABKAkSDwoHbWF0Y2hlZBgCIAEoBRIRCgl1bm1hdGNoZWQYAyABKAUSGQoRdW5tYXRjaGVkX3NhbXBsZXMYBCADKAkiHgoQR2V0SW1wb3J0UmVxdWVzdBIKCgJpZBgBIAEoCSJdChJMaXN0SW1wb3J0c1JlcXVlc3QSEQoJcGFnZV9zaXplGAEgASgFEhIKCnBhZ2VfdG9rZW4YAiABKAkSDgoGZmlsdGVyGAMgASgJEhAKCG9yZGVyX2J5GAQgASgJInsKE0xpc3RJbXBvcnRzUmVzcG9uc2USIwoHaW1wb3J0cxgBIAMoCzISLmZyYWN0YWwudjEuSW1wb3J0EhcKD25leHRfcGFnZV90b2tlbhgCIAEoCRIXCgp0b3RhbF9zaXplGAMgASgFSACIAQFCDQoLX3RvdGFsX3NpemVCqgEKDmNvbS5mcmFjdGFsLnYxQgtFeHBvcnRQcm90b1ABWkJnaXRodWIuY29tL3JpbmdtYXN0ZXIyMTcvZnJhY3RhbC9pbnRlcm5hbC9nZW4vZnJhY3RhbC92MTtmcmFjdGFsdjGiAgNGWFiqAgpGcmFjdGFsLlYxygIKRnJhY3RhbFxWMeICFkZyYWN0YWxcVjFcR1BCTWV0YWRhdGHqAgtGcmFjdGFsOjpWMWIGcHJvdG8z", [file_google_api_field_behavior, file_google_protobuf_timestamp, file_google_rpc_status]);
 
 /**
  * @generated from message fractal.v1.Export
@@ -312,6 +312,13 @@ export type Import = Message<"fractal.v1.Import"> & {
    * @generated from field: google.protobuf.Timestamp complete_time = 16;
    */
   completeTime?: Timestamp | undefined;
+
+  /**
+   * The accounts whose records the import reads (§7.10).
+   *
+   * @generated from field: repeated fractal.v1.ImportUser users = 17;
+   */
+  users: ImportUser[];
 };
 
 /**
@@ -379,6 +386,77 @@ export const Import_StateSchema: GenEnum<Import_State> = /*@__PURE__*/
   enumDesc(file_fractal_v1_export, 1, 1);
 
 /**
+ * An account of an archive, and whom it is here.
+ *
+ * @generated from message fractal.v1.ImportUser
+ */
+export type ImportUser = Message<"fractal.v1.ImportUser"> & {
+  /**
+   * @generated from field: string archive_user_id = 1;
+   */
+  archiveUserId: string;
+
+  /**
+   * @generated from field: string username = 2;
+   */
+  username: string;
+
+  /**
+   * @generated from field: fractal.v1.ImportUser.Outcome outcome = 3;
+   */
+  outcome: ImportUser_Outcome;
+
+  /**
+   * @generated from field: string local_user_id = 4;
+   */
+  localUserId: string;
+};
+
+/**
+ * Describes the message fractal.v1.ImportUser.
+ * Use `create(ImportUserSchema)` to create a new message.
+ */
+export const ImportUserSchema: GenMessage<ImportUser> = /*@__PURE__*/
+  messageDesc(file_fractal_v1_export, 2);
+
+/**
+ * @generated from enum fractal.v1.ImportUser.Outcome
+ */
+export enum ImportUser_Outcome {
+  /**
+   * @generated from enum value: OUTCOME_UNSPECIFIED = 0;
+   */
+  OUTCOME_UNSPECIFIED = 0,
+
+  /**
+   * its records go to local_user_id
+   *
+   * @generated from enum value: MATCHED = 1;
+   */
+  MATCHED = 1,
+
+  /**
+   * the USERS scope makes the account
+   *
+   * @generated from enum value: CREATED = 2;
+   */
+  CREATED = 2,
+
+  /**
+   * nothing of it is imported unless it is mapped
+   *
+   * @generated from enum value: UNMATCHED = 3;
+   */
+  UNMATCHED = 3,
+}
+
+/**
+ * Describes the enum fractal.v1.ImportUser.Outcome.
+ */
+export const ImportUser_OutcomeSchema: GenEnum<ImportUser_Outcome> = /*@__PURE__*/
+  enumDesc(file_fractal_v1_export, 2, 0);
+
+/**
  * CreateExport (#51): POST /v1/exports, body: export.
  * Returns Operation (metadata ExportMetadata, response Export).
  *
@@ -401,7 +479,7 @@ export type CreateExportRequest = Message<"fractal.v1.CreateExportRequest"> & {
  * Use `create(CreateExportRequestSchema)` to create a new message.
  */
 export const CreateExportRequestSchema: GenMessage<CreateExportRequest> = /*@__PURE__*/
-  messageDesc(file_fractal_v1_export, 2);
+  messageDesc(file_fractal_v1_export, 3);
 
 /**
  * @generated from message fractal.v1.ExportMetadata
@@ -418,7 +496,7 @@ export type ExportMetadata = Message<"fractal.v1.ExportMetadata"> & {
  * Use `create(ExportMetadataSchema)` to create a new message.
  */
 export const ExportMetadataSchema: GenMessage<ExportMetadata> = /*@__PURE__*/
-  messageDesc(file_fractal_v1_export, 3);
+  messageDesc(file_fractal_v1_export, 4);
 
 /**
  * GetExport (#52): GET /v1/exports/{export}. Returns Export.
@@ -437,7 +515,7 @@ export type GetExportRequest = Message<"fractal.v1.GetExportRequest"> & {
  * Use `create(GetExportRequestSchema)` to create a new message.
  */
 export const GetExportRequestSchema: GenMessage<GetExportRequest> = /*@__PURE__*/
-  messageDesc(file_fractal_v1_export, 4);
+  messageDesc(file_fractal_v1_export, 5);
 
 /**
  * ListExports (#53): GET /v1/exports.
@@ -471,7 +549,7 @@ export type ListExportsRequest = Message<"fractal.v1.ListExportsRequest"> & {
  * Use `create(ListExportsRequestSchema)` to create a new message.
  */
 export const ListExportsRequestSchema: GenMessage<ListExportsRequest> = /*@__PURE__*/
-  messageDesc(file_fractal_v1_export, 5);
+  messageDesc(file_fractal_v1_export, 6);
 
 /**
  * @generated from message fractal.v1.ListExportsResponse
@@ -498,7 +576,7 @@ export type ListExportsResponse = Message<"fractal.v1.ListExportsResponse"> & {
  * Use `create(ListExportsResponseSchema)` to create a new message.
  */
 export const ListExportsResponseSchema: GenMessage<ListExportsResponse> = /*@__PURE__*/
-  messageDesc(file_fractal_v1_export, 6);
+  messageDesc(file_fractal_v1_export, 7);
 
 /**
  * DeleteExport (#54): DELETE /v1/exports/{export}. Returns google.protobuf.Empty.
@@ -517,7 +595,7 @@ export type DeleteExportRequest = Message<"fractal.v1.DeleteExportRequest"> & {
  * Use `create(DeleteExportRequestSchema)` to create a new message.
  */
 export const DeleteExportRequestSchema: GenMessage<DeleteExportRequest> = /*@__PURE__*/
-  messageDesc(file_fractal_v1_export, 7);
+  messageDesc(file_fractal_v1_export, 8);
 
 /**
  * ExportUserData (#55): POST /v1/users/{user}:exportData. Returns Operation, as CreateExport.
@@ -536,7 +614,7 @@ export type ExportUserDataRequest = Message<"fractal.v1.ExportUserDataRequest"> 
  * Use `create(ExportUserDataRequestSchema)` to create a new message.
  */
 export const ExportUserDataRequestSchema: GenMessage<ExportUserDataRequest> = /*@__PURE__*/
-  messageDesc(file_fractal_v1_export, 8);
+  messageDesc(file_fractal_v1_export, 9);
 
 /**
  * CreateImport (#56): POST /v1/imports, body: import_record.
@@ -556,7 +634,7 @@ export type CreateImportRequest = Message<"fractal.v1.CreateImportRequest"> & {
  * Use `create(CreateImportRequestSchema)` to create a new message.
  */
 export const CreateImportRequestSchema: GenMessage<CreateImportRequest> = /*@__PURE__*/
-  messageDesc(file_fractal_v1_export, 9);
+  messageDesc(file_fractal_v1_export, 10);
 
 /**
  * @generated from message fractal.v1.ImportMetadata
@@ -588,7 +666,7 @@ export type ImportMetadata = Message<"fractal.v1.ImportMetadata"> & {
  * Use `create(ImportMetadataSchema)` to create a new message.
  */
 export const ImportMetadataSchema: GenMessage<ImportMetadata> = /*@__PURE__*/
-  messageDesc(file_fractal_v1_export, 10);
+  messageDesc(file_fractal_v1_export, 11);
 
 /**
  * GetImport (#57): GET /v1/imports/{import}. Returns Import.
@@ -607,7 +685,7 @@ export type GetImportRequest = Message<"fractal.v1.GetImportRequest"> & {
  * Use `create(GetImportRequestSchema)` to create a new message.
  */
 export const GetImportRequestSchema: GenMessage<GetImportRequest> = /*@__PURE__*/
-  messageDesc(file_fractal_v1_export, 11);
+  messageDesc(file_fractal_v1_export, 12);
 
 /**
  * ListImports (#58): GET /v1/imports.
@@ -641,7 +719,7 @@ export type ListImportsRequest = Message<"fractal.v1.ListImportsRequest"> & {
  * Use `create(ListImportsRequestSchema)` to create a new message.
  */
 export const ListImportsRequestSchema: GenMessage<ListImportsRequest> = /*@__PURE__*/
-  messageDesc(file_fractal_v1_export, 12);
+  messageDesc(file_fractal_v1_export, 13);
 
 /**
  * @generated from message fractal.v1.ListImportsResponse
@@ -668,5 +746,5 @@ export type ListImportsResponse = Message<"fractal.v1.ListImportsResponse"> & {
  * Use `create(ListImportsResponseSchema)` to create a new message.
  */
 export const ListImportsResponseSchema: GenMessage<ListImportsResponse> = /*@__PURE__*/
-  messageDesc(file_fractal_v1_export, 13);
+  messageDesc(file_fractal_v1_export, 14);
 
