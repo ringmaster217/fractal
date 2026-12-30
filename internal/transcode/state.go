@@ -22,6 +22,8 @@ type changes struct {
 
 	workers map[string]fractalv1.Event_Type
 	pools   map[string]fractalv1.Event_Type
+
+	quiet bool // only progress changed: nothing new to give a worker
 }
 
 func note(m *map[string]fractalv1.Event_Type, id string, typ fractalv1.Event_Type) {
@@ -167,6 +169,9 @@ func refreshPlayback(ctx context.Context, tx *sql.Tx, itemID string, c *changes)
 // publish announces what a committed transaction changed.
 func (j *Jobs) publish(ctx context.Context, c *changes) {
 	ctx = context.WithoutCancel(ctx)
+	if !c.quiet && len(c.jobs)+len(c.tasks)+len(c.workers)+len(c.deleted) > 0 {
+		j.notify()
+	}
 	if len(c.items) > 0 && j.itemsChanged != nil {
 		j.itemsChanged(ctx, c.items)
 	}
@@ -186,7 +191,7 @@ func (j *Jobs) publish(ctx context.Context, c *changes) {
 			continue // deleted meanwhile
 		}
 		task, err := readTask(ctx, j.db.Reader(), catalog.Viewer{}, jobID, id)
-		if err != nil {
+		if err != nil || j.explain(ctx, j.db.Reader(), task) != nil {
 			continue
 		}
 		j.events.Publish(events.Event{

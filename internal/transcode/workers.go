@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -60,11 +61,15 @@ type Workers struct {
 	// started is when the server came up: workers that were connected then are
 	// given time to call again.
 	started time.Time
+
+	// stop is closed to send home the workers that are waiting for work.
+	stop     chan struct{}
+	stopOnce sync.Once
 }
 
 // NewWorkers returns the worker store that goes with jobs.
 func NewWorkers(jobs *Jobs) *Workers {
-	return &Workers{jobs: jobs, db: jobs.db, started: jobs.now()}
+	return &Workers{jobs: jobs, db: jobs.db, started: jobs.now(), stop: make(chan struct{})}
 }
 
 func (w *Workers) now() time.Time { return w.jobs.now() }

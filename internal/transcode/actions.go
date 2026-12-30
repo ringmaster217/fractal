@@ -224,8 +224,10 @@ func (j *Jobs) CancelTask(ctx context.Context, v catalog.Viewer, jobID, id strin
 		if err := j.recompute(ctx, tx, jobID, c); err != nil {
 			return err
 		}
-		out, err = readTask(ctx, tx, v, jobID, id)
-		return err
+		if out, err = readTask(ctx, tx, v, jobID, id); err != nil {
+			return err
+		}
+		return j.explain(ctx, tx, out)
 	})
 	if err != nil {
 		return nil, err
@@ -248,8 +250,10 @@ func (j *Jobs) RetryTask(ctx context.Context, v catalog.Viewer, jobID, id string
 		if err := j.requeue(ctx, tx, c, jobID); err != nil {
 			return err
 		}
-		out, err = readTask(ctx, tx, v, jobID, id)
-		return err
+		if out, err = readTask(ctx, tx, v, jobID, id); err != nil {
+			return err
+		}
+		return j.explain(ctx, tx, out)
 	})
 	if err != nil {
 		return nil, err

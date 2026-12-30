@@ -3306,7 +3306,7 @@ POST /v1/workers/w_e7d9f4x2:leaseTask
 { "maxTasks": 1, "wait": "30s", "acceptTypes": ["RENDITION", "TRANSCRIPTION"] }
 ```
 
-Returns up to `maxTasks` leases, or an empty list after `wait` elapses. Pull-based dispatch is chosen over push because it needs no inbound connectivity to the worker, it makes capacity self-regulating (a saturated worker simply stops asking), and it degrades correctly during a scale-up storm: fifty starting pods poll, they do not stampede a scheduler that has to track fifty sockets.
+Returns up to `maxTasks` leases (one if unset, at most 16), or an empty list after `wait` elapses; `wait` is capped at `leasePollTimeout`, and without it the call does not wait. Pull-based dispatch is chosen over push because it needs no inbound connectivity to the worker, it makes capacity self-regulating (a saturated worker simply stops asking), and it degrades correctly during a scale-up storm: fifty starting pods poll, they do not stampede a scheduler that has to track fifty sockets.
 
 ```json
 {
@@ -3344,7 +3344,9 @@ POST /v1/workers/w_e7d9f4x2/leases/l_9f2a7c:extend
 
 Combining the two is deliberate: a worker that is making progress is by definition alive, and a separate keepalive could succeed while the encode is wedged. An expired lease returns `ABORTED`, the task is requeued with `attempt_count` incremented, and the worker must abandon its output — which is why output is written to a per-attempt staging prefix and only promoted at `:complete`.
 
-`:complete` reports the produced rendition or transcript and marks the task `SUCCEEDED`. `:fail` supplies a `google.rpc.Status` and a `retryable` flag; non-retryable failures (unsupported codec, corrupt source) skip remaining attempts. `:release` returns the task to the queue **without** consuming an attempt — the correct response to `SIGTERM` on a spot instance, where nothing went wrong and the work should simply move.
+A lease that is not held — expired, released, taken back, its task cancelled, or never given — is `ABORTED` on `:extend`, `:complete`, `:fail` and `:release`. `attempt_count` counts the attempts used up, by `:fail`, expiry or a lost worker; a task goes to `FAILED` when it reaches `max_attempts`. A lease may be extended `workers.maxLeaseExtensions` times (0 = unlimited); the next `:extend` takes the task back, using an attempt. Leases that were live when the server stopped get a full `leaseDuration` again when it starts.
+
+`:complete` carries the output of the task's own type, and marks the task `SUCCEEDED`. It reports the produced rendition or transcript. `:fail` supplies a `google.rpc.Status` and a `retryable` flag; non-retryable failures (unsupported codec, corrupt source) skip remaining attempts. `:release` returns the task to the queue **without** consuming an attempt — the correct response to `SIGTERM` on a spot instance, where nothing went wrong and the work should simply move.
 
 **Shutdown.** On `SIGTERM` a worker calls `:drain`, finishes or releases its leases, then `:deregister`. An ephemeral worker's resource is deleted at deregistration; a persistent one transitions to `OFFLINE`.
 
@@ -3364,6 +3366,12 @@ A task is dispatchable to a worker only when all hold:
 8. Granting the lease would exceed neither `max_concurrent_tasks` nor `max_concurrent_jobs` (§7.2). A task held back only by these caps reports `WAITING_IN_QUEUE`.
 
 Eligibility is evaluated against **currently online** workers only. `/v1/transcodeCapabilities` (§7.5) reports stale capabilities so a UI can explain an unschedulable task, but a stale capability never makes a task dispatchable — an offline worker cannot take a lease.
+
+Matching is on what the worker reports. A rendition needs an ffmpeg encoder for the codec (the profile's `encoder`, when it names one), and `supports_rendition`. The hardware mode is the one in the task's `profile_spec`, and counts as `DISABLED` for a codec left out of a non-empty `hardware_codecs`: `DISABLED` needs a software encoder, `REQUIRED` — like `PREFERRED` without `allow_software_fallback` — an allowed accelerator that encodes the codec, and `PREFERRED` takes either. For `PRESERVE` with an HDR source, hardware H.264 does not qualify, and Dolby Vision needs libx265 or SVT-AV1.
+
+A task whose output goes to a storage location (all but `MARKER_DETECTION`) also waits while that location is disabled, not `OK`, or out of space beyond its reserve.
+
+`scheduling_reason` is worked out when a `QUEUED` task is read, the first of these that applies: `STORAGE_UNAVAILABLE`; `MODEL_UNAVAILABLE`, when connected workers transcribe but none holds the model; `NO_MATCHING_WORKER`, when no connected, enabled worker that is not draining could run it; `WAITING_IN_QUEUE`, when the server's caps hold it back or a capable worker has a free slot; otherwise `WORKERS_BUSY`.
 
 There is no filesystem-reachability check. Since every remote worker reaches every storage location identically over HTTP (§9.7), location is never an eligibility concern — only capability is.
 

@@ -111,6 +111,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 		Settings: cfgSvc, Locations: locations, Events: hub, ItemsChanged: library.ItemsChanged, Log: log,
 	})
 	library.OnDeleting(jobs.ItemsDeleting)
+	cfgSvc.OnChange(jobs.SettingsChanged)
 	workers := transcode.NewWorkers(jobs)
 	authSvc.RegisterVerifier(transcode.WorkerTokenPrefix, workers.Authenticate)
 
@@ -148,6 +149,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 		hub.Shutdown(ctx)
 	}
 	srv.RegisterOnShutdown(shutdownHub)
+	srv.RegisterOnShutdown(workers.Stop)
 	if ready != nil {
 		ready(ln.Addr())
 	}

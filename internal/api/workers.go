@@ -65,8 +65,10 @@ func onlyFields(applied []string, fields ...string) error {
 }
 
 // registerWorkers registers GetTranscodeCapabilities (#24), the pool methods
-// (#164-#169), the administrative worker methods (#170-#177), RegisterWorker
-// (#179), Heartbeat (#180) and Deregister (#184).
+// (#164-#169), the administrative worker methods (#170-#177), ListWorkerLeases
+// (#178), RegisterWorker (#179), Heartbeat (#180), LeaseTask (#181),
+// ExtendLease (#182), CompleteLease, FailLease and ReleaseLease (#183) and
+// Deregister (#184).
 func registerWorkers(rt *Router, opts Options) {
 	svc := opts.Workers
 	manage := Require(opts.Auth, fractalv1.Permission_SERVER_MANAGE)
@@ -206,6 +208,50 @@ func registerWorkers(rt *Router, opts Options) {
 	rt.Handle("POST", "/v1/workers/{worker}:heartbeat", worker(Unary(WholeBody,
 		func(r *http.Request, req *fractalv1.HeartbeatRequest) (*fractalv1.HeartbeatResponse, error) {
 			return svc.Heartbeat(r.Context(), transcode.Client{IP: ClientIP(r)}, r.PathValue("worker"), req)
+		})))
+
+	rt.Handle("GET", "/v1/workers/{worker}/leases", manage(Unary(NoBody,
+		func(r *http.Request, req *fractalv1.ListWorkerLeasesRequest) (*fractalv1.ListWorkerLeasesResponse, error) {
+			size, after, err := pageRequest(r, req.PageSize, req.PageToken)
+			if err != nil {
+				return nil, err
+			}
+			order, err := transcode.LeaseListSchema.Order("")
+			if err != nil {
+				return nil, err
+			}
+			leases, next, total, err := svc.ListLeases(r.Context(), r.PathValue("worker"), order, after, size)
+			if err != nil {
+				return nil, err
+			}
+			resp := &fractalv1.ListWorkerLeasesResponse{Leases: leases, TotalSize: proto.Int32(int32(total))}
+			resp.NextPageToken, err = nextPageToken(r, next)
+			return resp, err
+		})))
+
+	rt.Handle("POST", "/v1/workers/{worker}:leaseTask", worker(Unary(WholeBody,
+		func(r *http.Request, req *fractalv1.LeaseTaskRequest) (*fractalv1.LeaseTaskResponse, error) {
+			return svc.Lease(r.Context(), r.PathValue("worker"), req)
+		})))
+
+	rt.Handle("POST", "/v1/workers/{worker}/leases/{lease}:extend", worker(Unary(WholeBody,
+		func(r *http.Request, req *fractalv1.ExtendLeaseRequest) (*fractalv1.TaskLease, error) {
+			return svc.Extend(r.Context(), r.PathValue("worker"), r.PathValue("lease"), req)
+		})))
+
+	rt.Handle("POST", "/v1/workers/{worker}/leases/{lease}:complete", worker(Unary(WholeBody,
+		func(r *http.Request, req *fractalv1.CompleteLeaseRequest) (*fractalv1.TranscodeTask, error) {
+			return svc.Complete(r.Context(), r.PathValue("worker"), r.PathValue("lease"), req)
+		})))
+
+	rt.Handle("POST", "/v1/workers/{worker}/leases/{lease}:fail", worker(Unary(WholeBody,
+		func(r *http.Request, req *fractalv1.FailLeaseRequest) (*fractalv1.TranscodeTask, error) {
+			return svc.Fail(r.Context(), r.PathValue("worker"), r.PathValue("lease"), req)
+		})))
+
+	rt.Handle("POST", "/v1/workers/{worker}/leases/{lease}:release", worker(Unary(WholeBody,
+		func(r *http.Request, _ *fractalv1.ReleaseLeaseRequest) (*fractalv1.TranscodeTask, error) {
+			return svc.Release(r.Context(), r.PathValue("worker"), r.PathValue("lease"))
 		})))
 
 	rt.Handle("POST", "/v1/workers/{worker}:deregister", worker(Unary(WholeBody,

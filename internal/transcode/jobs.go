@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
@@ -51,12 +52,35 @@ type Jobs struct {
 	itemsChanged func(context.Context, []string)
 	log          *slog.Logger
 	nowFn        func() time.Time
+
+	// wake is closed, and replaced, when there may be work that there was not.
+	wakeMu sync.Mutex
+	wake   chan struct{}
 }
+
+// wakes returns a channel that is closed at the next change that could give a
+// waiting worker something.
+func (j *Jobs) wakes() <-chan struct{} {
+	j.wakeMu.Lock()
+	defer j.wakeMu.Unlock()
+	return j.wake
+}
+
+func (j *Jobs) notify() {
+	j.wakeMu.Lock()
+	defer j.wakeMu.Unlock()
+	close(j.wake)
+	j.wake = make(chan struct{})
+}
+
+// SettingsChanged lets waiting workers see new concurrency caps.
+func (j *Jobs) SettingsChanged(settings.Change) { j.notify() }
 
 // NewJobs returns the job store on db.
 func NewJobs(db *store.DB, opts JobOptions) *Jobs {
 	j := &Jobs{
-		db: db, settings: opts.Settings, locations: opts.Locations, events: opts.Events,
+		wake: make(chan struct{}),
+		db:   db, settings: opts.Settings, locations: opts.Locations, events: opts.Events,
 		itemsChanged: opts.ItemsChanged, log: opts.Log, nowFn: opts.Now,
 	}
 	if j.log == nil {
@@ -334,8 +358,10 @@ func (j *Jobs) List(ctx context.Context, v catalog.Viewer, cond filter.SQL, orde
 // GetTask returns one task.
 func (j *Jobs) GetTask(ctx context.Context, v catalog.Viewer, jobID, id string) (out *fractalv1.TranscodeTask, err error) {
 	err = j.read(ctx, func(tx *sql.Tx) error {
-		out, err = readTask(ctx, tx, v, jobID, id)
-		return err
+		if out, err = readTask(ctx, tx, v, jobID, id); err != nil {
+			return err
+		}
+		return j.explain(ctx, tx, out)
 	})
 	return out, err
 }
@@ -358,6 +384,9 @@ func (j *Jobs) ListTasks(ctx context.Context, v catalog.Viewer, jobID string, co
 		}
 		var err error
 		if out, next, err = store.Page(ctx, tx, q, after, size, scanTask); err != nil {
+			return err
+		}
+		if err := j.explain(ctx, tx, out...); err != nil {
 			return err
 		}
 		total, err = store.Count(ctx, tx, q)

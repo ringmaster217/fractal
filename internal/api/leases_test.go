@@ -1,0 +1,381 @@
+package api
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
+
+	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
+)
+
+// software is a worker that encodes in software.
+const software = `,"capabilities":{"videoEncoders":["libx264"],"audioEncoders":["aac"],"supportsRendition":true,
+	"supportsAudioRendition":true,"supportsTrickplay":true,"supportsTranscription":true,"whisperModels":["base"]}`
+
+type leaseEnv struct {
+	*jobEnv
+	movies map[string]string
+}
+
+func newLeaseEnv(t *testing.T, files ...string) *leaseEnv {
+	t.Helper()
+	e := &leaseEnv{jobEnv: newJobEnv(t)}
+	if len(files) == 0 {
+		files = []string{"Arrival (2016).mkv"}
+	}
+	e.movies = e.library("films", "MOVIES", files...)
+	e.location("ssd", 1<<40)
+	return e
+}
+
+// agent registers a persistent worker and sends its first heartbeat.
+func (e *leaseEnv) agent(id, capabilities string) *fractalv1.RegisterWorkerResponse {
+	e.t.Helper()
+	body := fmt.Sprintf(`{"token":%q,"maxConcurrentTasks":8%s}`, e.persistent(e.token, id), capabilities)
+	r := decode(e.authEnv, e.post("/v1/workers:register", "", body), &fractalv1.RegisterWorkerResponse{})
+	e.heartbeat(r)
+	return r
+}
+
+// queue makes a job of one video and one audio profile for a movie, which has
+// two audio languages.
+func (e *leaseEnv) queue(file, extra string) *fractalv1.TranscodeJob {
+	e.t.Helper()
+	return e.job("/v1/transcodeJobs", fmt.Sprintf(`{"movieId":%q,"profileIds":["720p-h264","aac-stereo"],"includeTrickplay":false,"includeMarkerDetection":false%s}`, e.movies[file], extra))
+}
+
+func (e *leaseEnv) leaseTask(w *fractalv1.RegisterWorkerResponse, body string) []*fractalv1.TaskLease {
+	e.t.Helper()
+	return decode(e.authEnv, e.post("/v1/workers/"+w.Worker.Id+":leaseTask", w.WorkerToken, body),
+		&fractalv1.LeaseTaskResponse{}).Leases
+}
+
+func leasePath(l *fractalv1.TaskLease, verb string) string {
+	return "/v1/workers/" + l.WorkerId + "/leases/" + l.Id + ":" + verb
+}
+
+func (e *leaseEnv) task(l *fractalv1.TaskLease) *fractalv1.TranscodeTask {
+	e.t.Helper()
+	return decode(e.authEnv, e.get("/v1/transcodeJobs/"+l.JobId+"/tasks/"+l.TaskId, e.token), &fractalv1.TranscodeTask{})
+}
+
+func completion(l *fractalv1.TaskLease) string {
+	if l.Task.Type == fractalv1.TranscodeTask_AUDIO_RENDITION {
+		return `{"audioRenditionOutput":{}}`
+	}
+	return `{"renditionOutput":{}}`
+}
+
+// reasons is the scheduling reason of each task of a job.
+func (e *leaseEnv) reasons(jobID string) string {
+	e.t.Helper()
+	var out []string
+	for _, t := range e.tasks(jobID) {
+		out = append(out, t.Type.String()+":"+t.SchedulingReason)
+	}
+	return strings.Join(out, " ")
+}
+
+func TestLeaseLifecycle(t *testing.T) {
+	e := newLeaseEnv(t)
+	job := e.queue("Arrival (2016).mkv", "")
+	w := e.agent("tower", software)
+
+	leases := e.leaseTask(w, `{}`)
+	if len(leases) != 1 {
+		t.Fatalf("leases: %v", leases)
+	}
+	l := leases[0]
+	if !strings.HasPrefix(l.Id, "l_") || l.JobId != job.Id || l.DispatchTier != fractalv1.TranscodeTask_UNPINNED ||
+		l.Task.Type != fractalv1.TranscodeTask_RENDITION || l.Task.State != fractalv1.TranscodeTask_LEASED ||
+		l.Input.Url != "/v1/transcodeJobs/"+job.Id+"/tasks/"+l.TaskId+"/input" || l.Input.SizeBytes == 0 ||
+		l.Output.ExpectedLayout != l.Task.OutputPath || !l.LeaseExpireTime.AsTime().Equal(e.clock.Now().Add(time.Minute)) {
+		t.Errorf("lease: %v", l)
+	}
+	got := decode(e.authEnv, e.get("/v1/transcodeJobs/"+job.Id, e.token), &fractalv1.TranscodeJob{})
+	if got.State != fractalv1.TranscodeJob_RUNNING || got.PinnedWorkerId != "tower" || !got.PinnedWorkerOnline || got.StartTime == nil {
+		t.Errorf("job: %v", got)
+	}
+	listed := decode(e.authEnv, e.get("/v1/workers/tower/leases", e.token), &fractalv1.ListWorkerLeasesResponse{})
+	all := decode(e.authEnv, e.get("/v1/workers/-/leases", e.token), &fractalv1.ListWorkerLeasesResponse{})
+	if listed.GetTotalSize() != 1 || all.GetTotalSize() != 1 || listed.Leases[0].Id != l.Id {
+		t.Errorf("listed: %v %v", listed, all)
+	}
+	e.errStatus(e.get("/v1/workers/nobody/leases", e.token), 404, "NOT_FOUND")
+	e.errStatus(e.get("/v1/workers/tower/leases", w.WorkerToken), 403, "PERMISSION_DENIED")
+
+	// Extending keeps it and reports progress.
+	e.clock.Advance(50 * time.Second)
+	e.heartbeat(w)
+	extended := decode(e.authEnv, e.post(leasePath(l, "extend"), w.WorkerToken,
+		`{"progress":{"percent":40,"speedFactor":2,"outputSizeBytes":"1000"}}`), &fractalv1.TaskLease{})
+	if extended.Task.State != fractalv1.TranscodeTask_RUNNING || extended.Task.Progress.GetPercent() != 40 ||
+		!extended.LeaseExpireTime.AsTime().Equal(e.clock.Now().Add(time.Minute)) {
+		t.Errorf("extended: %v", extended)
+	}
+	e.errField(e.post(leasePath(l, "extend"), w.WorkerToken, `{"progress":{"percent":101}}`), "progress.percent")
+	e.errStatus(e.post("/v1/workers/tower/leases/l_nope:extend", w.WorkerToken, `{}`), 409, "ABORTED")
+	e.errStatus(e.post(leasePath(l, "extend"), e.token, `{}`), 403, "PERMISSION_DENIED")
+
+	// Releasing uses no attempt.
+	released := decode(e.authEnv, e.post(leasePath(l, "release"), w.WorkerToken, ""), &fractalv1.TranscodeTask{})
+	if released.State != fractalv1.TranscodeTask_QUEUED || released.AttemptCount != 0 || released.LeaseId != "" ||
+		released.Progress != nil || released.SchedulingReason != "WAITING_IN_QUEUE" {
+		t.Errorf("released: %v", released)
+	}
+	e.errStatus(e.post(leasePath(l, "release"), w.WorkerToken, ""), 409, "ABORTED")
+
+	// An expired lease cannot be completed, swept or not.
+	l = e.leaseTask(w, `{}`)[0]
+	if l.DispatchTier != fractalv1.TranscodeTask_PINNED_OWN {
+		t.Errorf("tier: %v", l.DispatchTier)
+	}
+	e.clock.Advance(61 * time.Second)
+	e.errStatus(e.post(leasePath(l, "complete"), w.WorkerToken, completion(l)), 409, "ABORTED")
+	e.errStatus(e.post(leasePath(l, "extend"), w.WorkerToken, `{}`), 409, "ABORTED")
+	e.heartbeat(w)
+	e.sweep()
+	task := e.task(l)
+	if task.State != fractalv1.TranscodeTask_QUEUED || task.AttemptCount != 1 || task.Error.GetMessage() != "the lease expired" {
+		t.Errorf("expired: %v", task)
+	}
+	if got := e.worker(e.token, "tower"); got.Stats.LeasesExpired != 1 || got.State != fractalv1.Worker_IDLE {
+		t.Errorf("worker: %v", got)
+	}
+
+	// Completing.
+	l = e.leaseTask(w, `{}`)[0]
+	e.errField(e.post(leasePath(l, "complete"), w.WorkerToken, `{"transcriptOutput":{}}`), "transcriptOutput")
+	e.errField(e.post(leasePath(l, "complete"), w.WorkerToken, `{}`), "output")
+	e.clock.Advance(30 * time.Second)
+	done := decode(e.authEnv, e.post(leasePath(l, "complete"), w.WorkerToken, completion(l)), &fractalv1.TranscodeTask{})
+	if done.State != fractalv1.TranscodeTask_SUCCEEDED || done.RenditionOutput == nil || done.Error != nil ||
+		done.EndTime == nil {
+		t.Errorf("done: %v", done)
+	}
+	stats := e.worker(e.token, "tower").Stats
+	if stats.TasksSucceeded != 1 || stats.TotalProcessingTime.GetSeconds() != 30 || stats.TotalMediaDuration.GetSeconds() != 5400 ||
+		stats.AverageSpeedFactor != 180 {
+		t.Errorf("stats: %v", stats)
+	}
+
+	// Failing: retryable until the attempts are used, or not at all.
+	const broke = `{"error":{"code":13,"message":"ffmpeg broke"},"retryable":true}`
+	for attempt := 1; attempt <= 3; attempt++ {
+		l = e.leaseTask(w, `{}`)[0]
+		failed := decode(e.authEnv, e.post(leasePath(l, "fail"), w.WorkerToken, broke), &fractalv1.TranscodeTask{})
+		want := fractalv1.TranscodeTask_QUEUED
+		if attempt == 3 {
+			want = fractalv1.TranscodeTask_FAILED
+		}
+		if failed.State != want || failed.AttemptCount != int32(attempt) || failed.Error.GetMessage() != "ffmpeg broke" {
+			t.Errorf("attempt %d: %v", attempt, failed)
+		}
+	}
+	l = e.leaseTask(w, `{}`)[0]
+	e.errField(e.post(leasePath(l, "fail"), w.WorkerToken, `{}`), "error.code")
+	failed := decode(e.authEnv, e.post(leasePath(l, "fail"), w.WorkerToken, `{"error":{"code":3,"message":"no"}}`),
+		&fractalv1.TranscodeTask{})
+	if failed.State != fractalv1.TranscodeTask_FAILED || failed.AttemptCount != 1 {
+		t.Errorf("not retryable: %v", failed)
+	}
+	got = decode(e.authEnv, e.get("/v1/transcodeJobs/"+job.Id, e.token), &fractalv1.TranscodeJob{})
+	if got.State != fractalv1.TranscodeJob_FAILED || got.SucceededTaskCount != 1 || got.FailedTaskCount != 2 {
+		t.Errorf("job: %v", got)
+	}
+}
+
+func TestLeaseExtensionLimit(t *testing.T) {
+	e := newLeaseEnv(t)
+	e.status(e.patch("/v1/settings?updateMask=workers.maxLeaseExtensions", e.token, `{"workers":{"maxLeaseExtensions":1}}`), 200)
+	e.queue("Arrival (2016).mkv", "")
+	w := e.agent("tower", software)
+	l := e.leaseTask(w, `{}`)[0]
+	e.status(e.post(leasePath(l, "extend"), w.WorkerToken, `{}`), 200)
+	e.errStatus(e.post(leasePath(l, "extend"), w.WorkerToken, `{}`), 409, "ABORTED")
+	if task := e.task(l); task.State != fractalv1.TranscodeTask_QUEUED || task.AttemptCount != 1 {
+		t.Errorf("task: %v", task)
+	}
+}
+
+// Many workers asking at once never share a task, and each job is pinned once.
+func TestConcurrentLeasing(t *testing.T) {
+	var files []string
+	for i := range 6 {
+		files = append(files, fmt.Sprintf("Film %d (2000).mkv", i))
+	}
+	e := newLeaseEnv(t, files...)
+	var jobs []*fractalv1.TranscodeJob
+	total := 0
+	for _, f := range files {
+		job := e.queue(f, "")
+		jobs, total = append(jobs, job), total+int(job.TaskCount)
+	}
+	var workers []*fractalv1.RegisterWorkerResponse
+	for i := range 8 {
+		workers = append(workers, e.agent(fmt.Sprintf("w%d", i), software))
+	}
+	var (
+		wg   sync.WaitGroup
+		mu   sync.Mutex
+		seen = map[string]string{}
+	)
+	for _, w := range workers {
+		wg.Go(func() {
+			for {
+				res := e.post("/v1/workers/"+w.Worker.Id+":leaseTask", w.WorkerToken, `{"maxTasks":2}`)
+				out := &fractalv1.LeaseTaskResponse{}
+				if err := protojson.Unmarshal(res.Body.Bytes(), out); err != nil || res.Code != 200 {
+					t.Error(res.Code, res.body(), err)
+					return
+				}
+				if len(out.Leases) == 0 {
+					return
+				}
+				mu.Lock()
+				for _, l := range out.Leases {
+					if other, ok := seen[l.TaskId]; ok {
+						t.Errorf("task %s leased to %s and %s", l.TaskId, other, l.WorkerId)
+					}
+					seen[l.TaskId] = l.WorkerId
+				}
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	if len(seen) != total {
+		t.Errorf("leased %d of %d", len(seen), total)
+	}
+	for _, job := range jobs {
+		pin := decode(e.authEnv, e.get("/v1/transcodeJobs/"+job.Id, e.token), &fractalv1.TranscodeJob{}).PinnedWorkerId
+		pinning := 0
+		for _, task := range e.tasks(job.Id) {
+			switch {
+			case task.DispatchTier == fractalv1.TranscodeTask_UNPINNED:
+				pinning++
+				if task.AssignedWorkerId != pin {
+					t.Errorf("job %s is pinned to %s, not %s", job.Id, pin, task.AssignedWorkerId)
+				}
+			case task.AssignedWorkerId == pin && task.DispatchTier != fractalv1.TranscodeTask_PINNED_OWN,
+				task.AssignedWorkerId != pin && task.DispatchTier != fractalv1.TranscodeTask_ASSISTED:
+				t.Errorf("tier %v by %s, pinned to %s", task.DispatchTier, task.AssignedWorkerId, pin)
+			}
+		}
+		if pin == "" || pinning != 1 {
+			t.Errorf("job %s: pin %q set by %d tasks", job.Id, pin, pinning)
+		}
+	}
+}
+
+// Own pinned work comes first, then unpinned, then helping others, each by
+// priority and age.
+func TestDispatchOrder(t *testing.T) {
+	e := newLeaseEnv(t, "A (2000).mkv", "B (2000).mkv", "C (2000).mkv")
+	mine, theirs := e.agent("mine", software), e.agent("theirs", software)
+	a := e.queue("A (2000).mkv", `,"priority":-5`)
+	first := e.leaseTask(mine, `{}`)[0]
+	b := e.queue("B (2000).mkv", `,"priority":50`)
+	other := e.leaseTask(theirs, `{}`)[0]
+	c := e.queue("C (2000).mkv", "")
+	if first.JobId != a.Id || other.JobId != b.Id {
+		t.Fatalf("first leases: %v %v", first, other)
+	}
+	var got []string
+	for range 10 {
+		leases := e.leaseTask(mine, `{}`)
+		if len(leases) == 0 {
+			break
+		}
+		got = append(got, leases[0].JobId+" "+leases[0].DispatchTier.String())
+	}
+	// A is mine; C is nobody's until I take it; B is theirs.
+	want := []string{a.Id + " PINNED_OWN", a.Id + " PINNED_OWN", c.Id + " UNPINNED", c.Id + " PINNED_OWN", c.Id + " PINNED_OWN",
+		b.Id + " ASSISTED", b.Id + " ASSISTED"}
+	if !slices.Equal(got, want) {
+		t.Errorf("order:\n%v\nwant\n%v", got, want)
+	}
+}
+
+func TestSchedulingReasons(t *testing.T) {
+	e := newLeaseEnv(t, "Arrival (2016).mkv", "B (2000).mkv")
+	job := e.queue("Arrival (2016).mkv", `,"includeTranscription":true`)
+	want := func(reasons string) {
+		t.Helper()
+		if got := e.reasons(job.Id); got != reasons {
+			t.Errorf("reasons: %s\nwant %s", got, reasons)
+		}
+	}
+	all := func(rendition, audio, transcription string) string {
+		return fmt.Sprintf("RENDITION:%s AUDIO_RENDITION:%s AUDIO_RENDITION:%s TRANSCRIPTION:%s", rendition, audio, audio, transcription)
+	}
+	const none, queued, busy = "NO_MATCHING_WORKER", "WAITING_IN_QUEUE", "WORKERS_BUSY"
+	want(all(none, none, none))
+
+	// A worker that can encode audio, and transcribe with another model.
+	audio := e.agent("audio", `,"capabilities":{"audioEncoders":["aac"],"supportsAudioRendition":true,
+		"supportsTranscription":true,"whisperModels":["tiny"]}`)
+	want(all(none, queued, "MODEL_UNAVAILABLE"))
+
+	// The server's own caps.
+	e.status(e.patch("/v1/settings?updateMask=transcoding.maxConcurrentTasks", e.token, `{"transcoding":{"maxConcurrentTasks":1}}`), 200)
+	if got := e.leaseTask(audio, `{"maxTasks":4}`); len(got) != 1 {
+		t.Fatalf("capped at one: %v", got)
+	}
+	want("RENDITION:NO_MATCHING_WORKER AUDIO_RENDITION: AUDIO_RENDITION:WAITING_IN_QUEUE TRANSCRIPTION:MODEL_UNAVAILABLE")
+	e.status(e.patch("/v1/settings?updateMask=transcoding.maxConcurrentTasks,transcoding.maxConcurrentJobs", e.token,
+		`{"transcoding":{"maxConcurrentJobs":1}}`), 200)
+	other := e.queue("B (2000).mkv", "")
+	if got := e.leaseTask(audio, `{"maxTasks":8}`); len(got) != 1 || got[0].JobId != job.Id {
+		t.Errorf("one job at a time: %v", got)
+	}
+	e.status(e.patch("/v1/settings?updateMask=transcoding.maxConcurrentJobs", e.token, `{"transcoding":{}}`), 200)
+	if got := e.leaseTask(audio, `{"maxTasks":8,"acceptTypes":["TRANSCRIPTION"]}`); len(got) != 0 {
+		t.Errorf("accept: %v", got)
+	}
+
+	// Its own limit: WORKERS_BUSY.
+	e.status(e.patch("/v1/workers/audio?updateMask=maxConcurrentTasks", e.token, `{"maxConcurrentTasks":2}`), 200)
+	if got := e.reasons(other.Id); !strings.Contains(got, "AUDIO_RENDITION:"+busy) {
+		t.Errorf("busy: %s", got)
+	}
+
+	// A location that cannot be written.
+	e.status(e.patch("/v1/storageLocations/ssd?updateMask=enabled", e.token, `{"enabled":false}`), 200)
+	want("RENDITION:STORAGE_UNAVAILABLE AUDIO_RENDITION: AUDIO_RENDITION: TRANSCRIPTION:STORAGE_UNAVAILABLE")
+	cpu := e.agent("cpu", software)
+	if got := e.leaseTask(cpu, `{}`); len(got) != 0 {
+		t.Errorf("leased without storage: %v", got)
+	}
+
+	e.errField(e.post("/v1/workers/cpu:leaseTask", cpu.WorkerToken, `{"maxTasks":-1}`), "maxTasks")
+	e.errField(e.post("/v1/workers/cpu:leaseTask", cpu.WorkerToken, `{"wait":"-1s"}`), "wait")
+	e.errStatus(e.post("/v1/workers/audio:leaseTask", cpu.WorkerToken, `{}`), 403, "PERMISSION_DENIED")
+}
+
+// A waiting request is answered as soon as there is work.
+func TestLeaseLongPoll(t *testing.T) {
+	e := newLeaseEnv(t)
+	w := e.agent("tower", software)
+	got := make(chan response, 1)
+	go func() { got <- e.post("/v1/workers/tower:leaseTask", w.WorkerToken, `{"wait":"20s"}`) }()
+	select {
+	case r := <-got:
+		t.Fatalf("answered with nothing to do: %s", r.body())
+	case <-time.After(100 * time.Millisecond):
+	}
+	e.queue("Arrival (2016).mkv", "")
+	select {
+	case r := <-got:
+		if !strings.Contains(r.body(), `"l_`) {
+			t.Errorf("no lease: %s", r.body())
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("the request was not woken")
+	}
+}

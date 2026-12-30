@@ -12,8 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"google.golang.org/genproto/googleapis/rpc/code"
-	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
@@ -402,6 +400,9 @@ func (w *Workers) Sweep(ctx context.Context) error {
 				return err
 			}
 		}
+		if err := w.expireLeases(ctx, tx, c); err != nil {
+			return err
+		}
 		ids, err := column[string](ctx, tx, "SELECT id FROM workers")
 		if err != nil {
 			return err
@@ -420,6 +421,9 @@ const sweepInterval = 5 * time.Second
 
 // Run sweeps until ctx ends. Call it once the database is migrated.
 func (w *Workers) Run(ctx context.Context) {
+	if err := w.resumeLeases(ctx); err != nil && ctx.Err() == nil {
+		w.jobs.log.Error("resuming leases", "error", err)
+	}
 	tick := time.NewTicker(sweepInterval)
 	defer tick.Stop()
 	for {
@@ -432,61 +436,4 @@ func (w *Workers) Run(ctx context.Context) {
 			}
 		}
 	}
-}
-
-// attemptFailed is the error of a task that has used its attempts.
-func attemptFailed(message string) ([]byte, error) {
-	return proto.Marshal(&statuspb.Status{Code: int32(code.Code_ABORTED), Message: message})
-}
-
-// requeueLeases takes back the tasks a worker holds. With countAttempt the
-// lease counts as a failed attempt, and a task that has no more fails.
-func (j *Jobs) requeueLeases(ctx context.Context, tx *sql.Tx, workerID string, countAttempt bool, c *changes) error {
-	rows, err := tx.QueryContext(ctx, `SELECT id, job_id, attempt_count, max_attempts FROM transcode_tasks
-		WHERE assigned_worker_id = ? AND lease_id != '' AND state IN (2, 3)`, workerID)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = rows.Close() }()
-	type held struct {
-		id, job         string
-		attempts, limit int
-	}
-	var tasks []held
-	for rows.Next() {
-		var t held
-		if err := rows.Scan(&t.id, &t.job, &t.attempts, &t.limit); err != nil {
-			return err
-		}
-		tasks = append(tasks, t)
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	now := j.now().UnixMicro()
-	for _, t := range tasks {
-		attempts, state := t.attempts, fractalv1.TranscodeTask_QUEUED
-		var (
-			failure []byte
-			ended   sql.NullInt64
-		)
-		if countAttempt {
-			if attempts++; attempts >= t.limit {
-				state, ended = fractalv1.TranscodeTask_FAILED, sql.NullInt64{Int64: now, Valid: true}
-				if failure, err = attemptFailed("the worker stopped responding"); err != nil {
-					return err
-				}
-			}
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE transcode_tasks SET state = ?, attempt_count = ?, error = ?, lease_id = '',
-			lease_expire_time = NULL, progress = '{}', progress_percent = 0, end_time = ?, update_time = ? WHERE id = ?`,
-			int32(state), attempts, failure, ended, now, t.id); err != nil {
-			return err
-		}
-		c.tasks = append(c.tasks, t.id)
-		if err := j.recompute(ctx, tx, t.job, c); err != nil {
-			return err
-		}
-	}
-	return nil
 }

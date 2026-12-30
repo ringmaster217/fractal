@@ -342,6 +342,8 @@ type Candidate struct {
 	IsDefault bool
 	// Usable: enabled, and OK at the last probe.
 	Usable bool
+	// Writable: usable, and not full. Jobs already placed here wait without it.
+	Writable bool
 	// EffectiveAvailable is the free space less what is reserved and pending.
 	EffectiveAvailable int64
 }
@@ -361,7 +363,8 @@ func (s *Service) Candidates(ctx context.Context, q store.Querier) ([]Candidate,
 		res := s.resource(r, usage[r.id])
 		out[i] = Candidate{
 			ID: r.id, IsDefault: r.isDefault, EffectiveAvailable: res.EffectiveAvailableBytes,
-			Usable: r.enabled && res.State == fractalv1.StorageLocation_OK,
+			Usable:   r.enabled && res.State == fractalv1.StorageLocation_OK,
+			Writable: r.enabled && res.State == fractalv1.StorageLocation_OK && res.AvailableBytes > res.ReservedBytes,
 		}
 	}
 	return out, nil

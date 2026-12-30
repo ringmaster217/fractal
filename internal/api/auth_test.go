@@ -171,6 +171,7 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 		Settings: cfg, Locations: locations, Events: hub, ItemsChanged: library.ItemsChanged, Log: eo.log, Now: clock.Now,
 	})
 	library.OnDeleting(jobs.ItemsDeleting)
+	cfg.OnChange(jobs.SettingsChanged)
 	workers := transcode.NewWorkers(jobs)
 	svc.RegisterVerifier(transcode.WorkerTokenPrefix, workers.Authenticate)
 	rd := NewReadiness(db, eo.log)
