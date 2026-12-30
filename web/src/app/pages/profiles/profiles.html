@@ -1,0 +1,83 @@
+<div class="flex flex-col">
+  <div class="flex items-center gap-3 border-b border-line bg-card px-5 py-3">
+    <div class="min-w-0 flex-1">
+      <h1 class="text-sm font-semibold">Transcode Profiles</h1>
+      <p class="text-[11px] text-muted">Each makes one kind of copy of a title.</p>
+    </div>
+    @if (manages) {
+      <a class="btn" routerLink="/jobs/add-profile" [queryParams]="{ kind: 'audio' }"
+        >New audio profile</a
+      >
+      <a class="btn btn-primary" routerLink="/jobs/add-profile" [queryParams]="{ kind: 'video' }"
+        >New video profile</a
+      >
+    }
+  </div>
+
+  @if (data.error()) {
+    <div class="p-5" role="alert">
+      <p class="field-error">{{ data.error() }}</p>
+      <button type="button" class="btn mt-2" (click)="load()">Try again</button>
+    </div>
+  } @else if (data.value(); as profiles) {
+    @if (profiles.length) {
+      <div class="overflow-x-auto">
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">Profile</th>
+              <th scope="col">Kind</th>
+              <th scope="col">Encoding</th>
+              <th scope="col">Copies</th>
+              <th scope="col">Enabled</th>
+              @if (manages) {
+                <th scope="col"><span class="sr-only">Actions</span></th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (profile of profiles; track profile.id) {
+              <tr data-testid="profile">
+                <td>
+                  <a
+                    class="rounded font-medium hover:text-accent-fg"
+                    [routerLink]="['/jobs/profiles', profile.id]"
+                    >{{ profile.displayName }}</a
+                  >
+                  <p class="font-mono text-[11px] text-muted">{{ profile.id }}</p>
+                </td>
+                <td>{{ kind(profile.kind) }}</td>
+                <td class="text-muted">{{ summary(profile) }}</td>
+                <td class="tabular-nums">{{ profile.renditionCount }}</td>
+                <td>
+                  @if (manages) {
+                    <app-toggle
+                      [checked]="profile.enabled"
+                      [label]="'Enable ' + profile.displayName"
+                      (checkedChange)="enable(profile, $event)"
+                    />
+                  } @else {
+                    {{ profile.enabled ? 'Yes' : 'No' }}
+                  }
+                </td>
+                @if (manages) {
+                  <td class="text-right">
+                    <app-actions
+                      [actions]="menu"
+                      [label]="'Actions for ' + profile.displayName"
+                      (chosen)="act(profile, $event)"
+                    />
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <p class="p-10 text-center text-muted">No profile. Without one nothing can be transcoded.</p>
+    }
+  } @else {
+    <p class="p-5 text-muted" role="status">Loading…</p>
+  }
+</div>

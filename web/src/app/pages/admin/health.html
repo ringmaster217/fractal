@@ -1,0 +1,102 @@
+<div class="flex flex-col">
+  <div class="flex items-center gap-3 border-b border-line bg-card px-5 py-3">
+    <div class="min-w-0 flex-1">
+      <h1 class="text-sm font-semibold">Health</h1>
+      <p class="text-[11px] text-muted">Read again every ten seconds.</p>
+    </div>
+    @if (data.value(); as h) {
+      <app-state-tag [state]="state(h.status)" [tone]="tone(h.status)" />
+    }
+  </div>
+
+  @if (data.error()) {
+    <div class="p-5" role="alert">
+      <p class="field-error">{{ data.error() }}</p>
+      <button type="button" class="btn mt-2" (click)="load()">Try again</button>
+    </div>
+  } @else if (data.value(); as h) {
+    <div class="flex max-w-4xl flex-col gap-5 p-5">
+      <dl class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div class="card p-3">
+          <dt class="text-[11px] text-muted">Database answers in</dt>
+          <dd class="text-lg tabular-nums">{{ latency(h) }}</dd>
+        </div>
+        <div class="card p-3">
+          <dt class="text-[11px] text-muted">Workers online</dt>
+          <dd class="text-lg tabular-nums">
+            {{ h.onlineWorkerCount }}
+            @if (h.offlineWorkerCount) {
+              <span class="text-xs text-warn">{{ h.offlineWorkerCount }} offline</span>
+            }
+          </dd>
+        </div>
+        <div class="card p-3">
+          <dt class="text-[11px] text-muted">Streams</dt>
+          <dd class="text-lg tabular-nums">{{ h.activePlaybackSessionCount }}</dd>
+        </div>
+        <div class="card p-3">
+          <dt class="text-[11px] text-muted">Live connections</dt>
+          <dd class="text-lg tabular-nums">{{ h.eventConnectionCount }}</dd>
+        </div>
+      </dl>
+
+      <section class="card overflow-x-auto">
+        <h2 class="px-4 py-3 text-[13px] font-semibold">Checks</h2>
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">Part</th>
+              <th scope="col">State</th>
+              <th scope="col">Detail</th>
+              <th scope="col">Free</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (c of h.checks; track c.name) {
+              <tr data-testid="check">
+                <td>{{ check(c.name) }}</td>
+                <td><app-state-tag [state]="state(c.status)" [tone]="tone(c.status)" /></td>
+                <td class="text-muted">{{ c.detail }}</td>
+                <td class="tabular-nums">
+                  {{ c.availableBytes === undefined ? '' : bytes(c.availableBytes) }}
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card overflow-x-auto">
+        <h2 class="px-4 py-3 text-[13px] font-semibold">Queue</h2>
+        @if (h.queueDepths.length) {
+          <table class="table">
+            <thead>
+              <tr>
+                <th scope="col">Work</th>
+                <th scope="col">Waiting for</th>
+                <th scope="col">Tasks</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (q of h.queueDepths; track q.type + q.schedulingReason) {
+                <tr>
+                  <td>{{ type(q.type) }}</td>
+                  <td>
+                    @if (q.schedulingReason) {
+                      <app-state-tag [state]="q.schedulingReason" />
+                    }
+                  </td>
+                  <td class="tabular-nums">{{ q.taskCount }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        } @else {
+          <p class="px-4 pb-3 text-muted">Nothing is waiting.</p>
+        }
+      </section>
+    </div>
+  } @else {
+    <p class="p-5 text-muted" role="status">Loading…</p>
+  }
+</div>

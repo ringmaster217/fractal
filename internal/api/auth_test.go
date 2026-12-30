@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"testing"
@@ -20,14 +22,23 @@ import (
 
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	"github.com/ringmaster217/fractal/internal/auth"
+	"github.com/ringmaster217/fractal/internal/catalog"
+	"github.com/ringmaster217/fractal/internal/catalog/images"
+	"github.com/ringmaster217/fractal/internal/catalog/tmdb"
+	"github.com/ringmaster217/fractal/internal/delivery"
+	"github.com/ringmaster217/fractal/internal/events"
 	"github.com/ringmaster217/fractal/internal/fsaccess"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
+	"github.com/ringmaster217/fractal/internal/markers"
 	"github.com/ringmaster217/fractal/internal/operation"
+	"github.com/ringmaster217/fractal/internal/search"
 	"github.com/ringmaster217/fractal/internal/settings"
 	"github.com/ringmaster217/fractal/internal/storage"
 	"github.com/ringmaster217/fractal/internal/store"
 	"github.com/ringmaster217/fractal/internal/store/storetest"
+	"github.com/ringmaster217/fractal/internal/subtitles"
 	"github.com/ringmaster217/fractal/internal/transcode"
+	"github.com/ringmaster217/fractal/internal/transfer"
 )
 
 const password = "correct horse"
@@ -51,16 +62,27 @@ func (c *testClock) Advance(d time.Duration) {
 
 // authEnv is a server with the auth routes, a database and a clock.
 type authEnv struct {
-	t     *testing.T
-	db    *store.DB
-	svc   *auth.Service
-	clock *testClock
-	h     http.Handler
-	ops   *operation.Runner
-	cfg   *settings.Service
+	t        *testing.T
+	db       *store.DB
+	svc      *auth.Service
+	clock    *testClock
+	rt       *Router
+	h        http.Handler
+	ops      *operation.Runner
+	cfg      *settings.Service
+	hub      *events.Hub
+	library  *catalog.Service
+	workers  *transcode.Workers
+	playback *delivery.Service
+	search   *search.Service
+	transfer *transfer.Service
 }
 
 type envOptions struct {
+	// probe replaces ffprobe for the scanner.
+	probe catalog.ProbeFunc
+	// tmdbURL is a fake TMDB; without it lookups go nowhere.
+	tmdbURL string
 	// settings, when set, overrides the AuthSettings that auth sees.
 	settings func(context.Context) (*fractalv1.AuthSettings, error)
 	routes   func(rt *Router, svc *auth.Service)
@@ -69,14 +91,34 @@ type envOptions struct {
 	// browseRoots and usage are for the filesystem and storage routes.
 	browseRoots []string
 	usage       func(context.Context, store.Querier) (map[string]storage.Usage, error)
+	// diskProbe replaces the probe of storage locations.
+	diskProbe    storage.ProbeFunc
+	importLimits transfer.Limits
+	// bulkLimit is catalog.Options.BulkLimit.
+	bulkLimit int
+	// allowFetch is subtitles.Options.Allow.
+	allowFetch func(netip.Addr) bool
 }
 
 func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	t.Helper()
 	db := storetest.Open(t)
 	clock := &testClock{t: time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)}
+	var authSvc *auth.Service
+	hub := events.New(events.Options{
+		Log: eo.log, Coalesce: 10 * time.Millisecond,
+		Revalidate: func(ctx context.Context, p *auth.Principal) (*auth.Principal, error) {
+			return authSvc.Revalidate(ctx, p)
+		},
+	})
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		hub.Shutdown(ctx)
+	})
 	cfg := settings.New(db, settings.Options{
-		Log: eo.log, Now: clock.Now, Seed: transcode.SeedProfiles,
+		Events: hub,
+		Log:    eo.log, Now: clock.Now, Seed: transcode.SeedProfiles,
 		Check: func(ctx context.Context, q store.Querier, s *fractalv1.Settings) error {
 			if err := transcode.CheckDefaultProfiles(ctx, q, s); err != nil {
 				return err
@@ -99,6 +141,8 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 		// Cheap, so that the tests are fast even with the race detector.
 		Hash: auth.HashParams{Memory: 64, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32},
 	})
+	authSvc = svc
+	svc.OnChange(hub.PrincipalChanged)
 	ops := operation.New(db, operation.Options{Now: clock.Now, ProgressInterval: -1})
 	if err := ops.Open(t.Context()); err != nil {
 		t.Fatal(err)
@@ -113,37 +157,83 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 		}
 	})
 	var locations *storage.Service
+	var library *catalog.Service
 	fsys := fsaccess.New(fsaccess.Options{
-		Roots:            eo.browseRoots,
-		StorageLocations: func(ctx context.Context) ([]fsaccess.StoragePath, error) { return locations.Paths(ctx) },
+		Roots:              eo.browseRoots,
+		LibraryDirectories: func(ctx context.Context) ([]string, error) { return library.Directories(ctx) },
+		StorageLocations:   func(ctx context.Context) ([]fsaccess.StoragePath, error) { return locations.Paths(ctx) },
 	})
-	locations = storage.New(db, storage.Options{Settings: cfg, FS: fsys, Log: eo.log, Now: clock.Now, Usage: eo.usage})
+	if eo.usage == nil {
+		eo.usage = transcode.Usage
+	}
+	locations = storage.New(db, storage.Options{Settings: cfg, FS: fsys, Log: eo.log, Now: clock.Now, Usage: eo.usage, Events: hub, Probe: eo.diskProbe})
 	if err := locations.Open(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(locations.Close)
+	pictures := images.New(db, images.Options{DataDir: t.TempDir(), Settings: cfg, Events: hub, Log: eo.log, Now: clock.Now, Wait: 2 * time.Second})
+	t.Cleanup(pictures.Close)
+	library = catalog.New(db, catalog.Options{
+		Images: pictures,
+		FS:     fsys, Settings: cfg, Operations: ops, Events: hub, Log: eo.log, Now: clock.Now, Probe: eo.probe, BulkLimit: eo.bulkLimit,
+		TMDB: &tmdb.Client{
+			BaseURL: cmp.Or(eo.tmdbURL, "http://127.0.0.1:1"), ImageURL: cmp.Or(eo.tmdbURL, "http://127.0.0.1:1") + "/img", Interval: time.Nanosecond,
+			Sleep: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
+		},
+	})
+	cfg.OnChange(library.SettingsChanged)
+	found := markers.New(db, markers.Options{Settings: cfg, Changed: library.ItemsChanged, Log: eo.log, Now: clock.Now})
+	library.OnScanned(found.Scanned)
+	library.OnFileChanged(found.ItemsFileChanged)
+	jobs := transcode.NewJobs(db, transcode.JobOptions{
+		Markers:  found,
+		Settings: cfg, Locations: locations, DataDir: t.TempDir(), Events: hub, ItemsChanged: library.ItemsChanged, Log: eo.log, Now: clock.Now,
+	})
+	library.OnScanned(jobs.Scanned)
+	library.OnDeleting(jobs.ItemsDeleting)
+	library.OnMissing(jobs.ItemsMissing)
+	library.OnFileChanged(jobs.ItemsFileChanged)
+	profiles.OnChange(jobs.ProfileChanged)
+	cfg.OnChange(jobs.SettingsChanged)
+	workers := transcode.NewWorkers(jobs)
+	svc.RegisterVerifier(transcode.WorkerTokenPrefix, workers.Authenticate)
+	playback := delivery.New(db, delivery.Options{
+		Settings: cfg, Auth: svc, Events: hub, Log: eo.log, Now: clock.Now, Locations: locations, FS: fsys,
+	})
+	svc.RegisterVerifier(delivery.TokenPrefix, playback.Authenticate)
+	svc.OnChange(playback.AccessChanged)
+	library.OnDeleting(playback.ItemsDeleting)
+	subs := subtitles.New(db, subtitles.Options{
+		DataDir: t.TempDir(), FS: fsys, Settings: cfg, Operations: ops, Changed: library.ItemsChanged, Log: eo.log, Now: clock.Now,
+		Allow: eo.allowFetch,
+		Transcript: func(ctx context.Context, id string, movie bool) (*fractalv1.TranscriptContent, error) {
+			content, _, err := playback.Transcript(ctx, id, movie)
+			return content, err
+		},
+	})
+	library.OnDeleting(subs.ItemsDeleting)
+	library.OnScanned(subs.Scanned)
+	playback.AddSets(subs.ManifestSets)
+	jobs.OnTranscribed(subs.Transcribed)
+	finder := search.New(search.Options{DB: db, Catalog: library, Settings: cfg, Log: eo.log, Now: clock.Now})
+	archives := transfer.New(db, transfer.Options{
+		DataDir: t.TempDir(), FS: fsys, Operations: ops, Settings: cfg, Auth: svc, Library: library, Locations: locations,
+		Profiles: profiles, Workers: workers, Subtitles: subs, Log: eo.log, Now: clock.Now, Limits: eo.importLimits,
+	})
 	rd := NewReadiness(db, eo.log)
 	rd.Register(locations.Checks)
+	rd.Register(pictures.Checks)
 	opts := Options{
-		Log: eo.log, DB: db, Auth: svc, Version: "1.2.3", Operations: ops, Settings: cfg, Profiles: profiles,
-		Storage: locations, Filesystem: fsys, FilesystemLimiter: NewRateLimiter(filesystemBurst, filesystemPerSecond, clock.Now),
-		Readiness: rd,
+		Log: eo.log, DB: db, Auth: svc, Version: "1.2.3", Operations: ops, Settings: cfg, Profiles: profiles, Jobs: jobs, Workers: workers,
+		Storage: locations, Playback: playback, Filesystem: fsys, FilesystemLimiter: NewRateLimiter(filesystemBurst, filesystemPerSecond, clock.Now),
+		Readiness: rd, Events: hub, Catalog: library, Images: pictures, Subtitles: subs, Markers: found,
+		Search: finder, Transfer: archives,
 	}
-	rt := NewRouter()
-	registerServerInfo(rt, opts)
-	registerAuth(rt, opts)
-	registerUsers(rt, opts)
-	registerSessions(rt, opts)
-	registerAPIKeys(rt, opts)
-	registerOperations(rt, opts)
-	registerSettings(rt, opts)
-	registerTranscodeProfiles(rt, opts)
-	registerStorageLocations(rt, opts)
-	registerFilesystem(rt, opts)
+	rt := routes(&opts)
 	if eo.routes != nil {
 		eo.routes(rt, svc)
 	}
-	return &authEnv{t: t, db: db, svc: svc, clock: clock, h: Root(opts, rt), ops: ops, cfg: cfg}
+	return &authEnv{t: t, db: db, svc: svc, clock: clock, rt: rt, h: Root(opts, rt), ops: ops, cfg: cfg, hub: hub, library: library, workers: workers, playback: playback, search: finder, transfer: archives}
 }
 
 type response struct {
@@ -773,7 +863,7 @@ func TestBearerParsing(t *testing.T) {
 }
 
 func TestWrongPlane(t *testing.T) {
-	var worker, delivery, bad = "wtk_valid", "dt_valid", "wtk_bad"
+	var worker, delivery, bad = "tst_valid", "tsd_valid", "tst_bad"
 	e := newAuthEnv(t, envOptions{routes: func(rt *Router, svc *auth.Service) {
 		verify := func(valid string, plane auth.Plane) auth.Verifier {
 			return func(_ context.Context, token string) (*auth.Principal, error) {
@@ -783,8 +873,8 @@ func TestWrongPlane(t *testing.T) {
 				return &auth.Principal{Plane: plane, WorkerID: "w_1"}, nil
 			}
 		}
-		svc.RegisterVerifier("wtk_", verify(worker, auth.PlaneWorker))
-		svc.RegisterVerifier("dt_", verify(delivery, auth.PlaneDelivery))
+		svc.RegisterVerifier("tst_", verify(worker, auth.PlaneWorker))
+		svc.RegisterVerifier("tsd_", verify(delivery, auth.PlaneDelivery))
 		rt.Handle("GET", "/v1/test/worker", RequirePlane(svc, auth.PlaneWorker)(
 			Unary(NoBody, func(r *http.Request, _ *emptypb.Empty) (*emptypb.Empty, error) {
 				if auth.FromContext(r.Context()).WorkerID != "w_1" {
@@ -814,7 +904,6 @@ func TestWrongPlane(t *testing.T) {
 func TestRegisterVerifierPanics(t *testing.T) {
 	e := newAuthEnv(t, envOptions{})
 	ok := func(context.Context, string) (*auth.Principal, error) { return nil, nil }
-	e.svc.RegisterVerifier("dt_", ok)
 	for _, prefix := range []string{"dt_", "dt_x", "d", "rt_", "wet_", "et_", "eyJ", "", "e", "frk_", "frk_abc", "f", "fr"} {
 		func() {
 			defer func() {

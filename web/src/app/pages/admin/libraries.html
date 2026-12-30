@@ -1,0 +1,100 @@
+<div class="flex flex-col">
+  <div class="flex items-center gap-3 border-b border-line bg-card px-5 py-3">
+    <div class="min-w-0 flex-1">
+      <h1 class="text-sm font-semibold">Libraries</h1>
+      <p class="text-[11px] text-muted">The folders of films and shows the server catalogs.</p>
+    </div>
+    <button type="button" class="btn btn-primary" (click)="add()">Add library</button>
+  </div>
+
+  @if (data.error()) {
+    <div class="p-5" role="alert">
+      <p class="field-error">{{ data.error() }}</p>
+      <button type="button" class="btn mt-2" (click)="load()">Try again</button>
+    </div>
+  } @else if (data.value(); as libraries) {
+    @if (libraries.length) {
+      <div class="overflow-x-auto">
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">Library</th>
+              <th scope="col">Type</th>
+              <th scope="col">Folders</th>
+              <th scope="col">Titles</th>
+              <th scope="col">State</th>
+              <th scope="col">Last scan</th>
+              <th scope="col"><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (library of libraries; track library.id) {
+              <tr data-testid="library">
+                <td>
+                  <p class="font-medium">{{ library.displayName }}</p>
+                  <p class="font-mono text-[11px] text-muted">{{ library.id }}</p>
+                </td>
+                <td>{{ type(library) }}</td>
+                <td class="font-mono text-[11px]">
+                  @for (dir of library.directories; track dir) {
+                    <p>{{ dir }}</p>
+                  }
+                </td>
+                <td class="tabular-nums">{{ library.itemCount }}</td>
+                <td class="min-w-48">
+                  <app-state-tag [state]="state(library)" />
+                  @if (scanning(library)) {
+                    <app-progress
+                      class="mt-1.5 w-40"
+                      [value]="percent(scans().get(library.id))"
+                      [label]="'Scan of ' + library.displayName"
+                    />
+                    @if (scans().get(library.id); as scan) {
+                      <p class="text-[11px] text-muted" data-testid="scan">
+                        {{ described(library, scan) }}
+                      </p>
+                    }
+                  } @else if (library.lastScanError) {
+                    <p class="max-w-xs text-[11px] text-danger">
+                      {{ library.lastScanError.message }}
+                    </p>
+                  }
+                  @if (library.metadataPendingCount) {
+                    <app-progress
+                      class="mt-1.5 w-40"
+                      [value]="lookedUpPercent(library)"
+                      [label]="'Metadata lookup for ' + library.displayName"
+                    />
+                    <p class="text-[11px] text-muted" data-testid="lookup">{{ lookup(library) }}</p>
+                  }
+                </td>
+                <td class="whitespace-nowrap text-muted">
+                  @if (scanned(library); as at) {
+                    <time [attr.datetime]="at.toISOString()" [title]="at | date: 'medium'">
+                      {{ ago(at) }}
+                    </time>
+                  } @else {
+                    Never
+                  }
+                </td>
+                <td class="text-right">
+                  <app-actions
+                    [actions]="menu(library)"
+                    [label]="'Actions for ' + library.displayName"
+                    (chosen)="act(library, $event)"
+                  />
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <p class="p-10 text-center text-muted">
+        No library yet. Add one to fill the catalog with your films and shows.
+      </p>
+    }
+  } @else {
+    <p class="p-5 text-muted" role="status">Loading…</p>
+  }
+</div>

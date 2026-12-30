@@ -1,0 +1,130 @@
+<div class="flex flex-col">
+  <div class="flex items-center gap-3 border-b border-line bg-card px-5 py-3">
+    <div class="min-w-0 flex-1">
+      <h1 class="text-sm font-semibold">{{ config().title }}</h1>
+      @if (list().total() !== null) {
+        <p class="text-[11px] text-muted">
+          {{ list().total() }} {{ list().total() === 1 ? 'job' : 'jobs' }}
+        </p>
+      }
+    </div>
+    @if (config().finished) {
+      <button type="button" class="btn" (click)="purge()">Purge…</button>
+    }
+    <button type="button" class="btn btn-primary" (click)="newJob()">New job</button>
+  </div>
+
+  @if (list().error()) {
+    <div class="p-5" role="alert">
+      <p class="field-error">{{ list().error() }}</p>
+      <button type="button" class="btn mt-2" (click)="more()">Try again</button>
+    </div>
+  }
+
+  @if (list().items().length) {
+    <div class="overflow-x-auto">
+      <table class="table">
+        <thead>
+          <tr>
+            <th scope="col"><span class="sr-only">Tasks shown</span></th>
+            <th scope="col">Title</th>
+            <th scope="col">State</th>
+            <th scope="col">Progress</th>
+            <th scope="col">Tasks</th>
+            <th scope="col">Worker</th>
+            <th scope="col">Priority</th>
+            <th scope="col">{{ config().finished ? 'Ended' : 'Created' }}</th>
+            <th scope="col"><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (job of list().items(); track job.id) {
+            <tr data-testid="job">
+              <td class="w-8">
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-icon"
+                  [attr.aria-label]="'Tasks of ' + title(job)"
+                  [attr.aria-expanded]="open().has(job.id)"
+                  (click)="toggle(job)"
+                >
+                  <app-icon name="down" [size]="14" [class.-rotate-90]="!open().has(job.id)" />
+                </button>
+              </td>
+              <td class="max-w-72">
+                <a
+                  class="block truncate rounded font-medium hover:text-accent-fg"
+                  [routerLink]="['/jobs', job.id]"
+                  >{{ title(job) }}</a
+                >
+                @if (job.error) {
+                  <p class="truncate text-[11px] text-danger">{{ job.error.message }}</p>
+                }
+              </td>
+              <td><app-state-tag [state]="state(job)" /></td>
+              <td>
+                <div class="flex items-center gap-2">
+                  <app-progress
+                    class="w-24"
+                    [value]="job.progressPercent"
+                    [label]="'Progress of ' + title(job)"
+                  />
+                  <span class="text-[11px] tabular-nums">{{ job.progressPercent }}%</span>
+                </div>
+              </td>
+              <td class="whitespace-nowrap">{{ counts(job) }}</td>
+              <td class="text-[11px]">
+                @if (job.pinnedWorkerId) {
+                  {{ workers.of(job.pinnedWorkerId) }}
+                  @if (offline(job)) {
+                    <span class="text-warn">(offline)</span>
+                  }
+                }
+              </td>
+              <td class="tabular-nums">{{ job.priority }}</td>
+              <td class="whitespace-nowrap">
+                @if (when(job); as at) {
+                  <time [attr.datetime]="at.toISOString()" [title]="at | date: 'medium'">
+                    {{ ago(at) }}
+                  </time>
+                }
+              </td>
+              <td class="text-right">
+                <app-actions
+                  [actions]="menu(job)"
+                  [label]="'Actions for ' + title(job)"
+                  (chosen)="act(job, $event)"
+                />
+              </td>
+            </tr>
+            @if (open().get(job.id); as tasks) {
+              <tr>
+                <td></td>
+                <td colspan="8" class="bg-surface">
+                  @if (tasks.error()) {
+                    <p class="field-error" role="alert">{{ tasks.error() }}</p>
+                  } @else if (tasks.list(); as all) {
+                    <app-task-table [tasks]="all" [actions]="actions" [workers]="workers" />
+                  } @else {
+                    <p class="text-muted" role="status">Loading…</p>
+                  }
+                </td>
+              </tr>
+            }
+          }
+        </tbody>
+      </table>
+    </div>
+    @if (!list().complete) {
+      <div class="flex justify-center p-4">
+        <button type="button" class="btn" [disabled]="list().loading()" (click)="more()">
+          {{ list().loading() ? 'Loading…' : 'Load more' }}
+        </button>
+      </div>
+    }
+  } @else if (list().loading()) {
+    <p class="p-5 text-muted" role="status">Loading…</p>
+  } @else if (!list().error()) {
+    <p class="p-10 text-center text-muted">{{ config().empty }}</p>
+  }
+</div>

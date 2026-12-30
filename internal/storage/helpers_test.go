@@ -23,7 +23,6 @@ import (
 	"github.com/ringmaster217/fractal/internal/settings"
 	"github.com/ringmaster217/fractal/internal/store"
 	"github.com/ringmaster217/fractal/internal/store/storetest"
-	"github.com/ringmaster217/fractal/internal/transcode"
 )
 
 const (
@@ -103,7 +102,6 @@ func newEnv(t *testing.T) *env {
 	e.hang = &hanger{release: make(chan struct{})}
 	t.Cleanup(func() { close(e.hang.release) })
 	e.cfg = settings.New(e.db, settings.Options{
-		Seed: transcode.SeedProfiles,
 		Check: func(ctx context.Context, q store.Querier, s *fractalv1.Settings) error {
 			return CheckDefaultLocation(ctx, q, s)
 		},

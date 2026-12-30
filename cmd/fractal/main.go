@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
@@ -46,8 +45,7 @@ func run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 	case "serve":
 		return runServe(ctx, args[1:], lookupEnv, stdout, stderr)
 	case "worker":
-		_, _ = fmt.Fprintln(stderr, "fractal worker: not implemented yet")
-		return exitError
+		return runWorker(ctx, args[1:], lookupEnv, stdout, stderr)
 	case "version":
 		_, _ = fmt.Fprintf(stdout, "fractal %s\n", version)
 		return exitOK
@@ -70,12 +68,7 @@ func runServe(ctx context.Context, args []string, lookupEnv func(string) (string
 		return exitUsage
 	}
 
-	options := &slog.HandlerOptions{Level: cfg.LogLevel}
-	var handler slog.Handler = slog.NewTextHandler(stderr, options)
-	if cfg.LogFormat == "json" {
-		handler = slog.NewJSONHandler(stderr, options)
-	}
-	log := slog.New(handler)
+	log := newLogger(stderr, cfg.LogLevel, cfg.LogFormat)
 
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()

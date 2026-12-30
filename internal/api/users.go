@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	"github.com/ringmaster217/fractal/internal/api/codec"
 	"github.com/ringmaster217/fractal/internal/auth"
+	"github.com/ringmaster217/fractal/internal/catalog/images"
 	"github.com/ringmaster217/fractal/internal/filter"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
 )
@@ -45,7 +47,7 @@ var selfServiceFields = []string{"display_name", "email", "preferences"}
 
 // registerUsers registers CreateUser (#7), GetUser (#8) with GetCurrentUser
 // (#9), ListUsers (#10), UpdateUser (#11), DeleteUser (#12) and ChangePassword
-// (#13).
+// (#13), and SetUserAvatar (#14) where images are stored.
 func registerUsers(rt *Router, opts Options) {
 	svc := opts.Auth
 	replay := opts.Replay
@@ -65,7 +67,8 @@ func registerUsers(rt *Router, opts Options) {
 		if err != nil {
 			return nil, err
 		}
-		return userResource(u, active), nil
+		out := userResource(u, active)
+		return out, addAvatars(ctx, opts, out)
 	}
 
 	rt.Handle("POST", "/v1/users", manage(Unary("user",
@@ -113,6 +116,9 @@ func registerUsers(rt *Router, opts Options) {
 			for _, row := range rows {
 				resp.Users = append(resp.Users, userResource(row.User, row.ActiveSessions))
 			}
+			if err := addAvatars(r.Context(), opts, resp.Users...); err != nil {
+				return nil, err
+			}
 			resp.NextPageToken, err = nextPageToken(r, next)
 			return resp, err
 		})))
@@ -149,7 +155,8 @@ func registerUsers(rt *Router, opts Options) {
 			if err != nil {
 				return nil, err
 			}
-			return userResource(u, active), nil
+			out := userResource(u, active)
+			return out, addAvatars(r.Context(), opts, out)
 		})))
 
 	rt.Handle("DELETE", "/v1/users/{user}", manage(Unary(NoBody,
@@ -180,6 +187,48 @@ func registerUsers(rt *Router, opts Options) {
 			}
 			return resource(r.Context(), id)
 		})))
+
+	if opts.Images == nil {
+		return
+	}
+	rt.Handle("POST", "/v1/users/{user}:setAvatar", authed(Unary(WholeBody,
+		func(r *http.Request, req *fractalv1.SetUserAvatarRequest) (*fractalv1.User, error) {
+			p, id := targetUser(r)
+			if err := selfOrManage(p, id); err != nil {
+				return nil, err
+			}
+			if _, err := svc.GetUser(r.Context(), opts.DB.Reader(), id); err != nil {
+				return nil, err
+			}
+			var bad *images.ErrBadImage
+			err := opts.Images.SetAvatar(r.Context(), id, req.Content)
+			if errors.As(err, &bad) {
+				return nil, apierr.InvalidField("content", "%s", bad)
+			}
+			if err != nil {
+				return nil, err
+			}
+			return resource(r.Context(), id)
+		})), MaxBody(uploadBody))
+}
+
+// addAvatars gives each user their avatar.
+func addAvatars(ctx context.Context, opts Options, users ...*fractalv1.User) error {
+	if opts.Images == nil {
+		return nil
+	}
+	ids := make([]string, len(users))
+	for i, u := range users {
+		ids[i] = u.Id
+	}
+	avatars, err := opts.Images.Avatars(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, u := range users {
+		u.Avatar = avatars[u.Id]
+	}
+	return nil
 }
 
 // pageRequest reads the paging parameters of a list request.

@@ -1,0 +1,186 @@
+<main class="card w-full max-w-md p-6">
+  <div class="mb-4 flex items-center gap-2.5">
+    <app-logo [size]="28" />
+    <h1 class="text-base font-semibold">Set up Fractal</h1>
+  </div>
+
+  <ol class="mb-5 flex gap-1.5" aria-label="Steps">
+    @for (name of steps; track name) {
+      <li
+        class="flex-1 border-t-2 pt-1 text-[11px]"
+        [class]="$index <= step() ? 'border-accent text-fg' : 'border-line text-muted'"
+        [attr.aria-current]="$index === step() ? 'step' : null"
+      >
+        {{ name }}
+      </li>
+    }
+  </ol>
+
+  @switch (step()) {
+    @case (0) {
+      <form (ngSubmit)="createOwner()" class="flex flex-col gap-3">
+        <label class="field">
+          <span class="field-label">Server name</span>
+          <input
+            class="input"
+            name="serverName"
+            required
+            maxlength="100"
+            placeholder="Home media"
+            [attr.aria-invalid]="invalid('serverName')"
+            [(ngModel)]="owner.serverName"
+          />
+        </label>
+        <label class="field">
+          <span class="field-label">Username</span>
+          <input
+            class="input"
+            name="username"
+            autocomplete="username"
+            autocapitalize="none"
+            required
+            [attr.aria-invalid]="invalid('username')"
+            [(ngModel)]="owner.username"
+          />
+        </label>
+        <label class="field">
+          <span class="field-label">Display name (optional)</span>
+          <input
+            class="input"
+            name="displayName"
+            autocomplete="name"
+            [attr.aria-invalid]="invalid('displayName')"
+            [(ngModel)]="owner.displayName"
+          />
+        </label>
+        <label class="field">
+          <span class="field-label">Password</span>
+          <input
+            class="input"
+            name="password"
+            type="password"
+            autocomplete="new-password"
+            required
+            [attr.aria-invalid]="invalid('password')"
+            [(ngModel)]="owner.password"
+          />
+        </label>
+        <label class="field">
+          <span class="field-label">Confirm password</span>
+          <input
+            class="input"
+            name="confirm"
+            type="password"
+            autocomplete="new-password"
+            required
+            [(ngModel)]="owner.confirm"
+          />
+        </label>
+        @if (error()) {
+          <p class="field-error" role="alert">{{ error() }}</p>
+        }
+        <div class="mt-1 flex justify-end">
+          <button type="submit" class="btn btn-primary" [disabled]="busy()">Create account</button>
+        </div>
+      </form>
+    }
+    @case (1) {
+      <form (ngSubmit)="saveKey()" class="flex flex-col gap-3">
+        <p class="text-muted">
+          Fractal looks up titles, artwork and cast on The Movie Database (TMDB). Without a key,
+          films and shows are listed by their file names.
+        </p>
+        <label class="field">
+          <span class="field-label">TMDB API key</span>
+          <input
+            class="input"
+            name="tmdbApiKey"
+            type="password"
+            autocomplete="off"
+            [attr.aria-invalid]="invalid('tmdbApiKey')"
+            [(ngModel)]="tmdbApiKey"
+          />
+          <span class="field-hint">Create one in your account settings on themoviedb.org.</span>
+        </label>
+        @if (error()) {
+          <p class="field-error" role="alert">{{ error() }}</p>
+        }
+        <div class="mt-1 flex justify-end gap-2">
+          <button type="button" class="btn" (click)="next()">Skip</button>
+          <button type="submit" class="btn btn-primary" [disabled]="busy()">Save</button>
+        </div>
+      </form>
+    }
+    @case (2) {
+      <form (ngSubmit)="addStorage()" class="flex flex-col gap-3">
+        <p class="text-muted">
+          Transcoded copies of your media are written to a storage location. Choose a folder with
+          room to spare, outside the folders that hold your media.
+        </p>
+        <label class="field">
+          <span class="field-label">Name</span>
+          <input
+            class="input"
+            name="storageName"
+            required
+            [attr.aria-invalid]="invalid('displayName')"
+            [(ngModel)]="storage.name"
+          />
+        </label>
+        <app-path-picker
+          name="storagePath"
+          label="Folder on the server"
+          [purpose]="purposes.STORAGE_LOCATION"
+          [error]="fieldError('path')"
+          [(ngModel)]="storage.path"
+        />
+        @if (error()) {
+          <p class="field-error" role="alert">{{ error() }}</p>
+        }
+        <div class="mt-1 flex justify-end gap-2">
+          <button type="button" class="btn" (click)="next()">Skip</button>
+          <button type="submit" class="btn btn-primary" [disabled]="busy()">Add storage</button>
+        </div>
+      </form>
+    }
+    @case (3) {
+      <form (ngSubmit)="addLibrary()" class="flex flex-col gap-3">
+        <p class="text-muted">A library is a folder of films or of TV shows.</p>
+        <label class="field">
+          <span class="field-label">Type</span>
+          <select class="input" name="type" [(ngModel)]="library.type">
+            @for (type of types; track type.value) {
+              <option [ngValue]="type.value">{{ type.label }}</option>
+            }
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Name</span>
+          <input
+            class="input"
+            name="libraryName"
+            required
+            [attr.aria-invalid]="invalid('displayName')"
+            [(ngModel)]="library.name"
+          />
+        </label>
+        <app-path-picker
+          name="directory"
+          label="Folder on the server"
+          [purpose]="purposes.LIBRARY"
+          [error]="fieldError('directories')"
+          [(ngModel)]="library.directory"
+        />
+        @if (error()) {
+          <p class="field-error" role="alert">{{ error() }}</p>
+        }
+        <div class="mt-1 flex justify-end gap-2">
+          <button type="button" class="btn" (click)="next()">Skip</button>
+          <button type="submit" class="btn btn-primary" [disabled]="busy()">
+            Add library and finish
+          </button>
+        </div>
+      </form>
+    }
+  }
+</main>

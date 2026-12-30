@@ -35,7 +35,7 @@ func (s *Service) RegisterVerifier(prefix string, v Verifier) {
 // isNeverBearer reports whether tokens of this prefix are never bearer
 // credentials: refresh, enrollment and ticket tokens (spec section 2.2).
 func isNeverBearer(token string) bool {
-	for _, p := range []string{refreshPrefix, "wet_", "et_"} {
+	for _, p := range []string{refreshPrefix, "wet_", "wrt_", "et_"} {
 		if strings.HasPrefix(token, p) || strings.HasPrefix(p, token) {
 			return true
 		}

@@ -10,10 +10,13 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/genproto/googleapis/rpc/code"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	"github.com/ringmaster217/fractal/internal/api/codec"
+	"github.com/ringmaster217/fractal/internal/events"
 	"github.com/ringmaster217/fractal/internal/filter"
 	"github.com/ringmaster217/fractal/internal/fsaccess"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
@@ -32,15 +35,17 @@ type Options struct {
 	Now      func() time.Time // nil = time.Now
 	Interval time.Duration    // between health probes; 0 = 30s
 	Probe    ProbeFunc        // nil = Probe; tests replace it
+	Events   *events.Hub      // told of changes; nil tells nobody
 }
 
 // Usage is what one location holds.
 type Usage struct {
 	Renditions int32
-	UsedBytes  int64 // of those renditions
+	UsedBytes  int64 // of those renditions, the trickplay sets and the transcripts
 	// PendingBytes is the estimated output of the jobs placed there that have
-	// not finished.
+	// not finished, and PendingJobs how many there are.
 	PendingBytes int64
+	PendingJobs  int32
 }
 
 // Service stores storage locations and watches their health.
@@ -53,6 +58,7 @@ type Service struct {
 	nowFn    func() time.Time
 	interval time.Duration
 	probe    ProbeFunc
+	events   *events.Hub
 
 	mu sync.Mutex // serialises Create, Update and Delete
 
@@ -77,7 +83,7 @@ type cached struct {
 func New(db *store.DB, opts Options) *Service {
 	s := &Service{
 		db: db, settings: opts.Settings, fs: opts.FS, usageFn: opts.Usage,
-		log: opts.Log, nowFn: opts.Now, interval: opts.Interval, probe: opts.Probe,
+		log: opts.Log, nowFn: opts.Now, interval: opts.Interval, probe: opts.Probe, events: opts.Events,
 		health: map[string]*cached{},
 	}
 	if s.log == nil {
@@ -176,6 +182,26 @@ func effective(available, reserved, pending int64) int64 {
 		return math.MinInt64
 	}
 	return n - pending
+}
+
+// announce publishes a change to a location. It reads it again, so call it
+// after the commit and without the locks.
+func (s *Service) announce(ctx context.Context, typ fractalv1.Event_Type, id string) {
+	if s.events == nil {
+		return
+	}
+	var payload proto.Message = &fractalv1.ResourceDeletedPayload{Id: id}
+	if typ != fractalv1.Event_RESOURCE_DELETED {
+		location, err := s.Get(context.WithoutCancel(ctx), id)
+		if err != nil {
+			return // deleted meanwhile, which is announced too
+		}
+		payload = location
+	}
+	s.events.Publish(events.Event{
+		Topics: []string{events.TopicStorageLocations}, Type: typ,
+		ResourceType: "StorageLocation", ResourceID: id, Payload: payload,
+	})
 }
 
 func errNotFound(id string) error { return apierr.NotFound("storage location %q not found", id) }
@@ -309,4 +335,56 @@ func CheckDefaultLocation(ctx context.Context, q store.Querier, st *fractalv1.Se
 		return apierr.InvalidField("settings.transcoding.defaultStorageLocationId", "%q is not a storage location", id)
 	}
 	return err
+}
+
+// Candidate is what placing a job needs to know of a location.
+type Candidate struct {
+	ID        string
+	IsDefault bool
+	// Usable: enabled, and OK at the last probe.
+	Usable bool
+	// Writable: usable, and not full. Jobs already placed here wait without it.
+	Writable bool
+	// EffectiveAvailable is the free space less what is reserved and pending.
+	EffectiveAvailable int64
+}
+
+// Candidates returns every location, by ID, as placement sees it now.
+func (s *Service) Candidates(ctx context.Context, q store.Querier) ([]Candidate, error) {
+	rows, err := allRows(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	usage, err := s.usage(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Candidate, len(rows))
+	for i, r := range rows {
+		res := s.resource(r, usage[r.id])
+		out[i] = Candidate{
+			ID: r.id, IsDefault: r.isDefault, EffectiveAvailable: res.EffectiveAvailableBytes,
+			Usable:   r.enabled && res.State == fractalv1.StorageLocation_OK,
+			Writable: r.enabled && res.State == fractalv1.StorageLocation_OK && res.AvailableBytes > res.ReservedBytes,
+		}
+	}
+	return out, nil
+}
+
+// Dir returns the directory of a location, after checking that it is the one:
+// an unmounted drive leaves an empty directory that must not be written to.
+func (s *Service) Dir(ctx context.Context, id string) (string, error) {
+	r, err := readRow(ctx, s.db.Reader(), id)
+	if err != nil {
+		return "", internal(err)
+	}
+	err = s.bounded(ctx, "markerCheck", id, r.path, func() error { return checkMarker(r.path, id) })
+	var e *apierr.Error
+	switch {
+	case errors.As(err, &e):
+		return "", e
+	case err != nil:
+		return "", apierr.New(code.Code_UNAVAILABLE, "the storage location %q is not available", id)
+	}
+	return r.path, nil
 }

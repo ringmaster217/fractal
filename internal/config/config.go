@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -26,8 +27,14 @@ type Config struct {
 	FFprobePath    string
 	WhisperCLIPath string
 	FpcalcPath     string
-	LogLevel       slog.Level
-	LogFormat      string // "text" or "json"
+	ModelsDir      string // whisper.cpp models of the built-in worker; absolute
+	TMDBURL        string // "" = themoviedb.org's API
+	TMDBImageURL   string // "" = themoviedb.org's pictures
+	// The limits of the event WebSocket (spec 11.7).
+	EventConnections        int
+	EventConnectionsPerUser int
+	LogLevel                slog.Level
+	LogFormat               string // "text" or "json"
 }
 
 // Parse reads the configuration of "fractal serve". A flag wins over its
@@ -45,6 +52,9 @@ func Parse(args []string, lookupEnv func(string) (string, bool), out io.Writer) 
 		FpcalcPath:     "fpcalc",
 		LogLevel:       slog.LevelInfo,
 		LogFormat:      "text",
+
+		EventConnections:        200,
+		EventConnectionsPerUser: 10,
 	}
 
 	fs := flag.NewFlagSet("fractal serve", flag.ContinueOnError)
@@ -68,6 +78,14 @@ func Parse(args []string, lookupEnv func(string) (string, bool), out io.Writer) 
 	define("ffprobe-path", "ffprobe `program`", &stringValue{&cfg.FFprobePath, checkNotEmpty})
 	define("whisper-cli-path", "whisper.cpp `program`", &stringValue{&cfg.WhisperCLIPath, checkNotEmpty})
 	define("fpcalc-path", "Chromaprint fpcalc `program`", &stringValue{&cfg.FpcalcPath, checkNotEmpty})
+	define("models-dir", "`directory` of whisper.cpp models for the built-in worker (default <data-dir>/models)",
+		&stringValue{&cfg.ModelsDir, checkNotEmpty})
+	define("tmdb-url", "`URL` of the TMDB API, for a mirror or a test (default themoviedb.org's)",
+		&stringValue{&cfg.TMDBURL, checkHTTPURL})
+	define("tmdb-image-url", "`URL` that TMDB's picture paths are under (default themoviedb.org's)",
+		&stringValue{&cfg.TMDBImageURL, checkHTTPURL})
+	define("event-connections", "most `number` of event WebSockets at once", &countValue{&cfg.EventConnections})
+	define("event-connections-per-user", "most `number` of event WebSockets of one user", &countValue{&cfg.EventConnectionsPerUser})
 	define("log-level", "minimum `level` to log: debug, info, warn or error", &levelValue{&cfg.LogLevel})
 	define("log-format", "log `format`: text or json", &stringValue{&cfg.LogFormat, checkLogFormat})
 
@@ -98,6 +116,12 @@ func Parse(args []string, lookupEnv func(string) (string, bool), out io.Writer) 
 		return Config{}, fmt.Errorf("data directory %q: %w", cfg.DataDir, err)
 	}
 	cfg.DataDir = dir
+	if cfg.ModelsDir == "" {
+		cfg.ModelsDir = filepath.Join(dir, "models")
+	}
+	if cfg.ModelsDir, err = filepath.Abs(cfg.ModelsDir); err != nil {
+		return Config{}, fmt.Errorf("models directory %q: %w", cfg.ModelsDir, err)
+	}
 	return cfg, nil
 }
 
@@ -158,6 +182,14 @@ func (v *stringValue) Set(s string) error {
 	return nil
 }
 
+func checkHTTPURL(s string) error {
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return errors.New("must be an http or https URL")
+	}
+	return nil
+}
+
 // listValue is a flag holding a list. It may be repeated, and each value may
 // hold several items.
 type listValue[T any] struct {
@@ -180,6 +212,25 @@ func (v *listValue[T]) Set(s string) error {
 		}
 		*v.dst = append(*v.dst, parsed)
 	}
+	return nil
+}
+
+// countValue is a flag holding a positive number.
+type countValue struct{ dst *int }
+
+func (v *countValue) String() string {
+	if v.dst == nil {
+		return ""
+	}
+	return strconv.Itoa(*v.dst)
+}
+
+func (v *countValue) Set(s string) error {
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 1 {
+		return errors.New("must be a number, 1 or more")
+	}
+	*v.dst = n
 	return nil
 }
 

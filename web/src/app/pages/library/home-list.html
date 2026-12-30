@@ -1,0 +1,65 @@
+<div class="flex flex-col gap-6 p-5">
+  <h1 class="text-sm font-semibold">{{ heading }}</h1>
+
+  @if (error()) {
+    <div role="alert">
+      <p class="field-error">{{ error() }}</p>
+      <button type="button" class="btn mt-2" (click)="load()">Try again</button>
+    </div>
+  }
+
+  @if (groups(); as list) {
+    @for (group of list; track $index) {
+      <section [attr.aria-label]="group.heading ?? heading">
+        @if (group.heading) {
+          <h2 class="group-label mb-3">{{ group.heading }}</h2>
+        }
+        @if (group.posters) {
+          <ul class="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-4">
+            @for (item of group.posters; track item.id) {
+              <li>
+                <app-poster-card
+                  [title]="item.title"
+                  [meta]="item.meta"
+                  [image]="item.image"
+                  [link]="item.link"
+                  [progress]="item.progress"
+                  [badges]="item.badges"
+                  [width]="160"
+                  [playable]="!!item.play"
+                  (playRequested)="item.play && player.play(item.play)"
+                />
+              </li>
+            }
+          </ul>
+        }
+        @if (group.wide) {
+          <ul class="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-4">
+            @for (item of group.wide; track item.id) {
+              <li>
+                <app-backdrop-card
+                  [title]="item.title"
+                  [subtitle]="item.subtitle"
+                  [note]="item.note"
+                  [image]="item.image"
+                  [link]="item.link"
+                  [progress]="item.progress"
+                  [playable]="true"
+                  (playRequested)="player.play(item.play)"
+                />
+              </li>
+            }
+          </ul>
+        }
+      </section>
+    }
+    @if (isEmpty()) {
+      <p class="text-muted">{{ empty }}</p>
+    }
+    @if (more()) {
+      <button type="button" class="btn self-start" (click)="showMore()">Show more</button>
+    }
+  } @else if (!error()) {
+    <p class="text-muted" role="status">Loading…</p>
+  }
+</div>

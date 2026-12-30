@@ -1,0 +1,364 @@
+<section
+  aria-label="Player"
+  [class]="
+    player.mini()
+      ? 'fixed inset-x-0 bottom-0 z-40 flex h-16 items-center gap-3 border-t border-line bg-card px-4'
+      : 'fixed inset-0 z-40 bg-black text-white'
+  "
+  [class.cursor-none]="player.full() && hidden()"
+  (pointermove)="wake()"
+  (focusin)="wake()"
+>
+  <!-- The video element is put in here, and stays while the layout changes. -->
+  <div
+    #stage
+    [class]="
+      player.mini()
+        ? 'h-12 w-21 shrink-0 cursor-pointer overflow-hidden rounded bg-black [&>video]:size-full [&>video]:object-contain'
+        : 'absolute inset-0 [&>video]:size-full [&>video]:object-contain'
+    "
+  ></div>
+
+  @if (player.full()) {
+    @if (player.problem(); as problem) {
+      <div class="absolute inset-0 flex items-center justify-center bg-black/85 p-6">
+        <div class="max-w-md text-center" role="alert">
+          <h2 class="mb-2 text-base font-semibold">{{ player.heading().title }}</h2>
+          <p>{{ problem.message }}</p>
+          @if (problem.details.length) {
+            <ul class="mt-2 text-xs text-white/70">
+              @for (detail of problem.details; track $index) {
+                <li>{{ detail }}</li>
+              }
+            </ul>
+          }
+          <div class="mt-4 flex justify-center gap-2">
+            @if (problem.retry) {
+              <button type="button" class="btn btn-primary" (click)="player.retry()">
+                Play again
+              </button>
+            }
+            <button type="button" class="btn" (click)="player.close()">Close</button>
+          </div>
+        </div>
+      </div>
+    } @else {
+      @if (player.loading()) {
+        <p
+          class="pointer-events-none absolute inset-0 flex items-center justify-center text-white/80"
+          role="status"
+        >
+          Loading…
+        </p>
+      }
+
+      <div
+        class="absolute inset-x-0 top-0 flex items-center gap-2 bg-linear-to-b from-black/75 to-transparent px-5 pt-4 pb-10 transition-opacity has-[:focus-visible]:opacity-100"
+        [class.opacity-0]="hidden()"
+      >
+        <button
+          type="button"
+          class="btn btn-ghost btn-icon"
+          aria-label="Minimize player"
+          (click)="minimize()"
+        >
+          <app-icon name="down" [size]="20" />
+        </button>
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-[15px] font-semibold">{{ player.heading().title }}</p>
+          <p class="truncate text-xs text-white/60">{{ player.heading().subtitle }}</p>
+        </div>
+        @if (quality()) {
+          <span class="rounded-sm border border-white/40 px-1.5 py-0.5 text-[10px] font-bold">
+            {{ quality() }}
+          </span>
+        }
+        @if (canPip) {
+          <button
+            type="button"
+            class="btn btn-ghost btn-icon"
+            aria-label="Picture in picture"
+            (click)="togglePip()"
+          >
+            <app-icon name="pip" [size]="18" />
+          </button>
+        }
+        <button
+          type="button"
+          class="btn btn-ghost btn-icon"
+          aria-label="Full screen"
+          [attr.aria-pressed]="fullscreen()"
+          (click)="toggleFullscreen()"
+        >
+          <app-icon name="fullscreen" [size]="18" />
+        </button>
+        <button
+          type="button"
+          class="btn btn-ghost btn-icon"
+          aria-label="Stop"
+          (click)="player.close()"
+        >
+          <app-icon name="close" [size]="18" />
+        </button>
+      </div>
+
+      <!-- What is offered stays when the controls hide. -->
+      <div class="absolute right-5 bottom-28 z-10 flex flex-col items-end gap-2">
+        @if (player.upNext(); as next) {
+          <div
+            class="card w-72 bg-card/95 p-3"
+            role="group"
+            aria-label="Next episode"
+            data-testid="up-next"
+          >
+            <p class="group-label">
+              @if (player.countdown() !== null) {
+                Next episode in {{ player.countdown() }}
+              } @else {
+                Next episode
+              }
+            </p>
+            <p class="truncate font-semibold">{{ next.title }}</p>
+            <p class="text-xs text-muted">{{ next.subtitle }}</p>
+            <div class="mt-2 flex gap-2">
+              <button type="button" class="btn btn-primary" (click)="player.playNext()">
+                Play now
+              </button>
+              <button type="button" class="btn" (click)="player.declineNext()">Cancel</button>
+            </div>
+          </div>
+        } @else if (player.skippable(); as part) {
+          <button type="button" class="btn bg-black/70 px-4 py-2" (click)="player.skipPart()">
+            {{ skipLabel(part) }}
+          </button>
+        }
+      </div>
+
+      <div
+        class="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/85 to-transparent px-5 pt-16 pb-5 transition-opacity has-[:focus-visible]:opacity-100"
+        [class.opacity-0]="hidden()"
+      >
+        <div class="relative mb-3">
+          @if (preview(); as p) {
+            <div
+              class="pointer-events-none absolute bottom-full mb-2 flex -translate-x-1/2 flex-col items-center gap-1"
+              [style.left]="'clamp(6rem, ' + p.left + ', 100% - 6rem)'"
+              data-testid="preview"
+              aria-hidden="true"
+            >
+              @if (p.picture; as picture) {
+                <div
+                  class="rounded border border-white/30 bg-black"
+                  [style.width.px]="picture.width"
+                  [style.height.px]="picture.height"
+                  [style.background-image]="picture.image"
+                  [style.background-size]="picture.size"
+                  [style.background-position]="picture.offset"
+                ></div>
+              }
+              <span class="rounded bg-black/80 px-1.5 text-xs whitespace-nowrap tabular-nums">
+                {{ time(p.at) }}
+                @if (p.chapter) {
+                  · {{ p.chapter }}
+                }
+              </span>
+            </div>
+          }
+          <input
+            type="range"
+            class="range block w-full"
+            [style.--filled.%]="filled()"
+            min="0"
+            step="1"
+            aria-label="Seek"
+            [max]="player.duration()"
+            [value]="at()"
+            [attr.aria-valuetext]="time(at()) + ' of ' + time(player.duration())"
+            (input)="scrub($event)"
+            (change)="seek($event)"
+            (pointermove)="hover($event)"
+            (pointerleave)="unhover()"
+          />
+          @for (mark of marks(); track mark.start) {
+            <span
+              class="pointer-events-none absolute top-1/2 h-1 w-0.5 -translate-y-1/2 bg-black"
+              [style.left]="mark.left"
+              data-testid="chapter-mark"
+              aria-hidden="true"
+            ></span>
+          }
+        </div>
+        <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+          <div class="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              class="btn btn-ghost btn-icon"
+              [attr.aria-label]="player.muted() ? 'Unmute' : 'Mute'"
+              (click)="player.toggleMute()"
+            >
+              <app-icon
+                [name]="player.muted() || !player.volume() ? 'muted' : 'volume'"
+                [size]="18"
+              />
+            </button>
+            <input
+              type="range"
+              class="range w-20 max-sm:hidden"
+              [style.--filled.%]="(player.muted() ? 0 : player.volume()) * 100"
+              min="0"
+              max="1"
+              step="0.05"
+              aria-label="Volume"
+              [value]="player.muted() ? 0 : player.volume()"
+              (input)="volume($event)"
+            />
+            <span class="truncate text-xs tabular-nums">
+              {{ time(at()) }} / {{ time(player.duration()) }}
+            </span>
+          </div>
+          <div class="flex items-center gap-1">
+            <ng-container *ngTemplateOutlet="transport" />
+          </div>
+          <div class="flex items-center justify-end gap-1">
+            <ng-container *ngTemplateOutlet="pickers" />
+          </div>
+        </div>
+      </div>
+    }
+  } @else {
+    <!-- Along the top edge of the bar. -->
+    <input
+      type="range"
+      class="range absolute inset-x-0 -top-2 w-full"
+      [style.--filled.%]="filled()"
+      min="0"
+      step="1"
+      aria-label="Seek"
+      [max]="player.duration()"
+      [value]="at()"
+      [attr.aria-valuetext]="time(at()) + ' of ' + time(player.duration())"
+      (input)="scrub($event)"
+      (change)="seek($event)"
+    />
+    <button
+      type="button"
+      class="min-w-0 flex-1 rounded text-left hover:opacity-80"
+      aria-label="Expand player"
+      (click)="player.mode.set('full')"
+    >
+      <span class="block truncate text-[13px] font-semibold">{{ player.heading().title }}</span>
+      <span class="block truncate text-[11px] text-muted">{{ player.heading().subtitle }}</span>
+    </button>
+    <div class="flex items-center gap-1">
+      <ng-container *ngTemplateOutlet="transport" />
+    </div>
+    <div class="flex flex-1 items-center justify-end gap-1">
+      <span class="text-[11px] tabular-nums max-md:hidden">
+        {{ time(at()) }} <span class="text-muted">/ {{ time(player.duration()) }}</span>
+      </span>
+      <ng-container *ngTemplateOutlet="pickers" />
+      <button
+        type="button"
+        class="btn btn-ghost btn-icon"
+        aria-label="Stop"
+        (click)="player.close()"
+      >
+        <app-icon name="close" [size]="14" />
+      </button>
+    </div>
+  }
+</section>
+
+<ng-template #transport>
+  <button
+    type="button"
+    class="btn btn-ghost btn-icon"
+    aria-label="Back 10 seconds"
+    (click)="player.skip(-10)"
+  >
+    <app-icon name="back" [size]="18" />
+  </button>
+  <button
+    #playButton
+    type="button"
+    class="btn btn-ghost btn-icon"
+    [attr.aria-label]="player.playing() ? 'Pause' : 'Play'"
+    (click)="player.toggle()"
+  >
+    <app-icon [name]="player.playing() ? 'pause' : 'play'" [size]="22" />
+  </button>
+  <button
+    type="button"
+    class="btn btn-ghost btn-icon"
+    aria-label="Forward 10 seconds"
+    (click)="player.skip(10)"
+  >
+    <app-icon name="forward" [size]="18" />
+  </button>
+</ng-template>
+
+<ng-template #pickers>
+  @if (player.textTracks().length) {
+    <button
+      type="button"
+      class="btn btn-ghost btn-icon"
+      aria-label="Subtitles"
+      [cdkMenuTriggerFor]="subtitles"
+    >
+      <app-icon name="captions" [size]="18" />
+    </button>
+  }
+  @if (player.audioTracks().length > 1) {
+    <button
+      type="button"
+      class="btn btn-ghost btn-icon"
+      aria-label="Audio"
+      [cdkMenuTriggerFor]="audio"
+    >
+      <app-icon name="audio" [size]="18" />
+    </button>
+  }
+</ng-template>
+
+<ng-template #subtitles>
+  <div cdkMenu class="menu">
+    <button
+      type="button"
+      cdkMenuItemRadio
+      class="menu-item"
+      [cdkMenuItemChecked]="!player.textTrack()"
+      (cdkMenuItemTriggered)="player.selectText('')"
+    >
+      <span class="w-3">{{ player.textTrack() ? '' : '✓' }}</span> Off
+    </button>
+    @for (track of player.textTracks(); track track.id) {
+      <button
+        type="button"
+        cdkMenuItemRadio
+        class="menu-item"
+        [cdkMenuItemChecked]="track.id === player.textTrack()"
+        (cdkMenuItemTriggered)="player.selectText(track.id)"
+      >
+        <span class="w-3">{{ track.id === player.textTrack() ? '✓' : '' }}</span>
+        {{ label(track, $index) }}
+      </button>
+    }
+  </div>
+</ng-template>
+
+<ng-template #audio>
+  <div cdkMenu class="menu">
+    @for (track of player.audioTracks(); track track.id) {
+      <button
+        type="button"
+        cdkMenuItemRadio
+        class="menu-item"
+        [cdkMenuItemChecked]="track.id === player.audioTrack()"
+        (cdkMenuItemTriggered)="player.selectAudio(track.id)"
+      >
+        <span class="w-3">{{ track.id === player.audioTrack() ? '✓' : '' }}</span>
+        {{ label(track, $index) }}
+      </button>
+    }
+  </div>
+</ng-template>

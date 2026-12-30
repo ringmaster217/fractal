@@ -82,6 +82,22 @@ message Import {
   string created_by_user_id = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
   google.protobuf.Timestamp create_time = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
   google.protobuf.Timestamp complete_time = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The accounts whose records the import reads (§7.10).
+  repeated ImportUser users = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// An account of an archive, and whom it is here.
+message ImportUser {
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    MATCHED = 1; // its records go to local_user_id
+    CREATED = 2; // the USERS scope makes the account
+    UNMATCHED = 3; // nothing of it is imported unless it is mapped
+  }
+  string archive_user_id = 1;
+  string username = 2;
+  Outcome outcome = 3;
+  string local_user_id = 4;
 }
 
 // CreateExport (#51): POST /v1/exports, body: export.

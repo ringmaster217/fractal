@@ -1,0 +1,75 @@
+<div class="flex flex-col">
+  <div class="flex items-center gap-3 border-b border-line bg-card px-5 py-3">
+    <div class="min-w-0 flex-1">
+      <h1 class="text-sm font-semibold">Worker Pools</h1>
+      <p class="text-[11px] text-muted">
+        Workers that come and go, such as containers, enroll in a pool with its token.
+      </p>
+    </div>
+    <button type="button" class="btn btn-primary" (click)="add()">Add pool</button>
+  </div>
+
+  @if (data.error()) {
+    <div class="p-5" role="alert">
+      <p class="field-error">{{ data.error() }}</p>
+      <button type="button" class="btn mt-2" (click)="load()">Try again</button>
+    </div>
+  } @else if (data.value(); as pools) {
+    @if (pools.length) {
+      <div class="overflow-x-auto">
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">Pool</th>
+              <th scope="col">Enrolling</th>
+              <th scope="col">Workers</th>
+              <th scope="col">Labels</th>
+              <th scope="col">Token</th>
+              <th scope="col">Work done</th>
+              <th scope="col"><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (pool of pools; track pool.id) {
+              <tr data-testid="pool">
+                <td>
+                  <p class="font-medium">{{ pool.displayName }}</p>
+                  <p class="font-mono text-[11px] text-muted">{{ pool.id }}</p>
+                </td>
+                <td><app-state-tag [state]="pool.enabled ? 'ENABLED' : 'DISABLED'" /></td>
+                <td>
+                  <p class="tabular-nums">
+                    {{ pool.activeWorkerCount
+                    }}{{ pool.maxWorkers ? ' of ' + pool.maxWorkers : '' }}
+                  </p>
+                  <p class="text-[11px] text-muted">{{ pool.lifetimeWorkerCount }} ever</p>
+                </td>
+                <td class="font-mono text-[11px] whitespace-pre">
+                  {{ labels(pool.defaultLabels) }}
+                </td>
+                <td>
+                  <p class="font-mono text-[11px]">{{ pool.enrollmentTokenPrefix }}…</p>
+                  @if (expires(pool); as at) {
+                    <p class="text-[11px] text-muted">until {{ at | date: 'medium' }}</p>
+                  }
+                </td>
+                <td class="text-muted">{{ done(pool) }}</td>
+                <td class="text-right">
+                  <app-actions
+                    [actions]="menu"
+                    [label]="'Actions for ' + pool.displayName"
+                    (chosen)="act(pool, $event)"
+                  />
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <p class="p-10 text-center text-muted">No pool yet.</p>
+    }
+  } @else {
+    <p class="p-5 text-muted" role="status">Loading…</p>
+  }
+</div>

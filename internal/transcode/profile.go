@@ -32,6 +32,7 @@ type Profiles struct {
 	db       *store.DB
 	settings *settings.Service
 	nowFn    func() time.Time
+	hook     ProfileChangedFunc
 }
 
 // NewProfiles returns the profile store on db.
@@ -59,7 +60,8 @@ var ProfileListSchema = &filter.Schema{
 	DefaultOrder: "id",
 }
 
-const profileColumns = "p.id, p.display_name, p.description, p.enabled, p.kind, p.spec, p.revision, p.create_time, p.update_time"
+const profileColumns = "p.id, p.display_name, p.description, p.enabled, p.kind, p.spec, p.revision, p.create_time, p.update_time, " +
+	"(SELECT count(*) FROM renditions r WHERE r.profile_id = p.id)"
 
 type rowScanner interface{ Scan(dest ...any) error }
 
@@ -70,8 +72,9 @@ func scanProfile(row rowScanner) (*fractalv1.TranscodeProfile, int64, error) {
 		enabled                     bool
 		kind                        int32
 		revision, created, updated  int64
+		renditions                  int32
 	)
-	if err := row.Scan(&id, &name, &description, &enabled, &kind, &spec, &revision, &created, &updated); err != nil {
+	if err := row.Scan(&id, &name, &description, &enabled, &kind, &spec, &revision, &created, &updated, &renditions); err != nil {
 		return nil, 0, err
 	}
 	// Unmarshal resets the message, so it comes first.
@@ -84,8 +87,7 @@ func scanProfile(row rowScanner) (*fractalv1.TranscodeProfile, int64, error) {
 	out.CreateTime = timestamppb.New(time.UnixMicro(created).UTC())
 	out.UpdateTime = timestamppb.New(time.UnixMicro(updated).UTC())
 	out.Etag = profileETag(id, created, revision)
-	// Counted from renditions, which do not exist yet.
-	out.RenditionCount = 0
+	out.RenditionCount = renditions
 	return out, revision, nil
 }
 
@@ -143,6 +145,7 @@ func (p *Profiles) Create(ctx context.Context, id string, in *fractalv1.Transcod
 		return nil, err
 	}
 	now := p.now()
+	after := func(context.Context) {}
 	err := p.db.Write(ctx, func(tx *sql.Tx) error {
 		// IDs are unique regardless of case.
 		var existing string
@@ -162,11 +165,13 @@ func (p *Profiles) Create(ctx context.Context, id string, in *fractalv1.Transcod
 			}
 			return err
 		}
-		return nil
+		after, err = p.changed(ctx, tx, id)
+		return err
 	})
 	if err != nil {
 		return nil, internalUnlessAPI(err)
 	}
+	after(ctx)
 	micros := now.UnixMicro()
 	pr.CreateTime, pr.UpdateTime = timestamppb.New(now), timestamppb.New(now)
 	pr.Etag = profileETag(id, micros, 1)
@@ -222,6 +227,7 @@ func (p *Profiles) List(ctx context.Context, cond filter.SQL, order filter.Order
 func (p *Profiles) Update(ctx context.Context, id string, fn func(cur *fractalv1.TranscodeProfile) error, validateOnly bool) (*fractalv1.TranscodeProfile, error) {
 	var out *fractalv1.TranscodeProfile
 	now := p.now()
+	after := func(context.Context) {}
 	err := p.db.Write(ctx, func(tx *sql.Tx) error {
 		cur, revision, err := scanProfile(tx.QueryRowContext(ctx, "SELECT "+profileColumns+" FROM transcode_profiles p WHERE p.id = ?", id))
 		if errors.Is(err, sql.ErrNoRows) {
@@ -255,14 +261,18 @@ func (p *Profiles) Update(ctx context.Context, id string, fn func(cur *fractalv1
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx,
+		if _, err = tx.ExecContext(ctx,
 			"UPDATE transcode_profiles SET display_name = ?, description = ?, enabled = ?, spec = ?, revision = revision + 1, update_time = ? WHERE id = ?",
-			cur.DisplayName, cur.Description, cur.Enabled, spec, now.UnixMicro(), id)
+			cur.DisplayName, cur.Description, cur.Enabled, spec, now.UnixMicro(), id); err != nil {
+			return err
+		}
+		after, err = p.changed(ctx, tx, id)
 		return err
 	})
 	if err != nil {
 		return nil, internalUnlessAPI(err)
 	}
+	after(ctx)
 	return out, nil
 }
 
@@ -270,6 +280,7 @@ func (p *Profiles) Update(ctx context.Context, id string, fn func(cur *fractalv1
 // one transaction. A stale etag is ABORTED; an empty one is not checked. With
 // validateOnly nothing is deleted.
 func (p *Profiles) Delete(ctx context.Context, id, etag string, validateOnly bool) error {
+	after := func(context.Context) {}
 	_, err := p.settings.Update(ctx, settings.UpdateOptions{ValidateOnly: validateOnly},
 		func(tx *sql.Tx, cur *fractalv1.Settings) error {
 			existing, _, err := scanProfile(tx.QueryRowContext(ctx, "SELECT "+profileColumns+" FROM transcode_profiles p WHERE p.id = ?", id))
@@ -287,9 +298,30 @@ func (p *Profiles) Delete(ctx context.Context, id, etag string, validateOnly boo
 			}
 			cur.Transcoding.DefaultProfileIds = slices.DeleteFunc(cur.Transcoding.DefaultProfileIds, func(s string) bool { return s == id })
 			cur.Transcoding.DefaultAudioProfileIds = slices.DeleteFunc(cur.Transcoding.DefaultAudioProfileIds, func(s string) bool { return s == id })
-			return nil
+			if validateOnly {
+				return nil
+			}
+			after, err = p.changed(ctx, tx, id)
+			return err
 		})
+	if err == nil {
+		after(ctx)
+	}
 	return err
+}
+
+// ProfileChangedFunc is told, in the transaction that does it, that a profile
+// was made, changed or deleted. What it returns runs after the commit.
+type ProfileChangedFunc func(ctx context.Context, tx *sql.Tx, id string) (after func(context.Context), err error)
+
+// OnChange registers fn. Call it before the service is used.
+func (p *Profiles) OnChange(fn ProfileChangedFunc) { p.hook = fn }
+
+func (p *Profiles) changed(ctx context.Context, tx *sql.Tx, id string) (func(context.Context), error) {
+	if p.hook == nil {
+		return func(context.Context) {}, nil
+	}
+	return p.hook(ctx, tx, id)
 }
 
 // CheckDefaultProfiles is settings.Options.Check for the default profile lists:

@@ -1,0 +1,150 @@
+<a
+  [inert]="player.full()"
+  href="#main"
+  class="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 btn btn-primary"
+  (click)="$event.preventDefault(); main.focus()"
+  >Skip to content</a
+>
+
+<nav
+  [inert]="player.full()"
+  aria-label="Sections"
+  class="flex w-13 shrink-0 flex-col border-r border-line bg-rail"
+>
+  <div class="flex h-12 items-center justify-center border-b border-line" title="Fractal">
+    <app-logo [size]="22" />
+  </div>
+  <ul class="flex flex-col items-center gap-0.5 py-2">
+    @for (item of sections(); track item.id) {
+      <li>
+        <a
+          [routerLink]="'/' + item.groups[0].items[0].path"
+          [attr.aria-label]="item.label"
+          [attr.aria-current]="item.id === section()?.id ? 'true' : null"
+          [title]="item.label"
+          class="flex size-9 items-center justify-center rounded text-muted hover:bg-faint aria-[current]:bg-accent-soft aria-[current]:text-white"
+        >
+          <app-icon [name]="item.icon" [size]="17" />
+        </a>
+      </li>
+    }
+  </ul>
+</nav>
+
+@if (section(); as current) {
+  <nav
+    id="panel"
+    [inert]="player.full()"
+    [attr.aria-label]="current.label"
+    class="w-52 shrink-0 flex-col border-r border-line bg-panel max-md:absolute max-md:inset-y-0 max-md:left-13 max-md:z-30 md:flex"
+    [class.max-md:hidden]="!panelOpen()"
+    [class.flex]="panelOpen()"
+  >
+    <div class="flex h-12 shrink-0 items-center border-b border-line px-3 font-semibold">
+      {{ current.label }}
+    </div>
+    <div class="flex-1 overflow-y-auto py-1.5">
+      @for (group of current.groups; track $index) {
+        <div [class.mt-3]="$index > 0">
+          @if (group.label) {
+            <h2 class="group-label px-3 pb-1">{{ group.label }}</h2>
+          }
+          <ul>
+            @for (item of group.items; track item.path) {
+              <li>
+                <a
+                  [routerLink]="'/' + item.path"
+                  routerLinkActive="border-accent! bg-accent-soft font-semibold text-accent-fg"
+                  [routerLinkActiveOptions]="{ exact: true }"
+                  ariaCurrentWhenActive="page"
+                  class="flex h-8 items-center border-l-2 border-transparent pl-3 pr-2.5 text-xs hover:bg-faint"
+                >
+                  <span class="truncate">{{ item.label }}</span>
+                  @if (counts()[item.path]; as count) {
+                    @if (count.value) {
+                      <span class="ml-auto pl-2 text-[10px] tabular-nums text-muted">
+                        {{ count.value }}
+                      </span>
+                    } @else if (count.dot) {
+                      <span class="ml-auto size-1.5 shrink-0 rounded-full bg-accent">
+                        <span class="sr-only">New</span>
+                      </span>
+                    }
+                  }
+                </a>
+              </li>
+            }
+          </ul>
+        </div>
+      }
+    </div>
+  </nav>
+}
+
+<div [inert]="player.full()" class="flex min-w-0 flex-1 flex-col overflow-hidden">
+  <header class="flex h-12 shrink-0 items-center gap-3 border-b border-line bg-card px-4">
+    <button
+      type="button"
+      class="btn btn-ghost btn-icon md:hidden"
+      aria-label="Menu"
+      aria-controls="panel"
+      [attr.aria-expanded]="panelOpen()"
+      (click)="$event.stopPropagation(); panelOpen.set(!panelOpen())"
+    >
+      <app-icon name="menu" />
+    </button>
+    @if (canSearch()) {
+      <app-search-box />
+    }
+    <div class="flex-1"></div>
+    @if (manages()) {
+      <app-health-dot />
+    }
+    @if (notices()) {
+      <app-bell />
+    }
+    @if (server.info(); as info) {
+      <span class="font-mono text-[11px] text-muted max-sm:hidden">{{ info.version }}</span>
+    }
+    <button
+      type="button"
+      class="flex items-center gap-2 rounded px-1.5 py-1 hover:bg-faint"
+      [attr.aria-label]="'Account: ' + name() + ', ' + role()"
+      [cdkMenuTriggerFor]="userMenu"
+    >
+      <app-avatar [name]="name()" [image]="user()?.avatar" />
+      <span class="text-left max-sm:hidden">
+        <span class="block text-xs font-medium leading-none">{{ name() }}</span>&ngsp;
+        <span class="mt-0.5 block text-[10px] leading-none text-muted">{{ role() }}</span>
+      </span>
+    </button>
+    <ng-template #userMenu>
+      <div cdkMenu class="menu">
+        @for (entry of accountMenu; track entry.tab) {
+          <a cdkMenuItem class="menu-item" routerLink="/account" [queryParams]="{ tab: entry.tab }">
+            {{ entry.label }}
+          </a>
+        }
+        <button type="button" cdkMenuItem class="menu-item" (cdkMenuItemTriggered)="signOut()">
+          <app-icon name="signOut" [size]="14" />
+          Sign out
+        </button>
+      </div>
+    </ng-template>
+  </header>
+
+  <main #main id="main" tabindex="-1" class="min-h-0 flex-1 overflow-y-auto">
+    @if (!user() && signedIn()) {
+      <div class="p-6" role="alert">
+        <p>{{ loadError() || "Can't reach the server." }}</p>
+        <button type="button" class="btn btn-primary mt-3" (click)="retry()">Try again</button>
+      </div>
+    } @else if (user()) {
+      <router-outlet />
+    }
+  </main>
+</div>
+
+@if (player.open()) {
+  <app-player />
+}

@@ -142,8 +142,10 @@ type Library struct {
 	CreateTime          *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
 	UpdateTime          *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
 	Etag                string                 `protobuf:"bytes,14,opt,name=etag,proto3" json:"etag,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// The movies or episodes still to be looked up at the metadata provider.
+	MetadataPendingCount int32 `protobuf:"varint,15,opt,name=metadata_pending_count,json=metadataPendingCount,proto3" json:"metadata_pending_count,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *Library) Reset() {
@@ -272,6 +274,13 @@ func (x *Library) GetEtag() string {
 		return x.Etag
 	}
 	return ""
+}
+
+func (x *Library) GetMetadataPendingCount() int32 {
+	if x != nil {
+		return x.MetadataPendingCount
+	}
+	return 0
 }
 
 // CreateLibrary (#28): POST /v1/libraries?id=, body: library. Returns Library.
@@ -688,8 +697,13 @@ type ScanLibraryMetadata struct {
 	ItemsRemoved       int32                  `protobuf:"varint,6,opt,name=items_removed,json=itemsRemoved,proto3" json:"items_removed,omitempty"`
 	SubtitlesImported  int32                  `protobuf:"varint,7,opt,name=subtitles_imported,json=subtitlesImported,proto3" json:"subtitles_imported,omitempty"`
 	SubtitlesExtracted int32                  `protobuf:"varint,8,opt,name=subtitles_extracted,json=subtitlesExtracted,proto3" json:"subtitles_extracted,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Once the files have been read, the videos whose embedded subtitles are
+	// extracted, and how many of them are done. Both are 0 until then, and when
+	// there is nothing to extract.
+	ExtractionVideosTotal     int32 `protobuf:"varint,9,opt,name=extraction_videos_total,json=extractionVideosTotal,proto3" json:"extraction_videos_total,omitempty"`
+	ExtractionVideosProcessed int32 `protobuf:"varint,10,opt,name=extraction_videos_processed,json=extractionVideosProcessed,proto3" json:"extraction_videos_processed,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *ScanLibraryMetadata) Reset() {
@@ -778,12 +792,26 @@ func (x *ScanLibraryMetadata) GetSubtitlesExtracted() int32 {
 	return 0
 }
 
+func (x *ScanLibraryMetadata) GetExtractionVideosTotal() int32 {
+	if x != nil {
+		return x.ExtractionVideosTotal
+	}
+	return 0
+}
+
+func (x *ScanLibraryMetadata) GetExtractionVideosProcessed() int32 {
+	if x != nil {
+		return x.ExtractionVideosProcessed
+	}
+	return 0
+}
+
 var File_fractal_v1_library_proto protoreflect.FileDescriptor
 
 const file_fractal_v1_library_proto_rawDesc = "" +
 	"\n" +
 	"\x18fractal/v1/library.proto\x12\n" +
-	"fractal.v1\x1a\x1fgoogle/api/field_behavior.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17google/rpc/status.proto\"\xde\x06\n" +
+	"fractal.v1\x1a\x1fgoogle/api/field_behavior.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17google/rpc/status.proto\"\x9a\a\n" +
 	"\aLibrary\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12'\n" +
 	"\fdisplay_name\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\vdisplayName\x12I\n" +
@@ -803,7 +831,8 @@ const file_fractal_v1_library_proto_rawDesc = "" +
 	"createTime\x12A\n" +
 	"\vupdate_time\x18\r \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\n" +
 	"updateTime\x12\x18\n" +
-	"\x04etag\x18\x0e \x01(\tB\x04\xe2A\x01\x03R\x04etag\"E\n" +
+	"\x04etag\x18\x0e \x01(\tB\x04\xe2A\x01\x03R\x04etag\x12:\n" +
+	"\x16metadata_pending_count\x18\x0f \x01(\x05B\x04\xe2A\x01\x03R\x14metadataPendingCount\"E\n" +
 	"\vContentType\x12\x1c\n" +
 	"\x18CONTENT_TYPE_UNSPECIFIED\x10\x00\x12\n" +
 	"\n" +
@@ -843,7 +872,7 @@ const file_fractal_v1_library_proto_rawDesc = "" +
 	"\x04etag\x18\x02 \x01(\tR\x04etag\x12#\n" +
 	"\rvalidate_only\x18\x03 \x01(\bR\fvalidateOnly\"$\n" +
 	"\x12ScanLibraryRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\xd3\x02\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xcb\x03\n" +
 	"\x13ScanLibraryMetadata\x12\x1d\n" +
 	"\n" +
 	"library_id\x18\x01 \x01(\tR\tlibraryId\x12)\n" +
@@ -854,7 +883,10 @@ const file_fractal_v1_library_proto_rawDesc = "" +
 	"\ritems_updated\x18\x05 \x01(\x05R\fitemsUpdated\x12#\n" +
 	"\ritems_removed\x18\x06 \x01(\x05R\fitemsRemoved\x12-\n" +
 	"\x12subtitles_imported\x18\a \x01(\x05R\x11subtitlesImported\x12/\n" +
-	"\x13subtitles_extracted\x18\b \x01(\x05R\x12subtitlesExtractedB\xab\x01\n" +
+	"\x13subtitles_extracted\x18\b \x01(\x05R\x12subtitlesExtracted\x126\n" +
+	"\x17extraction_videos_total\x18\t \x01(\x05R\x15extractionVideosTotal\x12>\n" +
+	"\x1bextraction_videos_processed\x18\n" +
+	" \x01(\x05R\x19extractionVideosProcessedB\xab\x01\n" +
 	"\x0ecom.fractal.v1B\fLibraryProtoP\x01ZBgithub.com/ringmaster217/fractal/internal/gen/fractal/v1;fractalv1\xa2\x02\x03FXX\xaa\x02\n" +
 	"Fractal.V1\xca\x02\n" +
 	"Fractal\\V1\xe2\x02\x16Fractal\\V1\\GPBMetadata\xea\x02\vFractal::V1b\x06proto3"

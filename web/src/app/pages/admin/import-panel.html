@@ -1,0 +1,196 @@
+<section class="flex max-w-4xl flex-col gap-4 p-5" aria-labelledby="import-title">
+  <h2 id="import-title" class="text-[13px] font-semibold">Import</h2>
+
+  <form class="card flex flex-col gap-4 p-4" (submit)="check($event)">
+    <div class="flex flex-wrap items-end gap-3">
+      <label class="field w-48">
+        <span class="field-label">Archive is</span>
+        <select class="input" name="source" (change)="choose($any($event.target).value)">
+          <option value="file" [selected]="source() === 'file'">A file on the server</option>
+          <option value="url" [selected]="source() === 'url'">At a web address</option>
+        </select>
+      </label>
+      <label class="field min-w-64 flex-1">
+        <span class="field-label">{{ source() === 'file' ? 'Path' : 'Address' }}</span>
+        <input
+          class="input font-mono"
+          name="location"
+          autocomplete="off"
+          spellcheck="false"
+          [placeholder]="
+            source() === 'file' ? '/srv/media/export.tar.zst' : 'https://old-server/export.tar.zst'
+          "
+          [value]="location()"
+          (input)="location.set($any($event.target).value); forget()"
+        />
+        <span class="field-hint">
+          {{
+            source() === 'file'
+              ? 'Inside the folders the server may use.'
+              : 'The server fetches it itself.'
+          }}
+        </span>
+      </label>
+    </div>
+    <label class="field w-72">
+      <span class="field-label">Where the two differ</span>
+      <select class="input" name="mode" (change)="mode.set(+$any($event.target).value)">
+        <option [value]="Mode.MERGE" [selected]="mode() === Mode.MERGE">
+          Keep what is here (merge)
+        </option>
+        <option [value]="Mode.REPLACE" [selected]="mode() === Mode.REPLACE">
+          Take the archive’s (replace)
+        </option>
+      </select>
+    </label>
+    <fieldset class="grid grid-cols-2 gap-x-4 gap-y-1.5 sm:grid-cols-3">
+      <legend class="field-label mb-1.5">What to import</legend>
+      @for (s of scopes; track s.value) {
+        <label class="flex items-center gap-2 text-xs">
+          <input
+            type="checkbox"
+            class="accent-accent"
+            name="scope"
+            [value]="s.value"
+            [checked]="chosen().has(s.value)"
+            (change)="tick(s.value, $any($event.target).checked)"
+          />
+          {{ s.label }}
+        </label>
+      }
+    </fieldset>
+    <div class="flex items-center gap-3">
+      <button type="submit" class="btn btn-primary" [disabled]="!!busy()">
+        {{ busy() === 'checking' ? 'Checking…' : 'Check archive' }}
+      </button>
+      <p class="text-[11px] text-muted">Checking writes nothing.</p>
+    </div>
+  </form>
+
+  @if (error()) {
+    <p class="field-error" role="alert">{{ error() }}</p>
+  }
+
+  @if (report(); as r) {
+    <div class="card flex flex-col gap-3 p-4" role="region" aria-label="What would be imported">
+      <h3 class="text-[13px] font-semibold">What would be imported</h3>
+      @if (r.error) {
+        <p class="field-error">{{ r.error.message }}</p>
+      } @else {
+        <p class="text-xs">{{ counts(r.recordCounts) || 'Nothing would change.' }}</p>
+        <p class="text-xs">
+          Titles found here: <strong>{{ r.matchedCount }}</strong>. Not found:
+          <strong>{{ r.unmatchedCount }}</strong>.
+        </p>
+        @if (r.unmatchedCount) {
+          <p class="text-xs text-warn" data-testid="scan-first">
+            Titles are matched with what this server has already scanned. Moving to a new server,
+            import the libraries alone, wait for their scans, then check the archive again.
+          </p>
+        }
+        @if (r.unmatchedSamples.length) {
+          <details>
+            <summary class="cursor-pointer text-xs text-warn">
+              {{ r.unmatchedSamples.length }} things left out or to look at
+            </summary>
+            <ul class="mt-2 max-h-48 overflow-y-auto font-mono text-[11px] text-muted">
+              @for (line of r.unmatchedSamples; track line) {
+                <li>{{ line }}</li>
+              }
+            </ul>
+          </details>
+        }
+        @if (r.users.length) {
+          <div class="overflow-x-auto">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th scope="col">In the archive</th>
+                  <th scope="col">As checked</th>
+                  <th scope="col">Who they are here</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (user of r.users; track user.archiveUserId) {
+                  <tr data-testid="account">
+                    <td>{{ user.username }}</td>
+                    <td class="text-muted">{{ outcome(user) }}</td>
+                    <td>
+                      <select
+                        class="input w-56"
+                        [attr.aria-label]="'Who ' + user.username + ' is here'"
+                        (change)="map(user.archiveUserId, $any($event.target).value)"
+                      >
+                        <option value="" [selected]="!mapped(user.archiveUserId)">
+                          Work it out
+                        </option>
+                        @for (u of users(); track u.id) {
+                          <option [value]="u.id" [selected]="mapped(user.archiveUserId) === u.id">
+                            {{ name(u) }} ({{ u.username }})
+                          </option>
+                        }
+                      </select>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+        <div class="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            class="btn"
+            [class.btn-danger]="mode() === Mode.REPLACE"
+            [class.btn-primary]="mode() !== Mode.REPLACE"
+            [disabled]="!current() || !!busy()"
+            (click)="import()"
+          >
+            {{ busy() === 'importing' ? 'Importing…' : 'Import' }}
+          </button>
+          @if (!current()) {
+            <p class="text-xs text-warn">You changed something: check the archive again.</p>
+          }
+        </div>
+      }
+    </div>
+  }
+
+  @if (result(); as r) {
+    <div class="card flex flex-col gap-2 p-4" role="status">
+      @if (r.error) {
+        <p class="field-error">The import failed: {{ r.error.message }}</p>
+      } @else {
+        <p class="text-xs text-success">Imported. {{ counts(r.recordCounts) }}</p>
+      }
+    </div>
+  }
+
+  @if (past().length) {
+    <div class="card overflow-x-auto">
+      <h3 class="px-4 py-3 text-[13px] font-semibold">Earlier runs</h3>
+      <table class="table">
+        <thead>
+          <tr>
+            <th scope="col">When</th>
+            <th scope="col">From</th>
+            <th scope="col">Kind</th>
+            <th scope="col">State</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (run of past(); track run.id) {
+            <tr>
+              <td class="whitespace-nowrap">{{ date(run.createTime) | date: 'medium' }}</td>
+              <td class="font-mono text-[11px] break-all">{{ run.sourceUri }}</td>
+              <td>
+                {{ run.validateOnly ? 'Check' : run.mode === Mode.REPLACE ? 'Replace' : 'Merge' }}
+              </td>
+              <td><app-state-tag [state]="state(run)" /></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>

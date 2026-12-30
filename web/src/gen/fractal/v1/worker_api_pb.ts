@@ -24,7 +24,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file fractal/v1/worker_api.proto.
  */
 export const file_fractal_v1_worker_api: GenFile = /*@__PURE__*/
-  fileDesc("ChtmcmFjdGFsL3YxL3dvcmtlcl9hcGkucHJvdG8SCmZyYWN0YWwudjEi+AMKCVRhc2tMZWFzZRIKCgJpZBgBIAEoCRIRCgl3b3JrZXJfaWQYAiABKAkSDgoGam9iX2lkGAMgASgJEg8KB3Rhc2tfaWQYBCABKAkSPQoNZGlzcGF0Y2hfdGllchgFIAEoDjImLmZyYWN0YWwudjEuVHJhbnNjb2RlVGFzay5EaXNwYXRjaFRpZXISJwoEdGFzaxgGIAEoCzIZLmZyYWN0YWwudjEuVHJhbnNjb2RlVGFzaxIqCgVpbnB1dBgHIAEoCzIbLmZyYWN0YWwudjEuVGFza0xlYXNlLklucHV0EiwKBm91dHB1dBgIIAEoCzIcLmZyYWN0YWwudjEuVGFza0xlYXNlLk91dHB1dBI1ChFsZWFzZV9leHBpcmVfdGltZRgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASNQoSaGVhcnRiZWF0X2ludGVydmFsGAogASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uGj0KBUlucHV0EgsKA3VybBgBIAEoCRISCgpzaXplX2J5dGVzGAIgASgDEhMKC3NvdXJjZV9wYXRoGAMgASgJGjwKBk91dHB1dBIZChF1cGxvYWRfdXJsX3ByZWZpeBgBIAEoCRIXCg9leHBlY3RlZF9sYXlvdXQYAiABKAkiUwoXTGlzdFdvcmtlckxlYXNlc1JlcXVlc3QSEQoJd29ya2VyX2lkGAEgASgJEhEKCXBhZ2Vfc2l6ZRgCIAEoBRISCgpwYWdlX3Rva2VuGAMgASgJIoIBChhMaXN0V29ya2VyTGVhc2VzUmVzcG9uc2USJQoGbGVhc2VzGAEgAygLMhUuZnJhY3RhbC52MS5UYXNrTGVhc2USFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJEhcKCnRvdGFsX3NpemUYAyABKAVIAIgBAUINCgtfdG90YWxfc2l6ZSL4AQoVUmVnaXN0ZXJXb3JrZXJSZXF1ZXN0Eg0KBXRva2VuGAEgASgJEi4KDHdvcmtlcl9jbGFzcxgCIAEoDjIYLmZyYWN0YWwudjEuV29ya2VyLkNsYXNzEhQKDGRpc3BsYXlfbmFtZRgDIAEoCRIQCghob3N0bmFtZRgEIAEoCRI0CgxjYXBhYmlsaXRpZXMYBSABKAsyHi5mcmFjdGFsLnYxLldvcmtlckNhcGFiaWxpdGllcxIcChRtYXhfY29uY3VycmVudF90YXNrcxgGIAEoBRIQCgh0YWtlb3ZlchgHIAEoCBISCgpyZXF1ZXN0X2lkGAggASgJIq8CChZSZWdpc3RlcldvcmtlclJlc3BvbnNlEiIKBndvcmtlchgBIAEoCzISLmZyYWN0YWwudjEuV29ya2VyEhQKDHdvcmtlcl90b2tlbhgCIAEoCRI6Chd3b3JrZXJfdG9rZW5fZXhwaXJlc19pbhgDIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhI1ChJoZWFydGJlYXRfaW50ZXJ2YWwYBCABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SMQoObGVhc2VfZHVyYXRpb24YBSABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SNQoSbGVhc2VfcG9sbF90aW1lb3V0GAYgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uIpcBChBIZWFydGJlYXRSZXF1ZXN0EhEKCXdvcmtlcl9pZBgBIAEoCRInCgVzdGF0ZRgCIAEoDjIYLmZyYWN0YWwudjEuV29ya2VyLlN0YXRlEhEKCWxlYXNlX2lkcxgDIAMoCRI0CgxjYXBhYmlsaXRpZXMYBCABKAsyHi5mcmFjdGFsLnYxLldvcmtlckNhcGFiaWxpdGllcyKfAgoRSGVhcnRiZWF0UmVzcG9uc2USFAoMd29ya2VyX3Rva2VuGAEgASgJEjoKF3dvcmtlcl90b2tlbl9leHBpcmVzX2luGAIgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEjUKEmhlYXJ0YmVhdF9pbnRlcnZhbBgDIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIxCg5sZWFzZV9kdXJhdGlvbhgEIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhI1ChJsZWFzZV9wb2xsX3RpbWVvdXQYBSABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SFwoPZHJhaW5fcmVxdWVzdGVkGAYgASgIIpcBChBMZWFzZVRhc2tSZXF1ZXN0EhEKCXdvcmtlcl9pZBgBIAEoCRIRCgltYXhfdGFza3MYAiABKAUSJwoEd2FpdBgDIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhI0CgxhY2NlcHRfdHlwZXMYBCADKA4yHi5mcmFjdGFsLnYxLlRyYW5zY29kZVRhc2suVHlwZSI6ChFMZWFzZVRhc2tSZXNwb25zZRIlCgZsZWFzZXMYASADKAsyFS5mcmFjdGFsLnYxLlRhc2tMZWFzZSJhChJFeHRlbmRMZWFzZVJlcXVlc3QSEQoJd29ya2VyX2lkGAEgASgJEhAKCGxlYXNlX2lkGAIgASgJEiYKCHByb2dyZXNzGAMgASgLMhQuZnJhY3RhbC52MS5Qcm9ncmVzcyLFAwoUQ29tcGxldGVMZWFzZVJlcXVlc3QSEQoJd29ya2VyX2lkGAEgASgJEhAKCGxlYXNlX2lkGAIgASgJEjYKEHJlbmRpdGlvbl9vdXRwdXQYAyABKAsyGi5mcmFjdGFsLnYxLlZpZGVvUmVuZGl0aW9uSAASPAoWYXVkaW9fcmVuZGl0aW9uX291dHB1dBgEIAEoCzIaLmZyYWN0YWwudjEuQXVkaW9SZW5kaXRpb25IABI6ChF0cmFuc2NyaXB0X291dHB1dBgFIAEoCzIdLmZyYWN0YWwudjEuVHJhbnNjcmlwdFN1bW1hcnlIABI0ChB0cmlja3BsYXlfb3V0cHV0GAYgASgLMhguZnJhY3RhbC52MS5Ucmlja3BsYXlTZXRIABI7Cg1tYXJrZXJfb3V0cHV0GAcgASgLMiIuZnJhY3RhbC52MS5NYXJrZXJEZXRlY3Rpb25TdW1tYXJ5SAASNAoRc2VnbWVudF9kdXJhdGlvbnMYCCADKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SIwoHbWFya2VycxgJIAMoCzISLmZyYWN0YWwudjEuTWFya2VyQggKBm91dHB1dCJtChBGYWlsTGVhc2VSZXF1ZXN0EhEKCXdvcmtlcl9pZBgBIAEoCRIQCghsZWFzZV9pZBgCIAEoCRIhCgVlcnJvchgDIAEoCzISLmdvb2dsZS5ycGMuU3RhdHVzEhEKCXJldHJ5YWJsZRgEIAEoCCI6ChNSZWxlYXNlTGVhc2VSZXF1ZXN0EhEKCXdvcmtlcl9pZBgBIAEoCRIQCghsZWFzZV9pZBgCIAEoCSImChFEZXJlZ2lzdGVyUmVxdWVzdBIRCgl3b3JrZXJfaWQYASABKAlCrQEKDmNvbS5mcmFjdGFsLnYxQg5Xb3JrZXJBcGlQcm90b1ABWkJnaXRodWIuY29tL3JpbmdtYXN0ZXIyMTcvZnJhY3RhbC9pbnRlcm5hbC9nZW4vZnJhY3RhbC92MTtmcmFjdGFsdjGiAgNGWFiqAgpGcmFjdGFsLlYxygIKRnJhY3RhbFxWMeICFkZyYWN0YWxcVjFcR1BCTWV0YWRhdGHqAgtGcmFjdGFsOjpWMWIGcHJvdG8z", [file_fractal_v1_marker, file_fractal_v1_media, file_fractal_v1_transcode_task, file_fractal_v1_trickplay, file_fractal_v1_worker, file_google_protobuf_duration, file_google_protobuf_timestamp, file_google_rpc_status]);
+  fileDesc("ChtmcmFjdGFsL3YxL3dvcmtlcl9hcGkucHJvdG8SCmZyYWN0YWwudjEi+AMKCVRhc2tMZWFzZRIKCgJpZBgBIAEoCRIRCgl3b3JrZXJfaWQYAiABKAkSDgoGam9iX2lkGAMgASgJEg8KB3Rhc2tfaWQYBCABKAkSPQoNZGlzcGF0Y2hfdGllchgFIAEoDjImLmZyYWN0YWwudjEuVHJhbnNjb2RlVGFzay5EaXNwYXRjaFRpZXISJwoEdGFzaxgGIAEoCzIZLmZyYWN0YWwudjEuVHJhbnNjb2RlVGFzaxIqCgVpbnB1dBgHIAEoCzIbLmZyYWN0YWwudjEuVGFza0xlYXNlLklucHV0EiwKBm91dHB1dBgIIAEoCzIcLmZyYWN0YWwudjEuVGFza0xlYXNlLk91dHB1dBI1ChFsZWFzZV9leHBpcmVfdGltZRgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASNQoSaGVhcnRiZWF0X2ludGVydmFsGAogASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uGj0KBUlucHV0EgsKA3VybBgBIAEoCRISCgpzaXplX2J5dGVzGAIgASgDEhMKC3NvdXJjZV9wYXRoGAMgASgJGjwKBk91dHB1dBIZChF1cGxvYWRfdXJsX3ByZWZpeBgBIAEoCRIXCg9leHBlY3RlZF9sYXlvdXQYAiABKAkiUwoXTGlzdFdvcmtlckxlYXNlc1JlcXVlc3QSEQoJd29ya2VyX2lkGAEgASgJEhEKCXBhZ2Vfc2l6ZRgCIAEoBRISCgpwYWdlX3Rva2VuGAMgASgJIoIBChhMaXN0V29ya2VyTGVhc2VzUmVzcG9uc2USJQoGbGVhc2VzGAEgAygLMhUuZnJhY3RhbC52MS5UYXNrTGVhc2USFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJEhcKCnRvdGFsX3NpemUYAyABKAVIAIgBAUINCgtfdG90YWxfc2l6ZSL4AQoVUmVnaXN0ZXJXb3JrZXJSZXF1ZXN0Eg0KBXRva2VuGAEgASgJEi4KDHdvcmtlcl9jbGFzcxgCIAEoDjIYLmZyYWN0YWwudjEuV29ya2VyLkNsYXNzEhQKDGRpc3BsYXlfbmFtZRgDIAEoCRIQCghob3N0bmFtZRgEIAEoCRI0CgxjYXBhYmlsaXRpZXMYBSABKAsyHi5mcmFjdGFsLnYxLldvcmtlckNhcGFiaWxpdGllcxIcChRtYXhfY29uY3VycmVudF90YXNrcxgGIAEoBRIQCgh0YWtlb3ZlchgHIAEoCBISCgpyZXF1ZXN0X2lkGAggASgJIq8CChZSZWdpc3RlcldvcmtlclJlc3BvbnNlEiIKBndvcmtlchgBIAEoCzISLmZyYWN0YWwudjEuV29ya2VyEhQKDHdvcmtlcl90b2tlbhgCIAEoCRI6Chd3b3JrZXJfdG9rZW5fZXhwaXJlc19pbhgDIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhI1ChJoZWFydGJlYXRfaW50ZXJ2YWwYBCABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SMQoObGVhc2VfZHVyYXRpb24YBSABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SNQoSbGVhc2VfcG9sbF90aW1lb3V0GAYgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uIpcBChBIZWFydGJlYXRSZXF1ZXN0EhEKCXdvcmtlcl9pZBgBIAEoCRInCgVzdGF0ZRgCIAEoDjIYLmZyYWN0YWwudjEuV29ya2VyLlN0YXRlEhEKCWxlYXNlX2lkcxgDIAMoCRI0CgxjYXBhYmlsaXRpZXMYBCABKAsyHi5mcmFjdGFsLnYxLldvcmtlckNhcGFiaWxpdGllcyKfAgoRSGVhcnRiZWF0UmVzcG9uc2USFAoMd29ya2VyX3Rva2VuGAEgASgJEjoKF3dvcmtlcl90b2tlbl9leHBpcmVzX2luGAIgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEjUKEmhlYXJ0YmVhdF9pbnRlcnZhbBgDIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIxCg5sZWFzZV9kdXJhdGlvbhgEIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhI1ChJsZWFzZV9wb2xsX3RpbWVvdXQYBSABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SFwoPZHJhaW5fcmVxdWVzdGVkGAYgASgIIpcBChBMZWFzZVRhc2tSZXF1ZXN0EhEKCXdvcmtlcl9pZBgBIAEoCRIRCgltYXhfdGFza3MYAiABKAUSJwoEd2FpdBgDIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhI0CgxhY2NlcHRfdHlwZXMYBCADKA4yHi5mcmFjdGFsLnYxLlRyYW5zY29kZVRhc2suVHlwZSI6ChFMZWFzZVRhc2tSZXNwb25zZRIlCgZsZWFzZXMYASADKAsyFS5mcmFjdGFsLnYxLlRhc2tMZWFzZSJhChJFeHRlbmRMZWFzZVJlcXVlc3QSEQoJd29ya2VyX2lkGAEgASgJEhAKCGxlYXNlX2lkGAIgASgJEiYKCHByb2dyZXNzGAMgASgLMhQuZnJhY3RhbC52MS5Qcm9ncmVzcyL5AwoUQ29tcGxldGVMZWFzZVJlcXVlc3QSEQoJd29ya2VyX2lkGAEgASgJEhAKCGxlYXNlX2lkGAIgASgJEjYKEHJlbmRpdGlvbl9vdXRwdXQYAyABKAsyGi5mcmFjdGFsLnYxLlZpZGVvUmVuZGl0aW9uSAASPAoWYXVkaW9fcmVuZGl0aW9uX291dHB1dBgEIAEoCzIaLmZyYWN0YWwudjEuQXVkaW9SZW5kaXRpb25IABI6ChF0cmFuc2NyaXB0X291dHB1dBgFIAEoCzIdLmZyYWN0YWwudjEuVHJhbnNjcmlwdFN1bW1hcnlIABI0ChB0cmlja3BsYXlfb3V0cHV0GAYgASgLMhguZnJhY3RhbC52MS5Ucmlja3BsYXlTZXRIABI7Cg1tYXJrZXJfb3V0cHV0GAcgASgLMiIuZnJhY3RhbC52MS5NYXJrZXJEZXRlY3Rpb25TdW1tYXJ5SAASNAoRc2VnbWVudF9kdXJhdGlvbnMYCCADKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SIwoHbWFya2VycxgJIAMoCzISLmZyYWN0YWwudjEuTWFya2VyEjIKDGZpbmdlcnByaW50cxgKIAMoCzIcLmZyYWN0YWwudjEuQXVkaW9GaW5nZXJwcmludEIICgZvdXRwdXQifQoQQXVkaW9GaW5nZXJwcmludBItCgpzdGFydF90aW1lGAEgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEisKCGR1cmF0aW9uGAIgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEg0KBWl0ZW1zGAMgASgMIm0KEEZhaWxMZWFzZVJlcXVlc3QSEQoJd29ya2VyX2lkGAEgASgJEhAKCGxlYXNlX2lkGAIgASgJEiEKBWVycm9yGAMgASgLMhIuZ29vZ2xlLnJwYy5TdGF0dXMSEQoJcmV0cnlhYmxlGAQgASgIIjoKE1JlbGVhc2VMZWFzZVJlcXVlc3QSEQoJd29ya2VyX2lkGAEgASgJEhAKCGxlYXNlX2lkGAIgASgJIiYKEURlcmVnaXN0ZXJSZXF1ZXN0EhEKCXdvcmtlcl9pZBgBIAEoCSI8ChhVcGxvYWRUYXNrT3V0cHV0UmVzcG9uc2USDAoEcGF0aBgBIAEoCRISCgpzaXplX2J5dGVzGAIgASgDIqEBChlGaW5hbGl6ZVRhc2tPdXRwdXRSZXF1ZXN0Eg4KBmpvYl9pZBgBIAEoCRIPCgd0YXNrX2lkGAIgASgJEjkKBWZpbGVzGAMgAygLMiouZnJhY3RhbC52MS5GaW5hbGl6ZVRhc2tPdXRwdXRSZXF1ZXN0LkZpbGUaKAoERmlsZRIMCgRwYXRoGAEgASgJEhIKCnNpemVfYnl0ZXMYAiABKAMiRAoaRmluYWxpemVUYXNrT3V0cHV0UmVzcG9uc2USEgoKZmlsZV9jb3VudBgBIAEoBRISCgpzaXplX2J5dGVzGAIgASgDQq0BCg5jb20uZnJhY3RhbC52MUIOV29ya2VyQXBpUHJvdG9QAVpCZ2l0aHViLmNvbS9yaW5nbWFzdGVyMjE3L2ZyYWN0YWwvaW50ZXJuYWwvZ2VuL2ZyYWN0YWwvdjE7ZnJhY3RhbHYxogIDRlhYqgIKRnJhY3RhbC5WMcoCCkZyYWN0YWxcVjHiAhZGcmFjdGFsXFYxXEdQQk1ldGFkYXRh6gILRnJhY3RhbDo6VjFiBnByb3RvMw", [file_fractal_v1_marker, file_fractal_v1_media, file_fractal_v1_transcode_task, file_fractal_v1_trickplay, file_fractal_v1_worker, file_google_protobuf_duration, file_google_protobuf_timestamp, file_google_rpc_status]);
 
 /**
  * @generated from message fractal.v1.TaskLease
@@ -521,6 +521,13 @@ export type CompleteLeaseRequest = Message<"fractal.v1.CompleteLeaseRequest"> & 
    * @generated from field: repeated fractal.v1.Marker markers = 9;
    */
   markers: Marker[];
+
+  /**
+   * MARKER_DETECTION of an episode: what the server compares across a season.
+   *
+   * @generated from field: repeated fractal.v1.AudioFingerprint fingerprints = 10;
+   */
+  fingerprints: AudioFingerprint[];
 };
 
 /**
@@ -529,6 +536,42 @@ export type CompleteLeaseRequest = Message<"fractal.v1.CompleteLeaseRequest"> & 
  */
 export const CompleteLeaseRequestSchema: GenMessage<CompleteLeaseRequest> = /*@__PURE__*/
   messageDesc(file_fractal_v1_worker_api, 10);
+
+/**
+ * AudioFingerprint is a chromaprint fingerprint of a part of a file's audio,
+ * as "fpcalc -raw" computes it: an item about every 0.124 s.
+ *
+ * @generated from message fractal.v1.AudioFingerprint
+ */
+export type AudioFingerprint = Message<"fractal.v1.AudioFingerprint"> & {
+  /**
+   * where in the file the part begins
+   *
+   * @generated from field: google.protobuf.Duration start_time = 1;
+   */
+  startTime?: Duration | undefined;
+
+  /**
+   * how long the part is
+   *
+   * @generated from field: google.protobuf.Duration duration = 2;
+   */
+  duration?: Duration | undefined;
+
+  /**
+   * 32-bit integers, little endian
+   *
+   * @generated from field: bytes items = 3;
+   */
+  items: Uint8Array;
+};
+
+/**
+ * Describes the message fractal.v1.AudioFingerprint.
+ * Use `create(AudioFingerprintSchema)` to create a new message.
+ */
+export const AudioFingerprintSchema: GenMessage<AudioFingerprint> = /*@__PURE__*/
+  messageDesc(file_fractal_v1_worker_api, 11);
 
 /**
  * FailLease (#183): POST .../leases/{lease}:fail. Returns TranscodeTask.
@@ -562,7 +605,7 @@ export type FailLeaseRequest = Message<"fractal.v1.FailLeaseRequest"> & {
  * Use `create(FailLeaseRequestSchema)` to create a new message.
  */
 export const FailLeaseRequestSchema: GenMessage<FailLeaseRequest> = /*@__PURE__*/
-  messageDesc(file_fractal_v1_worker_api, 11);
+  messageDesc(file_fractal_v1_worker_api, 12);
 
 /**
  * ReleaseLease (#183): POST .../leases/{lease}:release. Returns TranscodeTask.
@@ -586,7 +629,7 @@ export type ReleaseLeaseRequest = Message<"fractal.v1.ReleaseLeaseRequest"> & {
  * Use `create(ReleaseLeaseRequestSchema)` to create a new message.
  */
 export const ReleaseLeaseRequestSchema: GenMessage<ReleaseLeaseRequest> = /*@__PURE__*/
-  messageDesc(file_fractal_v1_worker_api, 12);
+  messageDesc(file_fractal_v1_worker_api, 13);
 
 /**
  * Deregister (#184): POST /v1/workers/{worker}:deregister. Returns google.protobuf.Empty.
@@ -605,5 +648,105 @@ export type DeregisterRequest = Message<"fractal.v1.DeregisterRequest"> & {
  * Use `create(DeregisterRequestSchema)` to create a new message.
  */
 export const DeregisterRequestSchema: GenMessage<DeregisterRequest> = /*@__PURE__*/
-  messageDesc(file_fractal_v1_worker_api, 13);
+  messageDesc(file_fractal_v1_worker_api, 14);
+
+/**
+ * UploadTaskOutput (#203): POST /v1/transcodeJobs/{job}/tasks/{task}/output/{path}.
+ * The request body is the file.
+ *
+ * @generated from message fractal.v1.UploadTaskOutputResponse
+ */
+export type UploadTaskOutputResponse = Message<"fractal.v1.UploadTaskOutputResponse"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: int64 size_bytes = 2;
+   */
+  sizeBytes: bigint;
+};
+
+/**
+ * Describes the message fractal.v1.UploadTaskOutputResponse.
+ * Use `create(UploadTaskOutputResponseSchema)` to create a new message.
+ */
+export const UploadTaskOutputResponseSchema: GenMessage<UploadTaskOutputResponse> = /*@__PURE__*/
+  messageDesc(file_fractal_v1_worker_api, 15);
+
+/**
+ * FinalizeTaskOutput (#204): POST .../tasks/{task}/output:finalize.
+ *
+ * @generated from message fractal.v1.FinalizeTaskOutputRequest
+ */
+export type FinalizeTaskOutputRequest = Message<"fractal.v1.FinalizeTaskOutputRequest"> & {
+  /**
+   * @generated from field: string job_id = 1;
+   */
+  jobId: string;
+
+  /**
+   * @generated from field: string task_id = 2;
+   */
+  taskId: string;
+
+  /**
+   * What the worker uploaded. When given, the staged files must be exactly these.
+   *
+   * @generated from field: repeated fractal.v1.FinalizeTaskOutputRequest.File files = 3;
+   */
+  files: FinalizeTaskOutputRequest_File[];
+};
+
+/**
+ * Describes the message fractal.v1.FinalizeTaskOutputRequest.
+ * Use `create(FinalizeTaskOutputRequestSchema)` to create a new message.
+ */
+export const FinalizeTaskOutputRequestSchema: GenMessage<FinalizeTaskOutputRequest> = /*@__PURE__*/
+  messageDesc(file_fractal_v1_worker_api, 16);
+
+/**
+ * @generated from message fractal.v1.FinalizeTaskOutputRequest.File
+ */
+export type FinalizeTaskOutputRequest_File = Message<"fractal.v1.FinalizeTaskOutputRequest.File"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: int64 size_bytes = 2;
+   */
+  sizeBytes: bigint;
+};
+
+/**
+ * Describes the message fractal.v1.FinalizeTaskOutputRequest.File.
+ * Use `create(FinalizeTaskOutputRequest_FileSchema)` to create a new message.
+ */
+export const FinalizeTaskOutputRequest_FileSchema: GenMessage<FinalizeTaskOutputRequest_File> = /*@__PURE__*/
+  messageDesc(file_fractal_v1_worker_api, 16, 0);
+
+/**
+ * @generated from message fractal.v1.FinalizeTaskOutputResponse
+ */
+export type FinalizeTaskOutputResponse = Message<"fractal.v1.FinalizeTaskOutputResponse"> & {
+  /**
+   * @generated from field: int32 file_count = 1;
+   */
+  fileCount: number;
+
+  /**
+   * @generated from field: int64 size_bytes = 2;
+   */
+  sizeBytes: bigint;
+};
+
+/**
+ * Describes the message fractal.v1.FinalizeTaskOutputResponse.
+ * Use `create(FinalizeTaskOutputResponseSchema)` to create a new message.
+ */
+export const FinalizeTaskOutputResponseSchema: GenMessage<FinalizeTaskOutputResponse> = /*@__PURE__*/
+  messageDesc(file_fractal_v1_worker_api, 17);
 

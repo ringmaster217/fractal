@@ -1,0 +1,12 @@
+# Only what the image is built from.
+*
+!go.mod
+!go.sum
+!cmd
+!internal
+!web
+web/node_modules
+web/dist
+web/.angular
+internal/webui/dist/*
+!internal/webui/dist/.gitkeep

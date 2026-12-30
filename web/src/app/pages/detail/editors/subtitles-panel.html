@@ -1,0 +1,159 @@
+<section aria-labelledby="subtitles-heading" class="flex flex-col gap-3">
+  <div class="flex flex-wrap items-center gap-2">
+    <h2 id="subtitles-heading" class="group-label mr-auto">Subtitle tracks</h2>
+    @if (working()) {
+      <span class="text-xs text-muted" role="status">{{ working() }}</span>
+    }
+    @if (edit()) {
+      <button type="button" class="btn" (click)="upload()">Add subtitles</button>
+      @if (transcribed()) {
+        <button type="button" class="btn" (click)="generate()">From the transcript</button>
+        @if (alignable().length > 1) {
+          <button type="button" class="btn" [disabled]="!!working()" (click)="proposeAll()">
+            Align all
+          </button>
+        }
+      }
+    }
+  </div>
+
+  @if (tracks.value(); as list) {
+    <ul class="card divide-y divide-line">
+      @for (track of list; track track.id) {
+        <li class="flex flex-col gap-2 p-3" data-testid="track">
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="mr-auto min-w-0">
+              <p class="text-xs font-semibold" [class.text-muted]="!track.enabled">
+                {{ track.displayLabel }}
+              </p>
+              <p class="text-[11px] text-muted">{{ facts(track) }}</p>
+              @if (sync(track); as state) {
+                <p class="text-[11px] text-accent-fg">{{ state }}</p>
+              }
+            </div>
+            @if (edit()) {
+              <app-toggle
+                [checked]="track.enabled"
+                [label]="'Offer ' + track.displayLabel"
+                (checkedChange)="enable(track, $event)"
+              />
+              <button
+                type="button"
+                class="btn"
+                [attr.aria-expanded]="timing() === track.id"
+                (click)="timing.set(timing() === track.id ? '' : track.id)"
+              >
+                Timing
+              </button>
+              @if (!generated(track)) {
+                <button
+                  type="button"
+                  class="btn"
+                  [disabled]="!transcribed() || !!working()"
+                  (click)="propose(track)"
+                >
+                  Auto-align
+                </button>
+              }
+              <app-actions
+                [actions]="menu(track)"
+                [label]="'Actions for ' + track.displayLabel"
+                (chosen)="choose($event, track)"
+              />
+            }
+          </div>
+          @if (proposals().get(track.id); as proposal) {
+            <div
+              class="flex flex-wrap items-center gap-2 rounded bg-panel p-2 text-xs"
+              role="status"
+            >
+              <div class="mr-auto">
+                <p>{{ proposalText(proposal) }}</p>
+                @if (proposal.notAppliedReason) {
+                  <p class="text-warn">
+                    It would not be applied by itself: {{ proposal.notAppliedReason }}
+                  </p>
+                }
+              </div>
+              <button
+                type="button"
+                class="btn btn-primary"
+                [disabled]="!!working()"
+                (click)="accept(track)"
+              >
+                Apply
+              </button>
+              <button type="button" class="btn btn-ghost" (click)="dismiss(track)">Dismiss</button>
+            </div>
+          }
+          @if (edit() && timing() === track.id) {
+            <app-subtitle-timing
+              [item]="item()"
+              [track]="track"
+              [playable]="playable()"
+              (saved)="replace($event)"
+              (stale)="load()"
+              (closed)="timing.set('')"
+            />
+          }
+        </li>
+      } @empty {
+        <li class="p-3 text-xs text-muted">No subtitle tracks yet.</li>
+      }
+    </ul>
+    @if (edit() && !transcribed() && alignable().length) {
+      <p class="field-hint">Automatic alignment needs a transcript.</p>
+    }
+  } @else if (tracks.error()) {
+    <p class="field-error" role="alert">{{ tracks.error() }}</p>
+  } @else {
+    <p class="text-muted" role="status">Loading…</p>
+  }
+
+  @if (streams().length) {
+    <div>
+      <div class="mb-1.5 flex items-center gap-2">
+        <h3 class="mr-auto text-xs font-medium">Streams in the video file</h3>
+        @if (edit() && extractable().length > 1) {
+          <button
+            type="button"
+            class="btn"
+            [disabled]="!!working()"
+            (click)="extract(extractable())"
+          >
+            Extract all
+          </button>
+        }
+      </div>
+      <ul class="card divide-y divide-line">
+        @for (stream of streams(); track stream.streamIndex) {
+          <li class="flex flex-wrap items-center gap-2 p-3 text-xs" data-testid="stream">
+            <div class="mr-auto">
+              <p>
+                {{ language(stream.languageCode) }} · {{ stream.codec }}
+                @if (stream.title) {
+                  · {{ stream.title }}
+                }
+              </p>
+              @if (state(stream) === 'not') {
+                <p class="text-[11px] text-warn">{{ reason(stream) }}</p>
+              }
+            </div>
+            @if (state(stream) === 'extracted') {
+              <span class="text-muted">A track above</span>
+            } @else if (state(stream) === 'extractable' && edit()) {
+              <button
+                type="button"
+                class="btn"
+                [disabled]="!!working()"
+                (click)="extract([stream])"
+              >
+                Extract
+              </button>
+            }
+          </li>
+        }
+      </ul>
+    </div>
+  }
+</section>

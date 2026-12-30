@@ -243,6 +243,7 @@ func validateTranscription(c *checker, s *fractalv1.Settings) {
 	c.text("transcription.customModelId", t.CustomModelId, 255)
 	c.ok(t.Model != fractalv1.TranscriptionSettings_CUSTOM || t.CustomModelId != "",
 		"transcription.customModelId", "is required when model is CUSTOM")
+	c.ok(!strings.ContainsAny(t.CustomModelId, `/\`), "transcription.customModelId", "is the name of a model, not a path")
 	c.ok(t.LanguageCode == "" || ValidLanguageTag(t.LanguageCode), "transcription.languageCode", "must be empty or a language tag")
 	c.intIn("transcription.beamSize", int64(t.BeamSize), 1, 16)
 	c.durIn("transcription.maxSourceDuration", t.MaxSourceDuration, time.Minute, 48*time.Hour)

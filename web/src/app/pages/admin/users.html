@@ -1,0 +1,76 @@
+<div class="flex flex-col">
+  <div class="flex items-center gap-3 border-b border-line bg-card px-5 py-3">
+    <div class="min-w-0 flex-1">
+      <h1 class="text-sm font-semibold">Users</h1>
+      <p class="text-[11px] text-muted">Who may use the server, and what they may do.</p>
+    </div>
+    <button type="button" class="btn btn-primary" (click)="add()">Add user</button>
+  </div>
+
+  @if (data.error()) {
+    <div class="p-5" role="alert">
+      <p class="field-error">{{ data.error() }}</p>
+      <button type="button" class="btn mt-2" (click)="load()">Try again</button>
+    </div>
+  } @else if (data.value(); as users) {
+    <div class="overflow-x-auto">
+      <table class="table">
+        <thead>
+          <tr>
+            <th scope="col">User</th>
+            <th scope="col">Role</th>
+            <th scope="col">State</th>
+            <th scope="col">Streams</th>
+            <th scope="col">Signed in on</th>
+            <th scope="col">Last sign-in</th>
+            <th scope="col"><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (user of users; track user.id) {
+            <tr data-testid="user">
+              <td>
+                <div class="flex items-center gap-2">
+                  <app-avatar [name]="name(user)" [image]="user.avatar" />
+                  <div>
+                    <a
+                      class="rounded font-medium hover:text-accent-fg"
+                      [routerLink]="['/admin/users', user.id]"
+                      >{{ name(user) }}</a
+                    >
+                    <p class="text-[11px] text-muted">{{ user.username }}</p>
+                  </div>
+                </div>
+              </td>
+              <td>{{ roles[user.role] }}</td>
+              <td><app-state-tag [state]="user.enabled ? 'ENABLED' : 'DISABLED'" /></td>
+              <td class="text-muted">{{ limit(user.maxConcurrentStreams) }}</td>
+              <td class="tabular-nums">
+                {{ user.activeSessionCount }}
+                {{ user.activeSessionCount === 1 ? 'device' : 'devices' }}
+              </td>
+              <td class="whitespace-nowrap text-muted">
+                @if (signedIn(user); as at) {
+                  <time [attr.datetime]="at.toISOString()" [title]="at | date: 'medium'">
+                    {{ ago(at) }}
+                  </time>
+                } @else {
+                  Never
+                }
+              </td>
+              <td class="text-right">
+                <app-actions
+                  [actions]="menu(user)"
+                  [label]="'Actions for ' + name(user)"
+                  (chosen)="act(user, $event)"
+                />
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else {
+    <p class="p-5 text-muted" role="status">Loading…</p>
+  }
+</div>

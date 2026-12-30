@@ -217,7 +217,7 @@ func TestSeedProfiles(t *testing.T) {
 		v := p.Video
 		if p.DisplayName != w.name || p.Kind != w.kind || !p.Enabled || v.Width != w.w || v.Height != w.h ||
 			v.BitrateBps != w.bitrate || v.MaxBitrateBps != w.maxb || p.SkipIfSourceSmaller != w.skip ||
-			v.Codec != fractalv1.VideoEncodeSpec_H264 || v.Encoder != "libx264" || v.Preset != "medium" ||
+			v.Codec != fractalv1.VideoEncodeSpec_H264 || v.Encoder != "" || v.Preset != "medium" ||
 			v.Profile != "high" || v.PixelFormat != "yuv420p" || v.Crf != nil ||
 			p.DynamicRangeHandling != fractalv1.TranscodeProfile_TONEMAP || p.Audio != nil ||
 			p.HardwareAccelerationOverride != nil || len(p.WorkerSelector) != 0 || p.Etag == "" {

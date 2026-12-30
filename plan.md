@@ -224,7 +224,7 @@ web/                    Angular app; generated TypeScript in web/src/gen
 ### 14. TMDB metadata and people
 - **Methods:** 66, 73
 - **Read:** §4.2–§4.5, §7.1.
-- **Build:** a rate-limited TMDB client; matching by title and year with a confidence threshold; details, credits, external IDs, content ratings and alternative titles in the configured language and region; people and credits; automatic lookup after scanning new items; refresh operations; locked items left alone. Without an API key, items keep their parsed names and an unmatched state.
+- **Build:** a rate-limited TMDB client; matching by title and year with a confidence threshold, and between equal movies by running time and vote count; details, credits, external IDs, content ratings and alternative titles in the configured language and region; people and credits; automatic lookup after scanning new items; refresh operations; locked items left alone. Without an API key, items keep their parsed names and an unmatched state.
 - **Done when:** tests against a fake TMDB cover a match, an ambiguous match, no match, rate limiting and a missing key.
 
 ### 15. Images

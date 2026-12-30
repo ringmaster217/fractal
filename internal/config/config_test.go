@@ -33,14 +33,17 @@ func parse(t *testing.T, args []string, vars map[string]string) Config {
 func TestDefaults(t *testing.T) {
 	got := parse(t, nil, map[string]string{"HOME": "/home/u"})
 	want := Config{
-		Listen:         ":8080",
-		DataDir:        "/home/u/.local/share/fractal",
-		FFmpegPath:     "ffmpeg",
-		FFprobePath:    "ffprobe",
-		WhisperCLIPath: "whisper-cli",
-		FpcalcPath:     "fpcalc",
-		LogLevel:       slog.LevelInfo,
-		LogFormat:      "text",
+		Listen:                  ":8080",
+		DataDir:                 "/home/u/.local/share/fractal",
+		FFmpegPath:              "ffmpeg",
+		FFprobePath:             "ffprobe",
+		WhisperCLIPath:          "whisper-cli",
+		FpcalcPath:              "fpcalc",
+		ModelsDir:               "/home/u/.local/share/fractal/models",
+		EventConnections:        200,
+		EventConnectionsPerUser: 10,
+		LogLevel:                slog.LevelInfo,
+		LogFormat:               "text",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
@@ -92,6 +95,9 @@ func allSettings() map[string]string {
 		"ffprobe-path":     "/opt/ffprobe",
 		"whisper-cli-path": "/opt/whisper-cli",
 		"fpcalc-path":      "/opt/fpcalc",
+		"models-dir":       "/opt/models",
+		"tmdb-url":         "http://127.0.0.1:9/3",
+		"tmdb-image-url":   "https://images.example/t",
 		"log-level":        "debug",
 		"log-format":       "json",
 	}
@@ -108,12 +114,17 @@ func wantAllSettings() Config {
 			netip.MustParsePrefix("192.168.1.1/32"),
 			netip.MustParsePrefix("::1/128"),
 		},
-		FFmpegPath:     "/opt/ffmpeg",
-		FFprobePath:    "/opt/ffprobe",
-		WhisperCLIPath: "/opt/whisper-cli",
-		FpcalcPath:     "/opt/fpcalc",
-		LogLevel:       slog.LevelDebug,
-		LogFormat:      "json",
+		FFmpegPath:              "/opt/ffmpeg",
+		FFprobePath:             "/opt/ffprobe",
+		WhisperCLIPath:          "/opt/whisper-cli",
+		FpcalcPath:              "/opt/fpcalc",
+		ModelsDir:               "/opt/models",
+		TMDBURL:                 "http://127.0.0.1:9/3",
+		TMDBImageURL:            "https://images.example/t",
+		EventConnections:        200,
+		EventConnectionsPerUser: 10,
+		LogLevel:                slog.LevelDebug,
+		LogFormat:               "json",
 	}
 }
 
@@ -183,6 +194,8 @@ func TestInvalidValues(t *testing.T) {
 		{"trusted-proxies", "fe80::1%eth0"},
 		{"log-level", "loud"},
 		{"log-format", "xml"},
+		{"tmdb-url", "themoviedb.org"},
+		{"tmdb-image-url", "file:///pictures"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name+" "+tt.value, func(t *testing.T) {

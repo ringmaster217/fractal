@@ -105,6 +105,7 @@ message TranscriptionSpec {
   TranscriptionSettings.ComputeType compute_type = 5;
   bool vad_filter = 6;
   int32 beam_size = 7;
+  TranscriptionSettings.Device device = 8;
 }
 
 message TrickplaySpec {

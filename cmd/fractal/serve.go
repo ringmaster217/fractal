@@ -11,19 +11,30 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ringmaster217/fractal/internal/api"
 	"github.com/ringmaster217/fractal/internal/auth"
+	"github.com/ringmaster217/fractal/internal/catalog"
+	"github.com/ringmaster217/fractal/internal/catalog/images"
+	"github.com/ringmaster217/fractal/internal/catalog/tmdb"
 	"github.com/ringmaster217/fractal/internal/config"
+	"github.com/ringmaster217/fractal/internal/delivery"
+	"github.com/ringmaster217/fractal/internal/events"
 	"github.com/ringmaster217/fractal/internal/fsaccess"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
+	"github.com/ringmaster217/fractal/internal/markers"
 	"github.com/ringmaster217/fractal/internal/operation"
+	"github.com/ringmaster217/fractal/internal/search"
 	"github.com/ringmaster217/fractal/internal/settings"
 	"github.com/ringmaster217/fractal/internal/storage"
 	"github.com/ringmaster217/fractal/internal/store"
+	"github.com/ringmaster217/fractal/internal/subtitles"
 	"github.com/ringmaster217/fractal/internal/transcode"
+	"github.com/ringmaster217/fractal/internal/transfer"
 	"github.com/ringmaster217/fractal/internal/webui"
+	"github.com/ringmaster217/fractal/internal/worker"
 )
 
 // shutdownGrace is how long requests in flight may take to finish on shutdown.
@@ -67,20 +78,89 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 	ops := operation.New(db, operation.Options{Log: log})
 	// The settings are created on the first start, with the seeded profiles.
 	settingsStarted := rd.Starting("settings")
+	// The hub checks credentials with the auth service, which is made below, as
+	// its settings come from the service that tells the hub of their changes.
+	var authSvc *auth.Service
+	hub := events.New(events.Options{
+		Log:                   log,
+		MaxConnections:        cfg.EventConnections,
+		MaxConnectionsPerUser: cfg.EventConnectionsPerUser,
+		Revalidate: func(ctx context.Context, p *auth.Principal) (*auth.Principal, error) {
+			return authSvc.Revalidate(ctx, p)
+		},
+	})
 	cfgSvc := settings.New(db, settings.Options{
-		Log: log, Seed: transcode.SeedProfiles, Check: checkSettings,
+		Log: log, Seed: transcode.SeedProfiles, Check: checkSettings, Events: hub,
+	})
+	authSvc = auth.New(db, auth.Options{Log: log, Settings: cfgSvc.AuthSettings})
+	authSvc.OnChange(hub.PrincipalChanged)
+	cfgSvc.OnChange(func(c settings.Change) {
+		if c.Touches("auth.allow_api_keys") {
+			hub.PrincipalChanged("")
+		}
 	})
 	profiles := transcode.NewProfiles(db, transcode.ProfileOptions{Settings: cfgSvc})
-	// Two hooks are not wired yet, as what they read does not exist:
-	// fsaccess.Options.LibraryDirectories (libraries, task 12) and
-	// storage.Options.Usage (pending bytes, task 16; renditions, task 21).
 	var locations *storage.Service
+	var library *catalog.Service
 	fsys := fsaccess.New(fsaccess.Options{
-		Roots:            cfg.BrowseRoots,
-		StorageLocations: func(ctx context.Context) ([]fsaccess.StoragePath, error) { return locations.Paths(ctx) },
+		Roots:              cfg.BrowseRoots,
+		LibraryDirectories: func(ctx context.Context) ([]string, error) { return library.Directories(ctx) },
+		StorageLocations:   func(ctx context.Context) ([]fsaccess.StoragePath, error) { return locations.Paths(ctx) },
 	})
-	locations = storage.New(db, storage.Options{Settings: cfgSvc, FS: fsys, Log: log})
+	locations = storage.New(db, storage.Options{Settings: cfgSvc, FS: fsys, Log: log, Events: hub, Usage: transcode.Usage})
 	rd.Register(locations.Checks)
+	pictures := images.New(db, images.Options{DataDir: cfg.DataDir, Settings: cfgSvc, Events: hub, Log: log})
+	rd.Register(pictures.Checks)
+	library = catalog.New(db, catalog.Options{
+		Images: pictures,
+		FS:     fsys, Settings: cfgSvc, Operations: ops, Events: hub, FFprobe: cfg.FFprobePath, Log: log,
+		TMDB: &tmdb.Client{BaseURL: cfg.TMDBURL, ImageURL: cfg.TMDBImageURL},
+	})
+	cfgSvc.OnChange(library.SettingsChanged)
+	found := markers.New(db, markers.Options{Settings: cfgSvc, Changed: library.ItemsChanged, Log: log})
+	library.OnScanned(found.Scanned)
+	library.OnFileChanged(found.ItemsFileChanged)
+	jobs := transcode.NewJobs(db, transcode.JobOptions{
+		Markers:  found,
+		Settings: cfgSvc, Locations: locations, DataDir: cfg.DataDir, Events: hub, ItemsChanged: library.ItemsChanged, Log: log,
+	})
+	library.OnDeleting(jobs.ItemsDeleting)
+	library.OnMissing(jobs.ItemsMissing)
+	library.OnFileChanged(jobs.ItemsFileChanged)
+	library.OnScanned(jobs.Scanned)
+	profiles.OnChange(jobs.ProfileChanged)
+	cfgSvc.OnChange(jobs.SettingsChanged)
+	workers := transcode.NewWorkers(jobs)
+	authSvc.RegisterVerifier(transcode.WorkerTokenPrefix, workers.Authenticate)
+	playback := delivery.New(db, delivery.Options{
+		Settings: cfgSvc, Auth: authSvc, Events: hub, Log: log, Locations: locations, FS: fsys,
+	})
+	authSvc.RegisterVerifier(delivery.TokenPrefix, playback.Authenticate)
+	authSvc.OnChange(playback.AccessChanged)
+	cfgSvc.OnChange(func(c settings.Change) {
+		if c.Touches("auth.allow_api_keys") {
+			playback.AccessChanged("")
+		}
+	})
+	library.OnDeleting(playback.ItemsDeleting)
+	subs := subtitles.New(db, subtitles.Options{
+		DataDir: cfg.DataDir, FS: fsys, Settings: cfgSvc, Operations: ops, Changed: library.ItemsChanged,
+		FFmpeg: cfg.FFmpegPath, Log: log,
+		Transcript: func(ctx context.Context, id string, movie bool) (*fractalv1.TranscriptContent, error) {
+			content, _, err := playback.Transcript(ctx, id, movie)
+			return content, err
+		},
+	})
+	library.OnDeleting(subs.ItemsDeleting)
+	library.OnScanned(subs.Scanned)
+	playback.AddSets(subs.ManifestSets)
+	jobs.OnTranscribed(subs.Transcribed)
+	finder := search.New(search.Options{DB: db, Catalog: library, Settings: cfgSvc, Log: log})
+
+	archives := transfer.New(db, transfer.Options{
+		DataDir: cfg.DataDir, FS: fsys, Operations: ops, Settings: cfgSvc, Auth: authSvc, Library: library, Locations: locations,
+		Profiles: profiles, Workers: workers, Subtitles: subs, Log: log,
+	})
 
 	// No read or write timeout: media uploads and downloads can take a long
 	// time.
@@ -92,11 +172,21 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			UI:             webui.Handler(),
 			Readiness:      rd,
 			DB:             db,
-			Auth:           auth.New(db, auth.Options{Log: log, Settings: cfgSvc.AuthSettings}),
+			Auth:           authSvc,
+			Events:         hub,
+			Catalog:        library,
+			Images:         pictures,
+			Subtitles:      subs,
+			Markers:        found,
+			Search:         finder,
 			Operations:     ops,
 			Settings:       cfgSvc,
 			Profiles:       profiles,
+			Jobs:           jobs,
+			Workers:        workers,
+			Playback:       playback,
 			Storage:        locations,
+			Transfer:       archives,
 			Filesystem:     fsys,
 			Version:        version,
 		}),
@@ -104,6 +194,21 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 		IdleTimeout:       2 * time.Minute,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
+	// The server's own shutdown does not wait for WebSockets.
+	var tracking atomic.Bool // whether playback sessions can be
+	shutdownHub := func() {
+		ctx, stop := context.WithTimeout(context.Background(), shutdownGrace)
+		defer stop()
+		// First, so that players are told why their streams stop.
+		if tracking.Load() {
+			if err := playback.Shutdown(ctx); err != nil {
+				log.Warn("ending playback sessions", "error", err)
+			}
+		}
+		hub.Shutdown(ctx)
+	}
+	srv.RegisterOnShutdown(shutdownHub)
+	srv.RegisterOnShutdown(workers.Stop)
 	if ready != nil {
 		ready(ln.Addr())
 	}
@@ -137,16 +242,45 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			return
 		}
 		err = ops.Open(ctx)
+		if err == nil {
+			err = library.Open(ctx)
+		}
+		if err == nil {
+			err = archives.Open(ctx)
+		}
 		opsStarted(err)
 		if err != nil && ctx.Err() == nil {
 			migrateErr = fmt.Errorf("recovering operations: %w", err)
 			cancel()
 		}
+		if err == nil {
+			tracking.Store(true)
+			wg.Go(func() { playback.Run(ctx) })
+			wg.Go(func() { library.RunMetadata(ctx) })
+			wg.Go(func() { library.RunAutomation(ctx, catalog.Automation{}) })
+			wg.Go(func() { finder.Run(ctx) })
+			wg.Go(func() { archives.Run(ctx) })
+			wg.Go(func() { workers.Run(ctx) })
+			wg.Go(func() {
+				worker.RunBuiltin(ctx, worker.BuiltinOptions{
+					Workers: workers, Settings: cfgSvc, Handlers: handlers(), Log: log.With("worker", "built-in"),
+					Detect: worker.DetectOptions{
+						Tools: worker.Tools{
+							FFmpeg: cfg.FFmpegPath, FFprobe: cfg.FFprobePath, WhisperCLI: cfg.WhisperCLIPath, Fpcalc: cfg.FpcalcPath,
+							ModelsDir: cfg.ModelsDir,
+						},
+						Version: version,
+					},
+				})
+			})
+		}
 	})
 	err = serveUntil(ctx, srv, ln, shutdownGrace, log)
 	cancel()
 	wg.Wait()
+	shutdownHub()
 	locations.Close()
+	pictures.Close()
 	// The requests are over: stop the operations that are left, and record them,
 	// before the database closes.
 	closeCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)

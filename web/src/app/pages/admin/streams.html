@@ -1,0 +1,104 @@
+<div class="flex flex-col">
+  <div class="border-b border-line bg-card px-5 py-3">
+    <h1 class="text-sm font-semibold">Active streams</h1>
+    <p class="text-[11px] text-muted" aria-live="polite">
+      @if (data.value(); as sessions) {
+        {{ sessions.length }} {{ sessions.length === 1 ? 'stream' : 'streams' }}
+        @if (total()) {
+          · {{ bitrate(total()) }} now
+        }
+      }
+    </p>
+  </div>
+
+  @if (data.error()) {
+    <div class="p-5" role="alert">
+      <p class="field-error">{{ data.error() }}</p>
+      <button type="button" class="btn mt-2" (click)="load()">Try again</button>
+    </div>
+  } @else if (data.value(); as sessions) {
+    @if (sessions.length) {
+      <div class="overflow-x-auto">
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">User</th>
+              <th scope="col">Watching</th>
+              <th scope="col">Device</th>
+              <th scope="col">State</th>
+              <th scope="col">Position</th>
+              <th scope="col">Quality</th>
+              <th scope="col">Sent</th>
+              <th scope="col"><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (s of sessions; track s.id) {
+              <tr data-testid="stream">
+                <td class="font-medium">{{ who(s) }}</td>
+                <td>
+                  @if (link(s); as to) {
+                    <a class="rounded hover:text-accent-fg" [routerLink]="to">
+                      {{ s.itemSummary?.title }}
+                    </a>
+                  } @else {
+                    {{ s.itemSummary?.title }}
+                  }
+                  <p class="text-[11px] text-muted">{{ s.itemSummary?.subtitle }}</p>
+                </td>
+                <td>
+                  {{ device(s) }}
+                  <p class="font-mono text-[11px] text-muted">{{ s.ipAddress }}</p>
+                </td>
+                <td>
+                  <app-state-tag [state]="state(s)" />
+                  @if (started(s); as at) {
+                    <p class="text-[11px] whitespace-nowrap text-muted">
+                      began
+                      <time [attr.datetime]="at.toISOString()" [title]="at | date: 'medium'">
+                        {{ ago(at) }}
+                      </time>
+                    </p>
+                  }
+                </td>
+                <td class="min-w-40">
+                  <app-progress
+                    class="w-32"
+                    [value]="percent(s)"
+                    [label]="'Position of ' + who(s)"
+                  />
+                  <p class="text-[11px] whitespace-nowrap text-muted tabular-nums">
+                    {{ position(s) }}
+                  </p>
+                </td>
+                <td class="text-[11px]">
+                  <p class="font-mono">{{ s.currentVideoProfileId || '—' }}</p>
+                  @if (s.currentBitrateBps) {
+                    <p class="text-muted">{{ bitrate(s.currentBitrateBps) }}</p>
+                  }
+                </td>
+                <td class="whitespace-nowrap text-muted tabular-nums">
+                  {{ bytes(s.bytesDelivered) }}
+                </td>
+                <td class="text-right">
+                  <button
+                    type="button"
+                    class="btn btn-danger"
+                    [attr.aria-label]="'Stop the stream of ' + who(s)"
+                    (click)="stop(s)"
+                  >
+                    Stop
+                  </button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <p class="p-10 text-center text-muted">Nothing is playing.</p>
+    }
+  } @else {
+    <p class="p-5 text-muted" role="status">Loading…</p>
+  }
+</div>

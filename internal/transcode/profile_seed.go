@@ -15,7 +15,8 @@ func seededProfiles() []*fractalv1.TranscodeProfile {
 			Id: id, DisplayName: name, Enabled: true,
 			Kind: fractalv1.TranscodeProfile_VIDEO,
 			Video: &fractalv1.VideoEncodeSpec{
-				Codec: fractalv1.VideoEncodeSpec_H264, Encoder: "libx264", Width: w, Height: h,
+				// No encoder is named, so that hardware acceleration applies to them.
+				Codec: fractalv1.VideoEncodeSpec_H264, Width: w, Height: h,
 				BitrateBps: bitrate, MaxBitrateBps: maxBitrate,
 				Preset: "medium", PixelFormat: "yuv420p", Profile: "high",
 			},

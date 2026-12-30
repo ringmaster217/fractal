@@ -256,6 +256,7 @@ func (s *Service) SetPassword(ctx context.Context, userID, password, keepSession
 		return internal(err)
 	}
 	now := s.now().UnixMicro()
+	defer s.changed(userID)
 	return s.db.Write(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
 			// MAX: the time must move, even if the clock has not, or tokens of
@@ -437,6 +438,7 @@ func (s *Service) UpdateUser(ctx context.Context, id string, mutate func(cur *Us
 	if err != nil {
 		return nil, 0, err
 	}
+	s.changed(id)
 	return out, active, nil
 }
 
@@ -444,6 +446,7 @@ func (s *Service) UpdateUser(ctx context.Context, id string, mutate func(cur *Us
 // nil, is called with the stored user inside the transaction, for the etag. The
 // OWNER cannot be deleted.
 func (s *Service) DeleteUser(ctx context.Context, id string, check func(cur *User) error) error {
+	defer s.changed(id)
 	return s.db.Write(ctx, func(tx *sql.Tx) error {
 		cur, err := s.GetUser(ctx, tx, id)
 		if err != nil {

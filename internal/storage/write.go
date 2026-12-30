@@ -145,6 +145,16 @@ func (s *Service) dropMarker(ctx context.Context, id, path string) {
 }
 
 // clearDefault takes the default from whichever location has it.
+// defaultID is the ID of the default location, or "".
+func defaultID(ctx context.Context, tx *sql.Tx) (string, error) {
+	var id string
+	err := tx.QueryRowContext(ctx, "SELECT id FROM storage_locations WHERE is_default = 1").Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
 func clearDefault(ctx context.Context, tx *sql.Tx, now int64) error {
 	_, err := tx.ExecContext(ctx,
 		"UPDATE storage_locations SET is_default = 0, revision = revision + 1, update_time = ? WHERE is_default = 1", now)
@@ -172,6 +182,7 @@ func (s *Service) Create(ctx context.Context, id string, in *fractalv1.StorageLo
 		reserved: fields.ReservedBytes, revision: 1,
 	}
 
+	var demoted string // the default before this one
 	probe, err := func() (*target, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -197,6 +208,10 @@ func (s *Service) Create(ctx context.Context, id string, in *fractalv1.StorageLo
 		}
 		err = s.db.Write(ctx, func(tx *sql.Tx) error {
 			if r.isDefault {
+				var err error
+				if demoted, err = defaultID(ctx, tx); err != nil {
+					return err
+				}
 				if err := clearDefault(ctx, tx, r.updated); err != nil {
 					return err
 				}
@@ -222,6 +237,12 @@ func (s *Service) Create(ctx context.Context, id string, in *fractalv1.StorageLo
 	if probe != nil {
 		// Always, so that the location does not stay without a state.
 		s.probeOne(context.WithoutCancel(ctx), *probe)
+	}
+	if !validateOnly {
+		s.announce(ctx, fractalv1.Event_RESOURCE_CREATED, id)
+		if demoted != "" {
+			s.announce(ctx, fractalv1.Event_RESOURCE_UPDATED, demoted)
+		}
 	}
 	return s.resource(r, Usage{}), nil
 }
@@ -283,9 +304,11 @@ func (s *Service) Update(ctx context.Context, id string, in *fractalv1.StorageLo
 	}
 
 	var (
-		after row
-		usage map[string]Usage
-		write bool // the marker, for a new or re-adopted directory
+		after   row
+		usage   map[string]Usage
+		write   bool // the marker, for a new or re-adopted directory
+		altered bool
+		demoted string // the default before this one
 	)
 	probe, err := func() (*target, error) {
 		s.mu.Lock()
@@ -342,9 +365,14 @@ func (s *Service) Update(ctx context.Context, id string, in *fractalv1.StorageLo
 				return nil, err
 			}
 		}
+		altered = changed
 		if changed {
 			err = s.db.Write(ctx, func(tx *sql.Tx) error {
 				if after.isDefault && !cur.isDefault {
+					var err error
+					if demoted, err = defaultID(ctx, tx); err != nil {
+						return err
+					}
 					if err := clearDefault(ctx, tx, after.updated); err != nil {
 						return err
 					}
@@ -377,6 +405,12 @@ func (s *Service) Update(ctx context.Context, id string, in *fractalv1.StorageLo
 	if probe != nil {
 		s.probeOne(context.WithoutCancel(ctx), *probe)
 	}
+	if altered {
+		s.announce(ctx, fractalv1.Event_RESOURCE_UPDATED, id)
+		if demoted != "" {
+			s.announce(ctx, fractalv1.Event_RESOURCE_UPDATED, demoted)
+		}
+	}
 	// A dry run of a new directory has nothing to say about its health.
 	if validateOnly && write {
 		return withUsage(after.stored(), usage[id]), nil
@@ -385,7 +419,7 @@ func (s *Service) Update(ctx context.Context, id string, in *fractalv1.StorageLo
 }
 
 // Delete removes a location, and its ID from the settings' default. It is
-// refused while the location holds renditions, or while the settings place
+// refused while the location holds output, or while the settings place
 // everything on it. A stale etag is ABORTED; an empty one is not checked.
 // With validateOnly nothing is changed.
 func (s *Service) Delete(ctx context.Context, id, etag string, validateOnly bool) error {
@@ -406,8 +440,11 @@ func (s *Service) Delete(ctx context.Context, id, etag string, validateOnly bool
 				if err != nil {
 					return err
 				}
-				if usage[id].Renditions > 0 {
-					return violation("STORAGE_LOCATION_IN_USE", id, "the storage location still holds renditions")
+				if usage[id].Renditions > 0 || usage[id].UsedBytes > 0 {
+					return violation("STORAGE_LOCATION_IN_USE", id, "the storage location still holds renditions or other output")
+				}
+				if usage[id].PendingJobs > 0 {
+					return violation("STORAGE_LOCATION_IN_USE", id, "unfinished transcode jobs are placed on the storage location")
 				}
 				if cur.Transcoding.DefaultStorageLocationId == id {
 					if cur.Transcoding.StoragePlacementPolicy == fractalv1.TranscodingSettings_FIXED {
@@ -432,6 +469,7 @@ func (s *Service) Delete(ctx context.Context, id, etag string, validateOnly bool
 	// Outside the mutex: a dead drive must not hold up other changes.
 	if path != "" {
 		s.dropMarker(ctx, id, path)
+		s.announce(ctx, fractalv1.Event_RESOURCE_DELETED, id)
 	}
 	return nil
 }

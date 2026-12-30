@@ -1,0 +1,57 @@
+<div class="flex flex-col">
+  <div class="flex items-center gap-3 border-b border-line bg-card px-5 py-3">
+    <div class="min-w-0 flex-1">
+      <h1 class="text-sm font-semibold">Storage</h1>
+      <p class="text-[11px] text-muted">The folders transcoded copies are written to.</p>
+    </div>
+    <button type="button" class="btn btn-primary" (click)="add()">Add location</button>
+  </div>
+
+  @if (data.error()) {
+    <div class="p-5" role="alert">
+      <p class="field-error">{{ data.error() }}</p>
+      <button type="button" class="btn mt-2" (click)="load()">Try again</button>
+    </div>
+  } @else if (data.value(); as locations) {
+    <div class="flex max-w-4xl flex-col gap-4 p-5">
+      @for (location of locations; track location.id) {
+        <section class="card flex flex-col gap-3 p-4" data-testid="location">
+          <div class="flex items-center gap-3">
+            <div class="min-w-0 flex-1">
+              <h2 class="truncate text-[13px] font-semibold">
+                <a
+                  class="rounded hover:text-accent-fg"
+                  [routerLink]="['/admin/storage', location.id]"
+                  >{{ location.displayName }}</a
+                >
+              </h2>
+              <p class="truncate font-mono text-[11px] text-muted">{{ location.path }}</p>
+            </div>
+            @if (location.isDefault) {
+              <app-state-tag state="DEFAULT" tone="accent" />
+            }
+            @if (!location.enabled) {
+              <app-state-tag state="DISABLED" />
+            }
+            <app-state-tag [state]="state(location)" />
+            <app-actions
+              [actions]="actions.menu(location)"
+              [label]="'Actions for ' + location.displayName"
+              (chosen)="act(location, $event)"
+            />
+          </div>
+          @if (note(location)) {
+            <p class="text-xs text-warn">{{ note(location) }}</p>
+          }
+          <app-capacity-bar [location]="location" [legend]="true" />
+        </section>
+      } @empty {
+        <p class="p-5 text-center text-muted">
+          No storage location yet. Add one before transcoding.
+        </p>
+      }
+    </div>
+  } @else {
+    <p class="p-5 text-muted" role="status">Loading…</p>
+  }
+</div>

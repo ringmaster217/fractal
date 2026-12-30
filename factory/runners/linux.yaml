@@ -1,0 +1,17 @@
+# The sandbox for every worker and for the `make check` gate. fctl starts it as
+# a local Docker container. Build the image first (from the factory directory):
+#
+#   docker build -t fractal-factory-runner:1 images/runner
+description: Linux sandbox with Fractal's Go, Node and media tools.
+setupCommands:
+  # The image has golangci-lint built already; put it where the Makefile looks,
+  # so that each stage does not compile it again. If the Makefile moves to
+  # another version, make installs that one itself.
+  - mkdir -p bin/tools && cp /usr/local/bin/golangci-lint bin/tools/golangci-lint-v2.16.0
+instanceShape:
+  vcpus: 4
+  memoryGb: 8
+platform:
+  os: linux
+  linux:
+    dockerImage: fractal-factory-runner:1

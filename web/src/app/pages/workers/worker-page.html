@@ -1,0 +1,200 @@
+@if (data.error()) {
+  <div class="p-5" role="alert">
+    <p class="field-error">{{ data.error() }}</p>
+    <a class="btn mt-2" routerLink="/jobs/workers">Back to workers</a>
+  </div>
+} @else if (data.value(); as w) {
+  <div class="flex max-w-4xl flex-col gap-5 p-5">
+    <div class="flex flex-wrap items-center gap-3">
+      <div class="min-w-0 flex-1">
+        <h1 class="truncate text-base font-semibold">{{ name(w) }}</h1>
+        <p class="font-mono text-[11px] text-muted">
+          {{ w.id }}{{ w.isBuiltinWorker ? ' · built into the server' : '' }}
+        </p>
+      </div>
+      <app-state-tag [state]="state(w)" />
+      <span class="text-[11px] text-muted">
+        {{ connected(w) ? 'Connected' : 'Last seen: ' + seen(w) }}
+      </span>
+      @if (resumable(w)) {
+        <button type="button" class="btn" (click)="act('resume')">Resume</button>
+      } @else {
+        <button type="button" class="btn" (click)="act('drain')">Drain</button>
+      }
+      @if (persistent(w) && !w.isBuiltinWorker) {
+        <button type="button" class="btn" (click)="rotate()">New token…</button>
+      }
+      @if (!w.isBuiltinWorker) {
+        <button type="button" class="btn btn-danger" (click)="act('remove')">Delete</button>
+      }
+    </div>
+
+    <section class="card p-4">
+      <h2 class="mb-3 text-xs font-semibold">Settings</h2>
+      @if (draft(); as d) {
+        <form class="flex flex-col gap-4" (submit)="save($event)">
+          @if (error()) {
+            <p class="field-error" role="alert">{{ error() }}</p>
+          }
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label class="field">
+              <span class="field-label">Name</span>
+              <input
+                class="input"
+                name="displayName"
+                [value]="d.displayName"
+                (input)="edit({ displayName: $any($event.target).value })"
+              />
+              @if (problem('displayName'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+            <label class="field">
+              <span class="field-label">Tasks at once</span>
+              <input
+                class="input w-28"
+                type="number"
+                min="1"
+                name="maxConcurrentTasks"
+                [value]="d.maxConcurrentTasks"
+                (input)="edit({ maxConcurrentTasks: $any($event.target).value })"
+              />
+              @if (problem('maxConcurrentTasks'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+          </div>
+          <label class="field">
+            <span class="field-label">Labels</span>
+            <textarea
+              class="input h-auto font-mono"
+              name="labels"
+              rows="3"
+              [value]="d.labels"
+              (input)="edit({ labels: $any($event.target).value })"
+            ></textarea>
+            <span class="field-hint">One key=value a line.</span>
+            @if (problem('labels'); as p) {
+              <span class="field-error">{{ p }}</span>
+            }
+          </label>
+          <app-toggle [checked]="d.enabled" (checkedChange)="edit({ enabled: $event })">
+            Given work
+          </app-toggle>
+          <div class="flex gap-2">
+            <button type="submit" class="btn btn-primary" [disabled]="!dirty() || saving()">
+              Save
+            </button>
+            @if (dirty()) {
+              <button type="button" class="btn" (click)="discard()">Discard changes</button>
+            }
+          </div>
+        </form>
+      }
+    </section>
+
+    <section class="card">
+      <h2 class="border-b border-line px-4 py-2 text-xs font-semibold">
+        Leases ({{ w.activeTaskCount }} of {{ w.maxConcurrentTasks }})
+      </h2>
+      @if (leases().length) {
+        <div class="overflow-x-auto">
+          <table class="table">
+            <thead>
+              <tr>
+                <th scope="col">Task</th>
+                <th scope="col">Job</th>
+                <th scope="col">Progress</th>
+                <th scope="col">Lease ends</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (lease of leases(); track lease.id) {
+                <tr>
+                  <td>{{ lease.task ? taskName(lease.task) : lease.taskId }}</td>
+                  <td>
+                    <a
+                      class="rounded font-mono hover:text-accent-fg"
+                      [routerLink]="['/jobs', lease.jobId]"
+                      >{{ lease.jobId }}</a
+                    >
+                  </td>
+                  <td class="tabular-nums">{{ lease.task?.progress?.percent ?? 0 }}%</td>
+                  <td>
+                    @if (lease.leaseExpireTime) {
+                      {{ ends(lease) | date: 'mediumTime' }}
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <p class="p-4 text-muted">It holds no work.</p>
+      }
+    </section>
+
+    <section class="card p-4">
+      <h2 class="mb-3 text-xs font-semibold">What it can do</h2>
+      @if (w.capabilities; as c) {
+        <dl class="grid gap-x-6 gap-y-2 text-xs sm:grid-cols-[10rem_1fr]">
+          <dt class="text-muted">Tasks</dt>
+          <dd>{{ does() || 'None' }}</dd>
+          <dt class="text-muted">Accelerators</dt>
+          <dd>
+            @for (a of c.accelerators; track $index) {
+              <p>
+                {{ a.name || backend(a.backend) }} ({{ backend(a.backend) }}): encodes
+                {{ a.encodeCodecs.join(', ') || 'nothing' }}, decodes
+                {{ a.decodeCodecs.join(', ') || 'nothing' }}
+              </p>
+            } @empty {
+              None
+            }
+          </dd>
+          <dt class="text-muted">Video encoders</dt>
+          <dd class="font-mono">{{ c.videoEncoders.join(', ') || '—' }}</dd>
+          <dt class="text-muted">Audio encoders</dt>
+          <dd class="font-mono">{{ c.audioEncoders.join(', ') || '—' }}</dd>
+          <dt class="text-muted">Speech models</dt>
+          <dd class="font-mono">{{ c.whisperModels.join(', ') || '—' }}</dd>
+        </dl>
+      } @else {
+        <p class="text-muted">It has not connected yet, so nothing is known.</p>
+      }
+    </section>
+
+    <section class="card p-4">
+      <h2 class="mb-3 text-xs font-semibold">Details</h2>
+      <dl class="flex flex-wrap gap-x-8 gap-y-3 text-xs">
+        @for (d of details(); track d.label) {
+          <div>
+            <dt class="text-muted">{{ d.label }}</dt>
+            <dd>{{ d.value }}</dd>
+          </div>
+        }
+        @for (time of times(); track time.label) {
+          <div>
+            <dt class="text-muted">{{ time.label }}</dt>
+            <dd>{{ time.at | date: 'medium' }}</dd>
+          </div>
+        }
+      </dl>
+    </section>
+
+    <section class="card p-4">
+      <h2 class="mb-3 text-xs font-semibold">Statistics</h2>
+      <dl class="flex flex-wrap gap-x-8 gap-y-3 text-xs">
+        @for (s of statistics(); track s.label) {
+          <div>
+            <dt class="text-muted">{{ s.label }}</dt>
+            <dd class="tabular-nums">{{ s.value }}</dd>
+          </div>
+        }
+      </dl>
+    </section>
+  </div>
+} @else {
+  <p class="p-5 text-muted" role="status">Loading…</p>
+}

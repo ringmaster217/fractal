@@ -1,0 +1,149 @@
+@if (data.value(); as current) {
+  @let show = current.show;
+  @let state = show.userState;
+  <app-title-header
+    [title]="show.title"
+    [facts]="facts()"
+    [links]="links()"
+    [overview]="show.overview"
+    [image]="show.images?.poster"
+    [backdrop]="show.images?.backdrop"
+  >
+    @if (nextUp(); as next) {
+      <button type="button" class="btn btn-primary" (click)="play(next)">
+        <app-icon name="play" [size]="13" />
+        {{ next.userState?.percentComplete ? 'Resume' : 'Play' }} {{ number(next) }}
+      </button>
+    }
+    <button
+      type="button"
+      class="btn"
+      [attr.aria-pressed]="!!state?.favorite"
+      (click)="favorite(!state?.favorite)"
+    >
+      <app-icon [name]="state?.favorite ? 'heartFilled' : 'heart'" [size]="13" />
+      Favorite
+    </button>
+    <button type="button" class="btn" (click)="playedShow(!!state?.unwatchedEpisodeCount)">
+      <app-icon name="check" [size]="13" />
+      {{ state?.unwatchedEpisodeCount ? 'Mark all watched' : 'Mark all unwatched' }}
+    </button>
+    @if (may.transcode()) {
+      <button type="button" class="btn" (click)="transcodeIt()">Transcode all</button>
+    }
+    @if (menu().length) {
+      <app-actions [actions]="menu()" label="More actions" (chosen)="choose($event)" />
+    }
+  </app-title-header>
+
+  <div class="flex flex-col gap-6 px-5 pb-8">
+    @if (season(); as selected) {
+      <section aria-label="Episodes">
+        <div class="mb-3 flex flex-wrap items-center gap-2">
+          <label class="flex items-center gap-2 text-xs text-muted">
+            <span class="sr-only">Season</span>
+            <select
+              class="input w-auto"
+              name="season"
+              (change)="chooseSeason(+$any($event.target).value)"
+            >
+              @for (option of current.seasons; track option.seasonNumber) {
+                <option
+                  [value]="option.seasonNumber"
+                  [selected]="option.seasonNumber === selected.seasonNumber"
+                >
+                  {{ seasonName(option) }}
+                </option>
+              }
+            </select>
+          </label>
+          <button
+            type="button"
+            class="btn"
+            (click)="playedSeason(selected, !!selected.userState?.unwatchedEpisodeCount)"
+          >
+            {{
+              selected.userState?.unwatchedEpisodeCount
+                ? 'Mark season watched'
+                : 'Mark season unwatched'
+            }}
+          </button>
+          @if (may.transcode()) {
+            <button type="button" class="btn" (click)="transcodeIt(selected)">
+              Transcode season
+            </button>
+          }
+          @if (seasonMenu().length) {
+            <app-actions
+              [actions]="seasonMenu()"
+              label="Season actions"
+              (chosen)="chooseForSeason(selected, $event)"
+            />
+          }
+        </div>
+        @if (selected.overview) {
+          <p class="mb-3 max-w-3xl text-xs text-muted">{{ selected.overview }}</p>
+        }
+        @if (episodes.value(); as list) {
+          <ul class="card divide-y divide-line">
+            @for (episode of list; track episode.id) {
+              <li class="flex gap-3 p-3">
+                <a class="min-w-0 flex-1 rounded" [routerLink]="['/episodes', episode.id]">
+                  <div class="flex gap-3">
+                    <app-image
+                      class="aspect-video w-36 shrink-0 self-start rounded bg-panel max-sm:hidden"
+                      [image]="episode.images?.still"
+                      alt=""
+                      [width]="144"
+                    />
+                    <div class="min-w-0">
+                      <p class="text-[11px] text-muted">{{ number(episode) }}</p>
+                      <p class="truncate text-xs font-semibold">{{ episode.title }}</p>
+                      <p class="mt-1 line-clamp-2 text-[11px] text-muted">{{ episode.overview }}</p>
+                      @if (episode.userState?.percentComplete; as percent) {
+                        <p class="mt-1 text-[11px] text-accent-fg">{{ percent }}% watched</p>
+                      }
+                    </div>
+                  </div>
+                </a>
+                <div class="flex shrink-0 flex-col items-end gap-2">
+                  @if (playable(episode)) {
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-icon"
+                      [attr.aria-label]="'Play ' + episode.title"
+                      (click)="play(episode)"
+                    >
+                      <app-icon name="play" />
+                    </button>
+                  }
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-icon aria-pressed:text-success"
+                    [attr.aria-pressed]="!!episode.userState?.played"
+                    [attr.aria-label]="'Watched: ' + episode.title"
+                    (click)="playedEpisode(episode)"
+                  >
+                    <app-icon name="check" />
+                  </button>
+                  @if (playbackState(episode)) {
+                    <app-state-tag [state]="playbackState(episode)" />
+                  }
+                </div>
+              </li>
+            }
+          </ul>
+        } @else if (episodes.error()) {
+          <p class="field-error" role="alert">{{ episodes.error() }}</p>
+        } @else {
+          <p class="text-muted" role="status">Loading…</p>
+        }
+      </section>
+    }
+    <app-credits [cast]="show.cast" [crew]="show.crew" />
+  </div>
+} @else if (data.error()) {
+  <p class="field-error p-5" role="alert">{{ data.error() }}</p>
+} @else {
+  <p class="p-5 text-muted" role="status">Loading…</p>
+}

@@ -1,0 +1,607 @@
+@if (data.error()) {
+  <div class="p-5" role="alert">
+    <p class="field-error">{{ data.error() }}</p>
+    <a class="btn mt-2" routerLink="/jobs/profiles">Back to profiles</a>
+  </div>
+} @else if (draft(); as d) {
+  <form class="flex max-w-3xl flex-col gap-5 p-5" (submit)="save($event)">
+    <div>
+      <h1 class="text-base font-semibold">
+        {{
+          creating()
+            ? d.kind === Kind.AUDIO
+              ? 'New audio profile'
+              : 'New video profile'
+            : data.value()!.displayName
+        }}
+      </h1>
+      @if (!creating()) {
+        <p class="font-mono text-[11px] text-muted">{{ d.id }}</p>
+      }
+      @if (!manages) {
+        <p class="text-[11px] text-muted">Only those who manage the server may change it.</p>
+      }
+    </div>
+
+    <fieldset class="flex flex-col gap-5" [disabled]="!manages">
+      <section class="card flex flex-col gap-4 p-4">
+        <h2 class="text-xs font-semibold">Profile</h2>
+        @if (creating()) {
+          <label class="field">
+            <span class="field-label">ID</span>
+            <input
+              class="input w-64 font-mono"
+              name="id"
+              required
+              autocomplete="off"
+              [value]="d.id"
+              (input)="edit({ id: $any($event.target).value })"
+            />
+            <span class="field-hint">Letters, digits, - and _. It cannot be changed.</span>
+            @if (problem('id'); as p) {
+              <span class="field-error">{{ p }}</span>
+            }
+          </label>
+        }
+        <label class="field">
+          <span class="field-label">Name</span>
+          <input
+            class="input"
+            name="displayName"
+            [value]="d.displayName"
+            (input)="edit({ displayName: $any($event.target).value })"
+          />
+          @if (problem('displayName'); as p) {
+            <span class="field-error">{{ p }}</span>
+          }
+        </label>
+        <label class="field">
+          <span class="field-label">Description</span>
+          <textarea
+            class="input h-auto"
+            name="description"
+            rows="2"
+            [value]="d.description"
+            (input)="edit({ description: $any($event.target).value })"
+          ></textarea>
+          @if (problem('description'); as p) {
+            <span class="field-error">{{ p }}</span>
+          }
+        </label>
+        <app-toggle [checked]="d.enabled" (checkedChange)="edit({ enabled: $event })">
+          Enabled
+        </app-toggle>
+      </section>
+
+      @if (d.kind === Kind.VIDEO) {
+        <section class="card flex flex-col gap-4 p-4">
+          <h2 class="text-xs font-semibold">Video</h2>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label class="field">
+              <span class="field-label">Codec</span>
+              <select
+                class="input"
+                name="videoCodec"
+                (change)="edit({ videoCodec: +$any($event.target).value, videoEncoder: '' })"
+              >
+                @for (c of videoCodecs; track c.value) {
+                  <option [value]="c.value" [selected]="c.value === d.videoCodec">
+                    {{ c.label }}
+                  </option>
+                }
+              </select>
+              @if (problem('video.codec'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+            <label class="field">
+              <span class="field-label">Encoder</span>
+              <select
+                class="input"
+                name="videoEncoder"
+                (change)="edit({ videoEncoder: $any($event.target).value })"
+              >
+                @for (o of videoEncoders(); track o.value) {
+                  <option [value]="o.value" [selected]="o.value === d.videoEncoder">
+                    {{ o.label }}
+                  </option>
+                }
+              </select>
+              @if (problem('video.encoder'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+            <label class="field">
+              <span class="field-label">Widest (pixels)</span>
+              <input
+                class="input"
+                type="number"
+                name="width"
+                [value]="d.width"
+                (input)="edit({ width: $any($event.target).value })"
+              />
+              @if (problem('video.width'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+            <label class="field">
+              <span class="field-label">Tallest (pixels)</span>
+              <input
+                class="input"
+                type="number"
+                name="height"
+                [value]="d.height"
+                (input)="edit({ height: $any($event.target).value })"
+              />
+              @if (problem('video.height'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+            <label class="field">
+              <span class="field-label">Bitrate (kb/s)</span>
+              <input
+                class="input"
+                type="number"
+                name="videoKbps"
+                [value]="d.videoKbps"
+                (input)="edit({ videoKbps: $any($event.target).value })"
+              />
+              @if (problem('video.bitrateBps'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+            <label class="field">
+              <span class="field-label">Most bitrate (kb/s)</span>
+              <input
+                class="input"
+                type="number"
+                name="maxKbps"
+                [value]="d.maxKbps"
+                (input)="edit({ maxKbps: $any($event.target).value })"
+              />
+              <span class="field-hint">Empty: no cap.</span>
+              @if (problem('video.maxBitrateBps'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+            <label class="field">
+              <span class="field-label">Constant quality (CRF)</span>
+              <input
+                class="input"
+                type="number"
+                name="crf"
+                [value]="d.crf"
+                (input)="edit({ crf: $any($event.target).value })"
+              />
+              <span class="field-hint">Set, it is used instead of the bitrate.</span>
+              @if (problem('video.crf'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+            <label class="field">
+              <span class="field-label">Preset</span>
+              <input
+                class="input"
+                name="preset"
+                list="presets"
+                [value]="d.preset"
+                (input)="edit({ preset: $any($event.target).value })"
+              />
+              <datalist id="presets">
+                @for (p of presets; track p) {
+                  <option [value]="p"></option>
+                }
+              </datalist>
+              @if (problem('video.preset'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+            <label class="field">
+              <span class="field-label">Pixel format</span>
+              <select
+                class="input"
+                name="pixelFormat"
+                (change)="edit({ pixelFormat: $any($event.target).value })"
+              >
+                <option value="" [selected]="!d.pixelFormat">As the source needs</option>
+                @for (f of pixelFormats; track f) {
+                  <option [value]="f" [selected]="f === d.pixelFormat">{{ f }}</option>
+                }
+                @if (d.pixelFormat && !pixelFormats.includes(d.pixelFormat)) {
+                  <option [value]="d.pixelFormat" selected>{{ d.pixelFormat }}</option>
+                }
+              </select>
+              @if (problem('video.pixelFormat'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+            <label class="field">
+              <span class="field-label">Most frames a second</span>
+              <input
+                class="input"
+                type="number"
+                step="any"
+                name="maxFrameRate"
+                [value]="d.maxFrameRate"
+                (input)="edit({ maxFrameRate: $any($event.target).value })"
+              />
+              <span class="field-hint">Empty: as the source.</span>
+              @if (problem('video.maxFrameRate'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+            <label class="field">
+              <span class="field-label">Codec profile</span>
+              <input
+                class="input"
+                name="codecProfile"
+                placeholder="high"
+                [value]="d.codecProfile"
+                (input)="edit({ codecProfile: $any($event.target).value })"
+              />
+              @if (problem('video.profile'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+            <label class="field">
+              <span class="field-label">Level</span>
+              <input
+                class="input"
+                name="level"
+                placeholder="4.1"
+                [value]="d.level"
+                (input)="edit({ level: $any($event.target).value })"
+              />
+              @if (problem('video.level'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+          </div>
+          <label class="field">
+            <span class="field-label">An HDR source</span>
+            <select
+              class="input"
+              name="dynamicRange"
+              (change)="edit({ dynamicRange: +$any($event.target).value })"
+            >
+              @for (o of dynamicRanges; track o.value) {
+                <option [value]="o.value" [selected]="o.value === d.dynamicRange">
+                  {{ o.label }}
+                </option>
+              }
+            </select>
+            @if (problem('dynamicRangeHandling'); as p) {
+              <span class="field-error">{{ p }}</span>
+            }
+          </label>
+          <app-toggle [checked]="d.skipIfSmaller" (checkedChange)="edit({ skipIfSmaller: $event })">
+            Skip sources smaller than this
+          </app-toggle>
+        </section>
+      } @else {
+        <section class="card flex flex-col gap-4 p-4">
+          <h2 class="text-xs font-semibold">Audio</h2>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label class="field">
+              <span class="field-label">Codec</span>
+              <select
+                class="input"
+                name="audioCodec"
+                (change)="edit({ audioCodec: +$any($event.target).value, audioEncoder: '' })"
+              >
+                @for (c of audioCodecs; track c.value) {
+                  <option [value]="c.value" [selected]="c.value === d.audioCodec">
+                    {{ c.label }}
+                  </option>
+                }
+              </select>
+              @if (problem('audio.codec'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+            <label class="field">
+              <span class="field-label">Encoder</span>
+              <select
+                class="input"
+                name="audioEncoder"
+                (change)="edit({ audioEncoder: $any($event.target).value })"
+              >
+                @for (o of audioEncoders(); track o.value) {
+                  <option [value]="o.value" [selected]="o.value === d.audioEncoder">
+                    {{ o.label }}
+                  </option>
+                }
+              </select>
+              @if (problem('audio.encoder'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+            <label class="field">
+              <span class="field-label">Bitrate a track (kb/s)</span>
+              <input
+                class="input"
+                type="number"
+                name="audioKbps"
+                [value]="d.audioKbps"
+                (input)="edit({ audioKbps: $any($event.target).value })"
+              />
+              @if (problem('audio.bitrateBps'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+            <label class="field">
+              <span class="field-label">Channels</span>
+              <select
+                class="input"
+                name="channels"
+                (change)="edit({ channels: +$any($event.target).value })"
+              >
+                <option value="0" [selected]="!d.channels">As the source</option>
+                @for (n of channelChoices; track n) {
+                  <option [value]="n" [selected]="n === d.channels">{{ n }}</option>
+                }
+                @if (d.channels && !channelChoices.includes(d.channels)) {
+                  <option [value]="d.channels" selected>{{ d.channels }}</option>
+                }
+              </select>
+              @if (problem('audio.channels'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+            <label class="field">
+              <span class="field-label">Sample rate (Hz)</span>
+              <select
+                class="input"
+                name="sampleRate"
+                (change)="edit({ sampleRate: +$any($event.target).value })"
+              >
+                <option value="0" [selected]="!d.sampleRate">As the source</option>
+                @for (n of sampleRates; track n) {
+                  <option [value]="n" [selected]="n === d.sampleRate">{{ n }}</option>
+                }
+                @if (d.sampleRate && !sampleRates.includes(d.sampleRate)) {
+                  <option [value]="d.sampleRate" selected>{{ d.sampleRate }}</option>
+                }
+              </select>
+              @if (problem('audio.sampleRateHz'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+          </div>
+        </section>
+
+        <section class="card flex flex-col gap-4 p-4">
+          <h2 class="text-xs font-semibold">Audio tracks</h2>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label class="field">
+              <span class="field-label">Which tracks</span>
+              <select
+                class="input"
+                name="trackMode"
+                (change)="edit({ trackMode: +$any($event.target).value })"
+              >
+                @for (o of trackModes; track o.value) {
+                  <option [value]="o.value" [selected]="o.value === d.trackMode">
+                    {{ o.label }}
+                  </option>
+                }
+              </select>
+              @if (problem('audioTracks.mode'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+            <label class="field">
+              <span class="field-label">Languages</span>
+              <input
+                class="input"
+                name="languages"
+                placeholder="en, ja"
+                [value]="d.languages"
+                (input)="edit({ languages: $any($event.target).value })"
+              />
+              <span class="field-hint">In order of preference.</span>
+              @if (problem('audioTracks.languageCodes'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+            <label class="field">
+              <span class="field-label">Most tracks</span>
+              <input
+                class="input"
+                type="number"
+                name="maxTracks"
+                [value]="d.maxTracks"
+                (input)="edit({ maxTracks: $any($event.target).value })"
+              />
+              <span class="field-hint">Empty: no limit.</span>
+              @if (problem('audioTracks.maxTracks'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+            <label class="field">
+              <span class="field-label">Downmix to stereo above</span>
+              <select
+                class="input"
+                name="maxChannels"
+                (change)="edit({ maxChannels: +$any($event.target).value })"
+              >
+                <option value="0" [selected]="!d.maxChannels">Never</option>
+                @for (n of [1, 2, 3, 4, 5, 6, 7, 8]; track n) {
+                  <option [value]="n" [selected]="n === d.maxChannels">{{ n }} channels</option>
+                }
+              </select>
+              @if (problem('audioTracks.maxChannels'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+          </div>
+          <app-toggle [checked]="d.commentary" (checkedChange)="edit({ commentary: $event })">
+            Include commentary and descriptive tracks
+          </app-toggle>
+        </section>
+      }
+
+      <section class="card flex flex-col gap-4 p-4">
+        <h2 class="text-xs font-semibold">Hardware acceleration</h2>
+        <app-toggle [checked]="d.overrides" (checkedChange)="edit({ overrides: $event })">
+          Use this profile's own setting instead of the server's
+        </app-toggle>
+        @if (d.overrides) {
+          <label class="field w-64">
+            <span class="field-label">Use of hardware</span>
+            <select
+              class="input"
+              name="hardwareMode"
+              (change)="edit({ hardwareMode: +$any($event.target).value })"
+            >
+              <option
+                [value]="HardwareMode.DISABLED"
+                [selected]="d.hardwareMode === HardwareMode.DISABLED"
+              >
+                Software only
+              </option>
+              <option
+                [value]="HardwareMode.PREFERRED"
+                [selected]="d.hardwareMode === HardwareMode.PREFERRED"
+              >
+                When there is some
+              </option>
+              <option
+                [value]="HardwareMode.REQUIRED"
+                [selected]="d.hardwareMode === HardwareMode.REQUIRED"
+              >
+                Only on workers that have it
+              </option>
+            </select>
+            @if (problem('hardwareAccelerationOverride.mode'); as p) {
+              <span class="field-error">{{ p }}</span>
+            }
+          </label>
+          <fieldset class="flex flex-col gap-1.5">
+            <legend class="field-label mb-1.5">Backends (none ticked: any)</legend>
+            @for (b of backends(); track b.value) {
+              <label class="flex items-center gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  name="backend"
+                  [checked]="d.backends.includes(b.value)"
+                  (change)="toggleBackend(b.value, $any($event.target).checked)"
+                />
+                {{ b.label }}
+              </label>
+            }
+          </fieldset>
+          <fieldset class="flex flex-wrap gap-4">
+            <legend class="field-label mb-1.5">Only for these codecs (none ticked: all)</legend>
+            @for (c of videoCodecs; track c.value) {
+              <label class="flex items-center gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  name="hardwareCodec"
+                  [checked]="d.hardwareCodecs.includes(c.value)"
+                  (change)="toggleCodec(c.value, $any($event.target).checked)"
+                />
+                {{ c.label }}
+              </label>
+            }
+          </fieldset>
+          <app-toggle
+            [checked]="d.hardwareDecode"
+            (checkedChange)="edit({ hardwareDecode: $event })"
+          >
+            Decode in hardware
+          </app-toggle>
+          <app-toggle
+            [checked]="d.hardwareEncode"
+            (checkedChange)="edit({ hardwareEncode: $event })"
+          >
+            Encode in hardware
+          </app-toggle>
+          <app-toggle
+            [checked]="d.softwareFallback"
+            (checkedChange)="edit({ softwareFallback: $event })"
+          >
+            Fall back to software
+          </app-toggle>
+          <app-toggle [checked]="d.tonemapOnGpu" (checkedChange)="edit({ tonemapOnGpu: $event })">
+            Tonemap on the GPU
+          </app-toggle>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label class="field">
+              <span class="field-label">Device</span>
+              <input
+                class="input"
+                name="device"
+                placeholder="/dev/dri/renderD128"
+                [value]="d.device"
+                (input)="edit({ device: $any($event.target).value })"
+              />
+              <span class="field-hint">For the built-in worker only.</span>
+              @if (problem('hardwareAccelerationOverride.device'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+            <label class="field">
+              <span class="field-label">Most sessions at once</span>
+              <input
+                class="input"
+                type="number"
+                name="maxSessions"
+                [value]="d.maxSessions"
+                (input)="edit({ maxSessions: $any($event.target).value })"
+              />
+              <span class="field-hint">Empty: no cap.</span>
+              @if (problem('hardwareAccelerationOverride.maxConcurrentSessions'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+          </div>
+        }
+      </section>
+
+      <section class="card flex flex-col gap-4 p-4">
+        <h2 class="text-xs font-semibold">Output and workers</h2>
+        <app-toggle [checked]="d.singleFile" (checkedChange)="edit({ singleFile: $event })">
+          One file per copy, instead of one per segment
+        </app-toggle>
+        <label class="field">
+          <span class="field-label">Only workers with these labels</span>
+          <textarea
+            class="input h-auto font-mono"
+            name="selector"
+            rows="2"
+            [value]="d.selector"
+            (input)="edit({ selector: $any($event.target).value })"
+          ></textarea>
+          <span class="field-hint">One key=value a line. Empty: any worker.</span>
+          @if (problem('workerSelector'); as p) {
+            <span class="field-error">{{ p }}</span>
+          }
+        </label>
+      </section>
+    </fieldset>
+
+    @if (staleWarning()) {
+      <p class="rounded border border-warn/40 bg-warn/12 px-3 py-2 text-xs" role="status">
+        Saving this makes the {{ data.value()!.renditionCount }} copies already made with this
+        profile stale. They still play; transcode the titles again to replace them.
+      </p>
+    }
+    @if (error()) {
+      <p class="field-error" role="alert">{{ error() }}</p>
+    }
+    <div class="flex gap-2">
+      @if (manages) {
+        <button type="submit" class="btn btn-primary" [disabled]="!dirty() || saving()">
+          {{ creating() ? 'Create' : 'Save' }}
+        </button>
+        @if (!creating() && dirty()) {
+          <button type="button" class="btn" (click)="discard()">Discard changes</button>
+        }
+      }
+      <a class="btn" routerLink="/jobs/profiles">{{ creating() ? 'Cancel' : 'Back' }}</a>
+    </div>
+  </form>
+} @else {
+  <p class="p-5 text-muted" role="status">Loading…</p>
+}

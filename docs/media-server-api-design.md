@@ -214,6 +214,7 @@ Several method tables below have no permission column. They follow this one:
 | Get transcript and transcript content; get trickplay (§6.3, §6.8) | `LIBRARY_READ` |
 | Catalog and person updates, `:setImage`, `:refreshMetadata` (§4) | `METADATA_EDIT` |
 | Delete of a movie, show, or episode; `:deleteRenditions` (§4) | `MEDIA_DELETE` |
+| Delete of a transcript or of trickplay (§6.3, §6.8) | `MEDIA_DELETE` |
 | All job and task methods, including `:transcode`, `:transcribe`, and `:generateTrickplay` (§8, §4.4) | `TRANSCODE_MANAGE` |
 | Get and list transcode profiles; `GET /v1/transcodeCapabilities` (§7.5, §7.8) | `TRANSCODE_MANAGE` |
 | Create, update, and delete of transcode profiles and libraries; `:scan` (§7.7, §7.8) | `SERVER_MANAGE` |
@@ -221,7 +222,7 @@ Several method tables below have no permission column. They follow this one:
 | Worker pool and administrative worker methods (§9.2, §9.4); `:drain` is also open to the worker itself | `SERVER_MANAGE` |
 | Get, list, cancel and delete of operations (§2.15) | Any signed-in user, for operations they started; `SERVER_MANAGE` for all, including those the server started itself. Another's operation is `NOT_FOUND` |
 
-Watch state is always self-scoped: any authenticated user reads and writes their own without a permission, and reading another user's requires `SERVER_MANAGE`. The same rule governs playback sessions (§5.6) — a user always sees and can terminate their own streams, which is the "I left it playing in the bedroom" case, and seeing anyone else's is `SERVER_MANAGE`. Exporting one's own data (`users/{user}:exportData`) is likewise self-scoped; a full-server export is `SERVER_MANAGE`.
+Watch state is always self-scoped: a user reads and writes their own with no permission beyond `LIBRARY_READ` (§5.3), and another user's requires `SERVER_MANAGE` as well. The same rule governs playback sessions (§5.6) — a user always sees and can terminate their own streams, which is the "I left it playing in the bedroom" case, and seeing anyone else's is `SERVER_MANAGE`. Exporting one's own data (`users/{user}:exportData`) is likewise self-scoped; a full-server export is `SERVER_MANAGE`.
 
 Failures return `PERMISSION_DENIED` (403), except where revealing existence would itself leak — libraries the caller cannot access, and the catalog items in them, are absent from lists and return `NOT_FOUND` (404).
 
@@ -757,6 +758,16 @@ DASH already has the right shape: video Representations live in one AdaptationSe
 
 **HDR is reported, not inferred.** `dynamic_range` on the rung plus `source_dynamic_range` and `tonemapped` gives a client the three facts it needs: whether this rung is HDR, whether an SDR rung is native or tonemapped, and — via `PlaybackInfo.dynamic_ranges` — whether an HDR-capable display has an HDR rung available at all. Without these, a TV that can play HDR10 has no way to prefer the HDR rung over a tonemapped one at the same resolution, which is exactly the case `tonemap_on_gpu` (§7.5) creates.
 
+**`PlaybackInfo.state`.** With no rendition it is `TRANSCODING` while a worker holds one of the item's rendition tasks, else `NOT_TRANSCODED`. With at least one it is `STALE` if any rendition was made from a source file that has since changed, or by a video or audio profile that now encodes differently (its `video`, `audio`, packaging, dynamic-range handling or channel cap; a new name or worker selector does not count, and a deleted profile leaves its renditions as they are). Otherwise it is `PARTIAL` while a rung or track is queued or being made that does not exist yet, or there is no video or no audio to play, and else `READY`.
+
+**Lifetime.** A rendition is replaced when the same profile (and, for audio, source stream) is encoded again, and its revision goes up (§10.1). `:deleteRenditions` removes the records and files of the named profiles, or of all with an empty `profileIds`, and needs the storage locations to be reachable to remove the files; files on a location that is not are left behind. Renditions also go with their item, and, with `transcoding.deleteRenditionsOnSourceRemoval`, when its file goes missing. `skipExisting` counts a rendition that is not stale.
+
+### 4.1.1 Metadata lookup
+
+A scanned title starts with its parsed name and `metadata_state = PENDING`. The server then looks it up at TMDB, in `Settings.metadata_language` (or the library's own) and `metadata_region`, and it becomes `MATCHED`, `UNMATCHED` or `FAILED`. A result can only match if its title is all but the same, also by its alternative titles, and its year, when the name has one, within one. A show is matched when one such result is clearly the best. A movie takes the result whose title and year fit best; when several fit equally well, it takes the one that alone runs about as long as the file (within 3 minutes or 5%), and failing that the one far better known than the rest (at least 50 votes, and five times those of the next), counting only those of a fitting length if there are several. Otherwise it stays `UNMATCHED`, and the server log lists what TMDB offered. Without an API key every title stays `UNMATCHED`, and setting a key looks the unmatched and failed ones up again.
+
+`:refreshMetadata` returns an `Operation` whose response is the movie or show. It uses the title's `tmdb_id` when it has one, so setting `tmdbId` and refreshing is how a wrong or missing match is corrected. A show's refresh covers its seasons and episodes. It is `FAILED_PRECONDITION` without a key or on a locked title; locked seasons and episodes of a show are skipped.
+
 ### 4.2 Images
 
 Every catalog image is downloaded from TMDB, stored by the server, and served from §10.4. The API never hands out an `image.tmdb.org` URL: that would break LAN-only deployments, leak library contents and browsing patterns to a third party, and make rendering depend on external uptime.
@@ -792,6 +803,12 @@ message ImageSet {
 | `SetItemImage` | `POST /v1/movies/{movie}:setImage` (and per catalog type) |
 
 `PENDING` images are fetched through on demand: served on success, `202` on timeout, `404` on permanent failure, so a UI never blocks on cache warming.
+
+**IDs of images not yet fetched.** An image whose bytes are not stored yet has no content hash, so its `id` is a hash of its `source_uri`. Once it has been cached the resource reports the content hash, also after the cache drops it, and both IDs serve it.
+
+**Which image is shown.** A lookup offers up to ten alternates of a type and selects the provider's primary. `:setImage` takes an alternate by `image_id`, an uploaded file (JPEG, PNG, GIF or WebP, at most 20 MiB and 40 megapixels, stored as JPEG, or PNG where it has transparency), or neither, to show none; after that a lookup no longer changes the selection of that type. Movies and shows take `POSTER`, `BACKDROP`, `LOGO` and `BANNER`, seasons those but `LOGO`, and episodes `STILL`.
+
+**The cache.** `imageCache.maxSizeBytes` and `:purge` cover downloaded images and their resized copies; a dropped one is `PENDING` again and fetched when next asked for. Uploads are kept in the data directory and are never purged.
 
 ### 4.3 People, cast, and crew
 
@@ -958,6 +975,14 @@ Episodes carry `guest_stars` only; series regulars live on the parent show and t
 
 Seasons are neither creatable nor deletable independently; deleting a show cascades.
 
+**What a catalog read shows.** A caller sees the movies and episodes whose files are present in libraries they may see; a show or a season while it has such an episode; and a person with such a credit (a caller who is not limited to libraries sees every person). Counts, rollups, `credit_count` and credit lists count only those. A season's credits are not repeated in `ListPersonCredits`.
+
+`BatchGetMovies` returns `BASIC` unless asked otherwise, takes at most 1000 IDs, and is `NOT_FOUND` if any one of them is. Reads accept `-` for either parent of a season or episode; writes need the real ones.
+
+**Filtering and sorting.** `ListMovies` filters on `title`, `sortTitle`, `originalTitle`, `releaseDate`, `runtime`, `genres`, `studios`, `contentRating`, `tmdbId`, `imdbId`, `metadataState`, `source.libraryId`, `source.video.codec` (the source file's codec, as ffprobe names it), `playback.state`, `playback.dynamicRanges` (those of the video renditions, taken with `:`), `cast.personId`, `crew.personId`, `userState.played`, `createTime` and `updateTime`. `ListEpisodes` has the same, with `seasonNumber`, `episodeNumber` and `airDate` in place of what only a movie has. `ListTvShows` filters on `title`, `sortTitle`, `firstAirDate`, `lastAirDate`, `status`, `genres`, `networks`, `contentRating`, `tmdbId`, `tvdbId`, `cast.personId`, `crew.personId`, `createTime`, `updateTime` and `userState.unwatchedEpisodeCount`, which counts the caller's visible episodes not yet played. Titles, the dates, `runtime`, `contentRating` and the two timestamps can be sorted by.
+
+`metadata_locked` keeps a metadata lookup from writing over a title; it does not stop edits. Deleting a catalog entry leaves its source file, so the next scan adds it again.
+
 ### 4.6 Search
 
 Search is the most-used interaction in any media client. `GET /v1/movies?filter=title:"cranston"` is not a substitute: AIP-160 filtering is exact substring matching against one field of one collection, so it cannot tolerate a typo, cannot rank, cannot match a person's name against the shows they appear in, and cannot answer the actual query a user types — one box, one string, results of every kind.
@@ -1039,13 +1064,19 @@ message SearchResult {
 
 **Normalisation.** Case, diacritics, and punctuation are folded; leading articles are indexed both ways so "expanse" finds "The Expanse" and "the expanse" still ranks it first; multi-term queries match all terms across fields, not each term in one field, so "bad breaking" works. Alternate and transliterated titles from the metadata provider are indexed, which is how a romaji query finds a Japanese title.
 
+**What matches.** Every word of the query (the first 16 of at most 500 characters) has to be met, in any order, by the result's own title, name, alternate titles, tagline, overview or file path, by the title of its show, or by the name of one person credited on it; at least one by the result itself or the person. A season or episode is a result only if something of its own matched beyond what its show's title says, so that a show's name does not list every episode. A person's credits on the episodes of a show they are credited on are not listed again. An episode's file path is its file name; a movie's is its path within the library. Words of under four characters, numbers, and prose and paths are matched as written only.
+
+**Exact** means the query is the whole of a title or name, with or without its leading article. Among equal scores, what more users have watched comes first (a person: who has more credited titles), then the newer, then by title.
+
+**Parameters.** `maxPerType` applies to `results`; `groupCounts` and `totalSize` count every match. When several types are asked for, the default cap of 5 applies too. `filter` knows `title`, `releaseDate` (a show's `firstAirDate`, a season's or episode's `airDate`), `genres` and `contentRating` (a season or episode has its show's); people have only `title`, their name. `corrected` is set when even the best result needed a misspelling, and `fuzzyTermCount` counts the words of it that did. A page token holds the ranking for 15 minutes, for the user it was made for; later pages leave out what has gone since.
+
 **File paths are searchable but weighted last.** Operators search for the thing they just dropped on disk before metadata has resolved, and `FILE_PATH` as an explicit `MatchReason` keeps that from looking like a mysterious result.
 
 **ACL is applied before ranking, not after.** Items in libraries the caller cannot see are absent from `results`, absent from `groupCounts`, and absent from `totalSize` — a count that leaks the existence of hidden titles is the same information leak §2.4 avoids by returning `NOT_FOUND`.
 
-**`:searchSuggest`** is a separate, deliberately impoverished method for typeahead: prefix-weighted, no `filter`, no user state, no highlights, returning only `{ type, id, text, subtitle, imagePath }`, plus `tvShowId` for a season, whose `id` is only unique within its show. It exists because a suggestion box fires on every keystroke and must be answerable from an index without touching the catalog tables, and because giving it the same signature as `:search` would invite clients to run the expensive one on every keystroke.
+**`:searchSuggest`** is a separate, deliberately impoverished method for typeahead: prefix-weighted, titles and names only, no misspellings, no `filter`, no user state, no highlights, `limit` defaulting to `SearchSettings.suggestLimit` and at most 50, returning only `{ type, id, text, subtitle, imagePath }`, plus `tvShowId` for a season, whose `id` is only unique within its show. It exists because a suggestion box fires on every keystroke and must be answerable from an index without touching the catalog tables, and because giving it the same signature as `:search` would invite clients to run the expensive one on every keystroke.
 
-**Implementation note, non-normative.** This is satisfiable with SQLite FTS5 plus a trigram index maintained incrementally on scan, metadata refresh, and delete — no external search service, which would violate the self-contained assumption in §1.1. Search must never fail the request when the index is cold: it falls back to substring matching and sets `queryInterpretation.degraded = true`.
+**Implementation note, non-normative.** This is satisfiable with SQLite FTS5 plus a trigram index maintained incrementally on scan, metadata refresh, and delete — no external search service, which would violate the self-contained assumption in §1.1. Search must never fail the request when the index is cold: it falls back to substring matching and sets `queryInterpretation.degraded = true`. The index is cold while it is built at start-up; a change of `indexFilePaths` or `indexOverviews` rebuilds it.
 
 Searching subtitle and transcript text — "find the episode where someone says this" — is a genuinely different index and is out of scope for v1 (§15).
 
@@ -1109,6 +1140,14 @@ Three fields are computed server-side from `position` rather than trusted from c
 
 Marking `played` sets `position` to zero and increments `play_count`, so the next launch starts clean rather than resuming three seconds from the end. This is stated normatively because getting it wrong is the single most common resume-point bug.
 
+These rules apply to every write of `position`, which is a progress report:
+
+- A negative position is invalid; one beyond the duration counts as the duration.
+- Below the resume threshold the stored position is zero. At or past the played threshold the item is marked played.
+- A viewing is counted once: reports past the played threshold, and `:markPlayed` on an item already played, leave `play_count` alone. Another viewing is counted when the item has been started again (below the resume threshold, or marked unplayed), or six hours after the last one was counted.
+- `:markUnplayed` clears `played` and the resume point, and keeps `play_count`.
+- `last_played_time` is set by progress reports and by marking played, not by changing `favorite` or the track choices.
+
 ### 5.3 Methods
 
 | Method | HTTP |
@@ -1136,6 +1175,10 @@ POST /v1/users/u_k91xa2/watchStates:markPlayed
 
 Exactly one scope field may be set. The response reports `markedCount`, `unchangedCount`, and up to 100 `itemIds`; beyond 5000 items the call returns an `Operation` instead of blocking, which is the season-pack-of-a-long-running-soap case. `me` resolves as everywhere else, so the common client call is `POST /v1/users/me/watchStates:markPlayed`, and marking someone else's requires `SERVER_MANAGE` by the same rule that governs reading it.
 
+The bulk methods answer with a `BatchMarkPlayedResponse`, or with the `Operation` whose response that will be. `seasonNumber` goes only with `tvShowId`, and a series includes its specials. A `filter` is over `episode.…` or `movie.…` fields, those of `ListEpisodes` or `ListMovies`, not both. An unknown or invisible show, season or item is `NOT_FOUND`, and then nothing is marked. An item never watched that is marked unplayed stays without a watch state.
+
+**Access.** Every watch state method needs `LIBRARY_READ`; another user's needs `SERVER_MANAGE` as well. Only items both that user and the caller can see have a watch state, so anything else is `NOT_FOUND`. `GetWatchState`, `DeleteWatchState`, and an update without `allowMissing` of an item with no watch state are `NOT_FOUND` too. `ListWatchStates` filters on `movieId`, `episodeId`, `tvShowId`, `played`, `favorite`, `playCount`, `lastPlayedTime`, `playedTime` and `updateTime`, sorts on the last four, and defaults to `updateTime desc`. `BatchUpdateWatchStates` takes up to 1000 updates and applies all or none.
+
 **Show favourites.** `{item}` also accepts a show ID (`tv_…`), because favouriting is the one piece of per-user state on a show that cannot be derived from its episodes. Only `favorite` is writable on it: an `updateMask` naming any other field, and `:markPlayed` or `:markUnplayed` against a show's watch state, return `INVALID_ARGUMENT`. Marking a series watched is the `tvShowId` scope above. The value is what `SeriesUserState.favorite` reports (§5.4).
 
 ```
@@ -1158,6 +1201,8 @@ Removing the create/update distinction removes an entire error path from the hig
 
 1. `played = true` is sticky within a single playback window. A stale in-flight progress report arriving after an explicit mark-played does not un-play the item.
 2. `play_count` is monotonic and never decreases.
+
+The playback window is the minute after an item is marked played: during it a position report neither stores a position nor un-plays the item. Setting `played` to `false` without a position is always honoured.
 
 An etag would be the textbook answer here and is the wrong one: two devices legitimately report progress for the same item at the same time, and surfacing that as `ABORTED` would make clients retry-loop over an unimportant conflict.
 
@@ -1194,6 +1239,8 @@ message SeriesUserState {
 
 `next_up_episode_id` is resolved server-side: the in-progress episode if one exists, otherwise the lowest-numbered unplayed episode after the highest-numbered played one, skipping specials (season 0) unless the user has been watching them. Every client would otherwise reimplement this rule, and reimplement it slightly differently.
 
+Precisely: of several episodes in progress, the most recently played is next. Otherwise it is the first unplayed episode after the highest-numbered played one, or the first of all if none is played; a finished series or season has no next episode. The user is watching the specials when the episode they played most recently is one; when those run out, the series carries on. `includeUserState=false` leaves `user_state` out, and events about catalog resources never carry one.
+
 ### 5.5 Continue watching
 
 ```
@@ -1216,6 +1263,8 @@ GET /v1/users/me/continueWatching?pageSize=20
 ```
 
 A read-only derived collection, ordered by `last_played_time desc`. `reason` is `IN_PROGRESS` (a real resume point) or `NEXT_UP` (the previous episode finished). Fully played movies never appear; a show appears at most once, represented by its single next-up item.
+
+A show is listed while it has an episode played or in progress and a next-up episode (§5.4), and is ordered by the latest of its episodes. `title` is the show's title and `subtitle` the episode; `images` are the episode's, with the show's poster, backdrop and logo where it has none. A page token is a position in the list.
 
 ### 5.6 PlaybackSession
 
@@ -1310,6 +1359,12 @@ message PlaybackSession {
 
 `ListPlaybackSessions` defaults to `filter=state = PLAYING OR state = PAUSED OR state = STARTING` — the "who is watching right now" question is the one being asked 99% of the time, and making an admin write that filter to get the obvious answer is a papercut. `?filter=userId = "u_k91xa2"` and `?filter=movieId = "m_7f3kq9"` are the other two shapes; a non-`SERVER_MANAGE` caller has `userId = me` forced regardless of what they pass.
 
+Episodes have the same method at `/v1/episodes/{episode}` and at the episode's path under its show. An item without renditions can have a session; its manifest answers `409`.
+
+A caller sees their own sessions. One with `SERVER_MANAGE` sees every user's, within the libraries it may see. A session the caller may not see is `NOT_FOUND`; reporting on another user's session is `PERMISSION_DENIED`. The list filters on `id`, `userId`, `movieId`, `episodeId`, `state`, `deviceId`, `origin`, `startTime` and `lastActivityTime`, and sorts by `startTime` (newest first by default), `lastActivityTime`, `state` or `id`.
+
+`:terminate` takes an optional `message` of up to 500 bytes and `reason`, one of `CLIENT_STOPPED`, `ADMIN_TERMINATED` or `USER_TERMINATED`; without one it is `USER_TERMINATED` on your own session and `ADMIN_TERMINATED` on another's. A session that is already over is returned unchanged. An `UpdatePlaybackSession` of one that is over is `FAILED_PRECONDITION`.
+
 Creation returns the resource and the token together, so nothing dangles:
 
 ```json
@@ -1347,6 +1402,12 @@ PATCH /v1/playbackSessions/ps_7a1f9c?updateMask=state,position
 
 `UpdateWatchState` (§5.3) also accepts an optional `playbackSessionId`, which is how the ten-second progress report keeps the session's `position` current without a second call. The two are separate resources on purpose: watch state is durable per-user history, a playback session is a live stream that is deleted after a day.
 
+The timers work from `last_activity_time`, which media requests and `PATCH` both set. A `PLAYING` session quiet for `session_idle_timeout` becomes `IDLE`, and `PLAYING` again at its next segment. Any unfinished session quiet for `session_end_timeout` is `ENDED` with `IDLE_TIMEOUT`, so a paused client that wants to keep its session reports its position from time to time. A `PAUSED` session stays `PAUSED` while it buffers: only the client says it resumed. A session past `expire_time` is `EXPIRED`.
+
+The server itself terminates a session when its item is deleted (`ITEM_DELETED`), when the sign-in or API key behind it goes (`SIGNED_OUT`), when its user is disabled or may no longer play the item (`PERMISSION_REVOKED`), and when it shuts down cleanly (`SERVER_SHUTDOWN`).
+
+Byte and segment counts are gathered in memory and written about once a second.
+
 **Terminated sessions are terminal.** `:terminate` invalidates the delivery token in the same transaction as the state change. The next segment request returns a bare `401` (§10 returns no JSON envelope), the session emits a `PLAYBACK_TERMINATED` event on the owner's socket carrying the reason and message so the client can show "Stopped by an administrator" rather than a generic network error, and no subsequent request can revive it. Restarting playback means calling `:createPlaybackSession` again — which is where a limit or a revoked permission gets re-evaluated.
 
 Sessions in a terminal state are retained for `Settings.playback.session_retention` (default 24h) and then deleted. Long-term playback analytics is out of scope (§15); this retention exists so "what was streaming when the network fell over an hour ago" is answerable.
@@ -1370,11 +1431,15 @@ Enforced at `:createPlaybackSession` against the count of the user's sessions in
 }
 ```
 
+Times in the descriptions are UTC, and written `19:04 UTC`. The user's own `max_concurrent_streams` comes before the server's per-user setting: `0` inherits it and `-1` is unlimited. When the server's total is reached, the error names no other user's devices.
+
 The violation detail names the devices holding the other streams, because "you're at your limit" without "on which device" is the single most infuriating error this class of software produces. With `Settings.playback.terminate_oldest_on_limit`, the server instead terminates the least recently active session with `CONCURRENT_STREAM_LIMIT` and grants the new one — the right default for a household where the previous stream is usually a TV someone walked away from, and the wrong one for a server shared with friends, so it is configurable rather than chosen.
 
 `Settings.playback.max_concurrent_streams_total` is enforced the same way against the whole server, for the upstream-bandwidth case.
 
 **The bypass is closed.** Delivery also accepts an ordinary bearer token (§10.2), so a client could otherwise skip session creation entirely and stream unmetered. A bearer-authenticated media request that carries no `X-Playback-Session` header therefore creates an `IMPLICIT` session on its first segment, counted and terminable like any other. There is no way to fetch a segment without being in this table, which is what makes the numbers in it trustworthy.
+
+One implicit session covers the segments of one item fetched with one sign-in or API key and one `User-Agent`. Manifests create none. When an implicit session has `ENDED` or `EXPIRED`, the next segment starts another; one that was `TERMINATED` keeps refusing that credential and device for as long as it is retained, or terminating it would achieve nothing.
 
 ---
 
@@ -1508,9 +1573,11 @@ Content-Type: application/x-subrip
 
 On ingest the server detects the character encoding, normalises to UTF-8, validates the cue structure, counts cues, and rejects malformed files with `INVALID_ARGUMENT` and a `BadRequest` detail naming the first offending line. Encoding detection is not optional: real-world `.srt` files are routinely CP1252, Latin-1, or GB18030, and serving them as UTF-8 produces mojibake in the player.
 
+A multipart file may be up to 16 MiB. `languageCode` is required (`und` if it is not known), and also tells the server which legacy encoding to expect. An empty `displayLabel` is made from the language and flags ("English (SDH)"), and setting it to `""` returns to that. At most one track of an item in a language is `is_default`: setting it clears the others. `language_code`, `display_label`, `is_forced`, `is_hearing_impaired`, `is_default`, `enabled` and `timing` can be updated; `timing.offset` is within 24 hours either way, `rate_factor` between 0.5 and 2 (0 reads as 1) and `anchor_time` between 0 and 24 hours. Disabled tracks are left out of the manifest and `subtitle_track_count`. `format=ORIGINAL` returns the ingested bytes as an attachment.
+
 Setting `autoAlign: true` queues alignment immediately after ingest if a transcript already exists; if not, the track lands `UNADJUSTED` and alignment is available later.
 
-A JSON alternative accepts `{ "languageCode": "…", "content": "…" }` with the subtitle inline, or `{ "sourceUri": "…" }` for server-side fetch. Both cap at 2 MiB; anything larger must use multipart. `sourceUri` must be `http://` or `https://`. The server refuses a host that resolves to a private, loopback, or link-local address, and checks again after every redirect, so a subtitle upload cannot be used to probe the server's own network. Either violation is `INVALID_ARGUMENT`.
+A JSON alternative accepts `{ "languageCode": "…", "content": "…" }` with the subtitle inline, or `{ "sourceUri": "…" }` for server-side fetch. Both cap at 2 MiB; anything larger must use multipart. `sourceUri` must be `http://` or `https://`. The server refuses a host that resolves to a private, loopback, or link-local address (or to an IPv6 address that carries an IPv4 one: NAT64, Teredo, 6to4), and checks again after every redirect, so a subtitle upload cannot be used to probe the server's own network. Either violation is `INVALID_ARGUMENT`.
 
 **Manual alignment** is an ordinary field update:
 
@@ -1522,6 +1589,10 @@ PATCH /v1/movies/m_7f3kq9/subtitles/sub_9k2a?updateMask=timing.offset
 The server sets `sync_state = MANUAL`. `:resetTiming` restores identity timing and `UNADJUSTED`.
 
 There is no image-based subtitle support (§15). Uploading a `PGS` or `VOBSUB` file — or anything else that doesn't parse as one of `Format`'s text-based values — is rejected at ingest with `INVALID_ARGUMENT` and an `UNSUPPORTED_FORMAT` violation, not stored as a disabled or unplayable track. `ExtractEmbeddedSubtitles` behaves the same way toward the source container: it creates `SubtitleTrack`s only for text-based streams and silently skips any image-based streams it finds (`MediaSource.SubtitleStream` still lists them, since that reflects what the file actually contains — only the API's own `SubtitleTrack` collection stays text-only). Because every `SubtitleTrack` that exists is therefore guaranteed text-based, `:autoAlign` and manifest generation never need to check for or special-case an unsupported format.
+
+**Tracks from the library's files.** With `import_sidecar_files`, a scan imports each file whose extension is in `sidecar_extensions` and whose name starts with that of a video in the same directory (the longest such name). The rest of the name gives the language (`und` without one) and the flags `forced`, `sdh`, `cc`, `hi` (with a language; alone it is Hindi) and `default`, as in `Arrival (2016).en.sdh.srt`. With `extract_embedded_on_scan`, it extracts the text streams whose language is in `preferred_language_codes` (all if the list is empty, and those of no language). `ExtractEmbeddedSubtitles` extracts whatever it is asked for, and its response holds the tracks of the streams asked for, including those that existed. ffmpeg cannot read TTML, so an embedded TTML stream is `NOT_EXTRACTABLE` with `UNSUPPORTED_CODEC`.
+
+A stream or sidecar file has at most one track, which is read again, keeping its ID, timing and flags, when its file changes; a renamed sidecar keeps its track. A track whose sidecar or stream has gone stays. A scan does not remake a track that was deleted, or retry a file or stream it could not read, until the file changes.
 
 ### 6.3 Transcript
 
@@ -1592,6 +1663,12 @@ message TranscriptContent {
 
 Transcripts are produced by transcription tasks (§8.3). `POST /v1/movies/{movie}:transcribe` is a convenience that creates a job containing only a transcription task.
 
+**State.** An item that has a transcript is `SUCCEEDED`, also while another is being made or after that failed: the one there is stays in use until a new one replaces it. Without one, `state` follows the newest transcription task that is queued, leased or running (`QUEUED`, `RUNNING`), else the newest that failed (`FAILED`, with its `error`), else is `ABSENT`. `DeleteTranscript` of an item with no transcript is `NOT_FOUND`; it does not cancel a task. A transcript goes when its item does. It is kept when the file goes or changes; a fan-out with `skip_existing` then makes it again after a change. `language_confidence` is 1 when the language was set rather than detected.
+
+**Content** is served by §10 rules (bare status errors, bearer or delivery token), cached `private, max-age=60`; `format` defaults to `JSON`. `VTT` and `SRT` have one cue for each segment and `TEXT` one line.
+
+**What is transcribed** is one audio stream: one in the language set, if one is, else the default one, and no commentary or description while there is another.
+
 ### 6.4 Automatic alignment
 
 ```
@@ -1638,6 +1715,12 @@ Behaviour:
 
 **Item-level alignment**, `POST /v1/movies/{movie}:alignSubtitles`, runs the same operation over every eligible track and returns an `Operation` whose response holds one `AlignmentResult` per track. This is the practical entry point after a transcription completes, and `Settings.subtitles.auto_align_on_transcription_complete` invokes it automatically.
 
+**How it works.** The words of the cues are matched with the words of the transcript, leaving out markup, bracketed sound descriptions, speaker names and sung lines. Each match votes for an offset, at rate 1 and, if allowed, at rates near 1 (the ratios of the common frame rates among them); `method` is `CROSS_CORRELATION`. `confidence` is the share of the cues that have words and are then heard where the result puts them, reduced when fewer than 5 are (10 for a rate other than 1), and `total_cue_count` counts those cues. An unset `searchWindow` is twice `max_auto_offset`, so that an offset too large to apply is still reported; it is at most 24 hours.
+
+**What is written.** Alignment is worked out from the cues as the file has them, so applying a result replaces the track's `timing` (`anchor_time` becomes 0). `apply: false` writes nothing at all, and `not_applied_reason` then says why applying would be refused, or is empty. With `apply: true`, `last_alignment` is recorded either way; a refused result leaves `timing` and `sync_state` as they were, except that `ALIGNMENT_FAILED` gives way to `UNADJUSTED` or `MANUAL`. Nothing is applied to a track whose timing was changed while it was being aligned. A track is `ALIGNMENT_PENDING` while that runs.
+
+**Eligible tracks** are those not `GENERATED`; `:autoAlign` of a generated one is `FAILED_PRECONDITION`. When the server aligns by itself it also leaves `MANUAL` tracks alone. It does so for tracks imported from sidecar files or extracted from the video (`auto_align_on_import`), if the item already has a transcript, and for all of an item's tracks when a transcript of it arrives (`auto_align_on_transcription_complete`). An upload is aligned only if it asks with `autoAlign`.
+
 ### 6.5 Generating subtitles from a transcript
 
 ```
@@ -1646,6 +1729,8 @@ POST /v1/movies/{movie}:generateSubtitles
 ```
 
 Creates a `GENERATED`-origin track from the existing transcript, cue-segmented for readability. Because it derives from the transcript's own timings it is aligned by construction, so it lands `UNADJUSTED` and is never a candidate for `:autoAlign`. It is marked `is_default = false` unless no other track in that language exists — machine transcription should not silently outrank a human-authored subtitle.
+
+The track is WebVTT. `languageCode` defaults to the transcript's and may only narrow it (`en-GB` of `en`): this does not translate. `maxLineLength` is 16 to 100 characters (default 42) and `maxLinesPerCue` 1 to 4 (default 2). A cue ends at the end of a sentence, at a pause, or when it is full or 7 seconds long. An item with no transcript is `FAILED_PRECONDITION` with `TRANSCRIPT_MISSING`, as for alignment.
 
 ### 6.6 Chapters
 
@@ -1720,6 +1805,10 @@ Markers are a resource rather than a repeated field on the item — unlike chapt
 
 **A manual edit wins permanently.** Re-running detection never overwrites, moves, or deletes a `MANUAL` marker of the same type — it skips it and reports the skip. Detection that silently reverts a user's correction is worse than no detection.
 
+A marker that is created or updated by a person is `MANUAL`, whatever it was. Deleting one that is not `MANUAL` is remembered: detection and chapters do not make a marker of that type over that range again (until the file changes). `CreateMarker` makes an enabled marker. `start_time < end_time`, both within the file, and `skip_to_time` between `start_time` and the file's end; an unset `skip_to_time` follows `end_time`. Markers list in `start_time` order. `PlaybackInfo.marker_count` counts the enabled ones.
+
+**From chapters.** With `derive_from_chapters`, chapters titled for what they hold become `CHAPTER_DERIVED` markers at the end of a scan: `Intro`, `Introduction`, `Opening`, `OP`, `Title Sequence`, `Main Title` (no longer than `max_intro_duration`), `Recap`, `Previously on …`, `Credits`, `End Credits`, `Ending`, `Outro`, `Preview`, `Next Episode`, `Next on …`, in any case. They are preferred to detected markers of the same type. When a file is replaced, what was derived or detected from it goes; `MANUAL` markers stay.
+
 #### 6.7.1 Detection
 
 Detection runs as a `MARKER_DETECTION` task inside a transcode job (§8.3), for the same reasons transcription does: it is expensive, queued, worker-executed, and retryable.
@@ -1728,10 +1817,14 @@ Credits and previews are single-item problems — black-frame and loudness analy
 
 Intros and recaps are not. An intro is identifiable only as *the thing repeated across episodes of this season*, which no single-item task can see. Rather than inventing a job whose source is a set of items — which would break the "a job is one playable item" invariant that all of §8–§9 rests on — detection is split:
 
-1. Each episode's `MARKER_DETECTION` task computes a chromaprint-style audio fingerprint over the first and last portion of the file and uploads it as task output. This is per-item, fits the existing lease and retry model exactly, and needs no new job shape.
+1. Each episode's `MARKER_DETECTION` task computes a chromaprint audio fingerprint over the first and last portion of the file and reports it on completion. This is per-item, fits the existing lease and retry model exactly, and needs no new job shape.
 2. The **server** correlates fingerprints across a season once at least two episodes have one, and materialises the resulting `INTRO` and `RECAP` markers itself.
 
-The consequence is that detecting markers for a single episode of a season where nothing else has been analysed yields credits markers but no intro marker, and the intro appears later when a sibling episode completes. `POST …/seasons/{season}:detectMarkers` fans out jobs for the whole season and is the entry point that actually works; the single-item form exists for re-running one file. The task's `scheduling_reason` is not the right place to express "waiting for a sibling", so the operation reports `intro_detection_pending: true` and the correlation runs unprompted when the second fingerprint lands.
+**What a task looks for.** Credits: the longest stretch of at least 15 s in the last part of the file (30 %, at most 15 minutes) where the picture is nearly all black, as rolling text is; a stretch that reaches the end, and silence where it begins, raise the confidence. Without one, the last fade to black and quiet is offered with confidence 0.5, below the default `min_confidence`. Previews: what follows an episode's credits, when it is 10 s to 2 minutes long. Intros: the longest stretch of sound, within `min_intro_duration` and `max_intro_duration`, that the episode's start shares with others of the season. Recaps: what runs from an earlier shared stretch ("previously on") up to the intro. Commercials are not detected.
+
+**Reporting.** `:complete` carries the markers the task found in `markers`, with their confidence, and an episode's two fingerprints in `fingerprints` (`AudioFingerprint`: `start_time`, `duration` and the raw chromaprint `items` of `fpcalc -raw`, as little-endian 32-bit integers). No files are uploaded. The server writes the task's `marker_output`. A worker advertises `supports_marker_detection` only with `fpcalc`.
+
+The consequence is that detecting markers for a single episode of a season where nothing else has been analysed yields credits markers but no intro marker, and the intro appears later when a sibling episode completes. `POST …/seasons/{season}:detectMarkers` fans out jobs for the whole season and is the entry point that actually works; the single-item form exists for re-running one file. The task's `scheduling_reason` is not the right place to express "waiting for a sibling", so the task's `marker_output` reports `intro_detection_pending: true` and the correlation runs unprompted when the second fingerprint lands.
 
 ### 6.8 Trickplay
 
@@ -1789,6 +1882,10 @@ Delivery is §10-class: bare bytes, `Cache-Control: private, max-age=31536000, i
 **Optionally advertised in the manifest.** When the client supports it, the generated MPD (§10.1) includes a DASH-IF image `AdaptationSet` pointing at the sheets, so dash.js picks trickplay up with no client work at all. The standalone `index.json` exists for the many players that do not implement it. Serving both costs one small JSON file.
 
 Production is a `TRICKPLAY` task (§8.3) with a `TrickplaySpec` snapshot, defaulting from `Settings.trickplay`. It is a cheap task — a single decode pass at low resolution — and it does not depend on any rendition, so it runs in parallel with them.
+
+**Which thumbnail.** Thumbnail `n` is the picture at `n × interval`, so the one for a position `p` is `n = min(floor(p / interval), thumbnail_count - 1)`. It is on sheet `floor(n / (columns × rows))`, at row `floor((n mod (columns × rows)) / columns)` and column `n mod columns`. Sheets are numbered from 0; the last one is as large as the others, its unused tiles black. `thumbnail_count` is the file's duration divided by the interval, rounded up; where the picture ends before the file does, its last frame stands for what is missing.
+
+One task makes the sets of every configured width, and they replace all the sets the item had; its `trickplay_output` is the set of the first configured width. `GetTrickplay` of an item with none returns a `TrickplayInfo` with no `sets`; `DeleteTrickplay` of one is `NOT_FOUND`. Sets go when their item does, and, with `delete_renditions_on_source_removal`, when its file does. After the file changes they are still served until a new task replaces them; a fan-out with `skip_existing` makes them again then, and when the settings ask for another interval, grid, width or format. Their bytes count in a storage location's `used_bytes` (§7.4). The manifest's image set has one `Representation` for each width.
 
 ---
 
@@ -1999,6 +2096,12 @@ Model selection is a server-wide setting, but a job may override it per-task (§
 
 Workers advertise which models they hold locally (§9.3). A transcription task requiring a model no worker has stays `QUEUED` with a scheduling reason rather than failing, so bringing up a suitable worker drains the backlog automatically.
 
+**Model files.** Workers run whisper.cpp's `whisper-cli` and hold models in one directory (`models-dir`), as `ggml-{name}.bin`; nothing is downloaded for them. The name of a `WhisperModel` is its lower-case form with `_EN` as `.en` and the other underscores as hyphens (`base.en`, `large-v3-turbo`, `distil-large-v3`). `custom_model_id` is such a name, with or without `ggml-` and `.bin`; it is not a path. A quantized file (`ggml-base-q8_0.bin`) also counts as its model (`base`).
+
+whisper.cpp has no compute types: its files are 16-bit floating point or quantized. `FLOAT16` uses the plain file; `FLOAT32` uses it too; `INT8` and `INT8_FLOAT16` use a quantized file if there is one. Where the model used differs from what was asked for, the task log says so. `vad_filter` needs a voice activity model (`ggml-silero-*.bin`) in the same directory; without one the task runs unfiltered and says so in its log. Word times are much better with it. `device: CPU` runs without a GPU; `AUTO` and `CUDA` use whatever the worker's whisper.cpp was built with.
+
+A source longer than `max_source_duration` is not transcribed: the task is `SKIPPED` with `SOURCE_TOO_LONG`.
+
 ### 7.4 SubtitleSettings
 
 ```proto
@@ -2059,6 +2162,8 @@ message HardwareAccelerationSettings {
 The same message appears on `TranscodeProfile.hardware_acceleration_override`, which takes precedence over the server default when set. This is what lets a 480p ladder rung run on the GPU while a 1080p archival rung runs on x264 `slow` for quality.
 
 **Mode semantics are scheduling semantics, not just encoder flags.** With `REQUIRED`, the scheduler filters candidate workers to those reporting a matching accelerator; if none exist the task stays `QUEUED` with `scheduling_reason: NO_MATCHING_WORKER` rather than failing or silently running in software. With `PREFERRED` and `allow_software_fallback`, any worker may take it and chooses hardware if it has it. Making this explicit avoids the classic surprise of a "hardware transcode" quietly consuming a CPU for six hours.
+
+**What a worker does.** NVENC, VAAPI and QSV decode, scale, tonemap (`tonemapOnGpu`) and encode; an attempt that fails is retried with less on the device, and in software where the mode allows. `maxConcurrentSessions` is counted by each worker for each backend: a full accelerator is passed over for software where allowed, and waited for otherwise. A profile that names a software `encoder` is encoded with it, using hardware only to decode. `VIDEOTOOLBOX`, `AMF`, `V4L2M2M` and `RKMPP` are **untested**: their commands are built but have never been run on such hardware. Of the other three, only VAAPI (on an AMD GPU) has been run.
 
 **Capability discovery.** Operators need to know what is actually available before configuring any of this:
 
@@ -2173,7 +2278,7 @@ message ScanSettings {
   bool scan_on_startup = 1;                         // default true
   google.protobuf.Duration scan_interval = 2;       // 0 = no periodic scan; default 6h
   bool watch_filesystem = 3;                        // default false
-  repeated string ignored_patterns = 4;             // default []; the syntax is the scanner's (§6)
+  repeated string ignored_patterns = 4;             // default []; see §7.7
 }
 
 message ImageCacheSettings {
@@ -2222,12 +2327,23 @@ message Library {
   google.protobuf.Timestamp create_time = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
   google.protobuf.Timestamp update_time = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
   string etag = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int32 metadata_pending_count = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 ```
 
-`content_type` is immutable; `directories` is replaced wholesale when in the `updateMask` (AIP-144). `POST /v1/libraries/{library}:scan` returns an `Operation` and also broadcasts on the `libraries/{id}` event topic. Scan metadata now includes `subtitlesImported` and `subtitlesExtracted` counters.
+`content_type` is immutable; `directories` is replaced wholesale when in the `updateMask` (AIP-144). `POST /v1/libraries/{library}:scan` returns an `Operation` and also broadcasts on the `libraries/{id}` event topic. Scan metadata now includes `subtitlesImported` and `subtitlesExtracted` counters. After the files have been read, extracting embedded subtitles can take far longer than reading them did; `extractionVideosTotal` and `extractionVideosProcessed` say how many videos that step has to read and how many are done, and are 0 before it.
+
+`item_count` is the number of movies or episodes that are not hidden. `metadata_pending_count` is how many of them are still waiting to be looked up (§4.1.1): those with `metadata_state = PENDING` that are not locked. While lookups run, the server publishes the library as this falls, at most about once a second, without holding back `SCAN_PROGRESS`; the etag does not change with it.
+
+**What a scan reads.** Video files by extension, skipping names that begin with `.` and whatever `ScanSettings.ignored_patterns` matches. In a pattern `*` and `?` match within a name and `**` across names, in either case; a pattern with a `/` is matched against the path below the library directory, any other against each file and directory name. A movie's title and year come from its file or folder name; an episode needs a marker such as `S01E05`, `1x05`, or a number inside a `Season N` or `Specials` folder, and a file without one is left out. A symbolic link is followed only within the browse roots.
 
 **A missing file is not a deletion.** If any of a library's directories cannot be read, or holds no media files although the catalog has items under it, the scan fails with `scan_state = FAILED` and `last_scan_error` set, and nothing is removed or hidden: an unmounted drive must not empty the library. Otherwise an item whose source file has gone is hidden from catalog reads, search, and continue watching, but keeps its ID, watch history, subtitles, and markers. It is restored if the file returns, or if the same title (the same movie, or the same episode of the same show) appears at a new path.
+
+**Renamed and moved files.** A new file with the size and modification time of exactly one file that has gone is that file: its item takes the new path without being probed again, keeping everything, renditions included. (Among several alike, one of the same file name is chosen, else none.) For an episode the new name must give the same season and episode. A movie that was not matched is looked up again under its new name.
+
+**Scans the server starts** (`ScanSettings`, §7.6). With `scanOnStartup` each enabled library is scanned when the server starts, and then whenever `scanInterval` has passed since its last scan; a library that has never been scanned is due at once. With `watchFilesystem` a change under a library is followed by a scan once the file has stopped changing for 30 s. A scan the server starts leaves a file written in the last 30 s until it has settled, so that one being copied is probed once; a scan asked for with `:scan` takes every file. A library the system will not watch (the watch limit, or a filesystem without change notification reporting an error) is scanned every 15 minutes, or every `scanInterval` if that is shorter. Changes to these settings apply without a restart. Network filesystems often report no changes made by other machines, so keep an interval for them.
+
+With `MarkerSettings.autoDetectOnScan`, marker detection is queued for what a scan added or found changed.
 
 ### 7.8 StorageLocation and TranscodeProfile
 
@@ -2237,7 +2353,7 @@ Two more output-only fields exist to support automatic placement (§7.2.2): `pen
 
 `state` is `OK`, `DEGRADED` (reachable but reporting errors — repeated write failures, for instance), or `UNREACHABLE`. Only `OK` locations are placement-eligible (§7.2.2); `DEGRADED` and `UNREACHABLE` remain visible and their existing renditions remain servable, but the scheduler stops sending them new work.
 
-`used_bytes` is the total size of the renditions stored in the location and `rendition_count` how many there are; how full the disk is follows from `capacity_bytes` and `available_bytes`. The storage location methods need `SERVER_MANAGE`. `ListStorageLocations` filters and sorts by `id` (the default), `displayName`, `path`, `enabled`, `isDefault`, `reservedBytes`, `createTime` and `updateTime`. `reserved_bytes` is not negative, and a blank `display_name` becomes the ID.
+`used_bytes` is the total size of the renditions, trickplay sheets and transcripts stored in the location and `rendition_count` how many renditions there are; how full the disk is follows from `capacity_bytes` and `available_bytes`. The storage location methods need `SERVER_MANAGE`. `ListStorageLocations` filters and sorts by `id` (the default), `displayName`, `path`, `enabled`, `isDefault`, `reservedBytes`, `createTime` and `updateTime`. `reserved_bytes` is not negative, and a blank `display_name` becomes the ID.
 
 **The path.** It must be an existing directory inside the browse roots (§7.9.1) that the server can read and write, so with no browse roots no location can be created. The server stores and returns its canonical form, with symlinks resolved. Creating a location, or changing its path, is refused as follows; `validateOnly` applies the same rules and writes nothing.
 
@@ -2256,7 +2372,7 @@ Two more output-only fields exist to support automatic placement (§7.2.2): `pen
 
 **The default.** At most one location has `is_default`. Setting it clears it on the previous one, which changes that one's `etag`. The server never picks one itself.
 
-**Delete.** A location that holds renditions, or that the settings name as the default under the `FIXED` placement policy, is `FAILED_PRECONDITION` (violation `STORAGE_LOCATION_IN_USE` or `DEFAULT_STORAGE_LOCATION`). Under another policy the settings' `defaultStorageLocationId` is cleared. The server removes its marker file and nothing else in the directory.
+**Delete.** A location that holds renditions, trickplay sheets or transcripts, or that the settings name as the default under the `FIXED` placement policy, is `FAILED_PRECONDITION` (violation `STORAGE_LOCATION_IN_USE` or `DEFAULT_STORAGE_LOCATION`). Under another policy the settings' `defaultStorageLocationId` is cleared. The server removes its marker file and nothing else in the directory.
 
 ```proto
 message StorageLocation {
@@ -2392,6 +2508,8 @@ A profile carries `video` or `audio`, never both. This is the change that makes 
 
 `dynamic_range_handling` is the counterpart on the video side. `PRESERVE` is what an HDR rung needs, `TONEMAP` is what an SDR rung derived from an HDR source needs, and `PASSTHROUGH_OR_TONEMAP` is the ladder-authoring convenience that does the right thing per source. Whichever applies is recorded on the output as `VideoRendition.dynamic_range`, `source_dynamic_range`, and `tonemapped`, so the decision is legible afterward rather than reconstructed from the profile.
 
+What workers do with it: an SDR source stays SDR whatever the setting. Preserving needs a 10-bit pixel format (the default when preserving) and, for H.264, a 10-bit profile. `PASSTHROUGH_OR_TONEMAP` preserves HDR in HEVC and AV1 and tonemaps for H.264, which players do not expect to be HDR. HDR10+ is kept as HDR10. Dolby Vision is kept by an ffmpeg whose libx265 or SVT-AV1 can; otherwise `PASSTHROUGH_OR_TONEMAP` and `TONEMAP` work from its HDR10, HLG or SDR base layer, and a source without one (profile 5) cannot be encoded.
+
 Tasks store an immutable snapshot of the profile at creation, so profile edits never corrupt in-flight or historical work; affected titles flip to `PlaybackInfo.state = STALE`.
 
 A profile is required to carry exactly one of `video` or `audio` — submitting both, or neither, is rejected with `INVALID_ARGUMENT` rather than guessed at. A ladder of N rungs is therefore N video profiles plus, typically, one audio profile referenced by every job: the audio encode is declared once instead of once per rung, so adding a 1440p rung to a ladder does not silently re-specify — or re-encode — the Japanese audio track.
@@ -2409,7 +2527,7 @@ A profile is required to carry exactly one of `video` or `audio` — submitting 
 | `480p-h264` | 480p H.264 | 854×480, 1.2 Mb/s, at most 1.8 Mb/s | false: every source gets a rendition |
 | `aac-stereo` | AAC stereo | AAC (`aac`), 160 kb/s, 2 channels, 48 kHz; `audio_tracks: { mode: ALL }`, commentary excluded | false |
 
-The video profiles use `libx264`, preset `medium`, profile `high`, pixel format `yuv420p`, no CRF, per-segment files, and `dynamic_range_handling: TONEMAP`: an SDR H.264 ladder.
+The video profiles name no encoder (`libx264` in software, the GPU's under hardware acceleration) and have preset `medium`, profile `high`, pixel format `yuv420p`, no CRF, per-segment files, and `dynamic_range_handling: TONEMAP`: an SDR H.264 ladder.
 
 ### 7.9 Filesystem inspection
 
@@ -2586,15 +2704,31 @@ message Import {
   string created_by_user_id = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
   google.protobuf.Timestamp create_time = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
   google.protobuf.Timestamp complete_time = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The accounts whose records the import reads.
+  repeated ImportUser users = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// An account of an archive, and whom it is here.
+message ImportUser {
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    MATCHED = 1;   // its records go to local_user_id
+    CREATED = 2;   // the USERS scope makes the account
+    UNMATCHED = 3; // nothing of it is imported unless it is mapped
+  }
+  string archive_user_id = 1;
+  string username = 2;
+  Outcome outcome = 3;
+  string local_user_id = 4;
 }
 ```
 
 | Method | HTTP | Permission |
 |---|---|---|
 | `CreateExport` | `POST /v1/exports` | `SERVER_MANAGE` |
-| `GetExport` / `ListExports` | `GET /v1/exports[/{export}]` | `SERVER_MANAGE` |
+| `GetExport` / `ListExports` | `GET /v1/exports[/{export}]` | `SERVER_MANAGE`; `GetExport` also the user of an export of their own data |
 | `DeleteExport` | `DELETE /v1/exports/{export}` | `SERVER_MANAGE` |
-| `GetExportContent` | `GET /v1/exports/{export}/content` | `SERVER_MANAGE` |
+| `GetExportContent` | `GET /v1/exports/{export}/content` | As `GetExport` |
 | `ExportUserData` | `POST /v1/users/{user}:exportData` | Self, or `SERVER_MANAGE` |
 | `CreateImport` | `POST /v1/imports` | `SERVER_MANAGE` |
 | `GetImport` / `ListImports` | `GET /v1/imports[/{import}]` | `SERVER_MANAGE` |
@@ -2616,6 +2750,16 @@ POST /v1/imports
 `CreateImport` returns an `Operation`, matching export, whose response is the `Import`; this includes a `validateOnly` run. `sourceUri` is `https://`, `http://`, or `file://` naming a file inside the configured browse roots (§7.9.1), resolved to its real path before the check. Any other scheme is `INVALID_ARGUMENT`, and a `file://` path outside the roots is `PERMISSION_DENIED`. Private addresses are allowed here, unlike subtitle upload (§6.2): pulling an archive from the old server on the same network is the normal case, and the caller already holds `SERVER_MANAGE`.
 
 An archive whose `format_version` implies a different major API version is rejected with `FAILED_PRECONDITION` rather than partially applied.
+
+**The archive** is a tar inside zstd: `manifest.json`, an NDJSON file for each kind of record, and `subtitles/{track}`. `items.ndjson` and `shows.ndjson` say what each ID was (its library-relative path and `tmdb_id`). An import accepts only those names, only plain files, at most 1 GiB compressed, 4 GiB expanded and 200,000 files.
+
+**Credentials** (`includeCredentials`) are password hashes, API key hashes, the TMDB key, and worker registration and pool token hashes.
+
+**Users** are matched by `userIdMapping`, else by an equal ID, and never by name. `Import.users` lists each account whose records the import read and what became of it, so a client can offer a mapping after a `validateOnly` run. With the `USERS` scope one that matches nobody is created, unless its username is taken, which is reported for mapping. A created account without a password hash has none until it is given one. An imported owner becomes an `ADMIN`, and only the destination's owner may import into the owner's account.
+
+**What each mode writes.** Neither deletes, except that under `REPLACE` the markers of a type the archive has for an item replace that item's markers of the type. Settings exist on every server, so `MERGE` only fills in a missing TMDB key; `REPLACE` applies them all but the image cache path. Libraries, storage locations and profiles are matched by ID and go through the same checks as their methods: what is refused (a directory that is not there, say) is reported in `unmatchedSamples` and left out, and a replaced storage location keeps its path. Catalog metadata carries locked (hand-edited) titles, seasons and episodes, and which `tmdb_id` each title was matched to, which is looked up again. Of transcode history only ended jobs travel, without their output.
+
+`matchedCount` and `unmatchedCount` count the movies, episodes and shows that records refer to. An export of one's own data (`ExportUserData`, scopes `USERS` and `WATCH_STATES`, limited to libraries the user sees) may also be read and downloaded by that user; to anyone without `SERVER_MANAGE` every other export is `PERMISSION_DENIED`. `CreateExport` with `validateOnly` returns a finished operation whose response is the export that would be made. An expired export stays listed as `EXPIRED` until deleted; its content is gone.
 
 ### 7.11 Health and readiness
 
@@ -2683,6 +2827,8 @@ message Health {
 ```
 
 `GET /v1/health` is the operator-facing view and requires `SERVER_MANAGE`: per-component status, database latency, per-storage-location free space, online and offline worker counts, queue depth by task type and `scheduling_reason`, active playback session count, and event-socket connection count. It is authenticated because that set is a detailed map of the deployment; the two unauthenticated probes deliberately expose no more than a boolean and a component name.
+
+The `imageCache` check writes a file in the cache directory, or above it if it has yet to be made. `status` is the worst of the checks, in the order `OK`, `DEGRADED`, `RUNNING`, `FAILED`. Online workers are those connected, draining ones included; offline are the enabled ones that are not. Sessions count until they end. A figure that cannot be read is left at zero.
 
 `GET /v1/serverInfo` remains the *client*-facing probe — a client checking whether the server is reachable and what it supports should read `serverInfo`, not `/healthz`.
 
@@ -2886,6 +3032,7 @@ message TranscriptionSpec {
   TranscriptionSettings.ComputeType compute_type = 5;
   bool   vad_filter = 6;
   int32  beam_size = 7;
+  TranscriptionSettings.Device device = 8;
 }
 
 message TrickplaySpec {
@@ -2968,6 +3115,14 @@ Transcription and rendition tasks within a job have **no ordering dependency** a
 | `GetTranscodeTask` / `ListTranscodeTasks` | `GET /v1/transcodeJobs/{transcodeJob}/tasks[/{task}]` |
 | `CancelTranscodeTask` / `RetryTranscodeTask` | `POST /v1/transcodeJobs/{job}/tasks/{task}:cancel` / `:retry` |
 
+All need `TRANSCODE_MANAGE`, and a job for an item of a library the caller cannot see is `NOT_FOUND`.
+
+- **Priority** can change only while the job is `QUEUED`; nothing else of a job can.
+- **Cancel** stops what has not finished: a job or task that is cancelled already stays so, and one that has finished is `FAILED_PRECONDITION` (violation `WRONG_STATE`, as for the next two).
+- **Retry** takes a `FAILED` or `CANCELLED` job or task and queues what failed or was cancelled again, with its attempts counted afresh.
+- **Delete** removes a job in any state, and a worker that holds one of its tasks loses the lease. **Purge** removes only finished jobs that match the filter. Neither touches renditions already made. Deleting an item deletes its jobs.
+- **Lists.** Jobs filter and sort by `state`, `priority`, `progressPercent` and the times, and filter by `id`, `movieId`, `episodeId`, `batchId`, `creatorId`, `pinnedWorkerId` and `storageLocationId`; the newest come first unless told otherwise. Tasks filter by `id`, `type`, `state`, `profileId`, `assignedWorkerId` and `attemptCount`, and come in the order of their job.
+
 ### 8.5 Queueing
 
 ```json
@@ -3007,6 +3162,17 @@ Convenience forms:
 - `POST /v1/movies/{movie}:transcribe` — a job containing only a transcription task.
 - `POST /v1/transcodeJobs:batchCreate` — explicit list, atomic, max 1000 (AIP-233).
 - `POST /v1/tvShows/{tvShow}:transcode`, `POST /v1/tvShows/{tvShow}/seasons/{season}:transcode`, `POST /v1/movies:transcode` — server-side fan-out with `skipExisting`, `seasonNumbers`, `filter`, `validateOnly`. Created jobs share a `batch_id`; the inline response caps at 100 and the full set is retrieved by `?filter=batchId = "…"`.
+
+**What a job holds.**
+
+- With no `profileIds` a job takes the default video and audio profiles, leaving out disabled ones. A disabled profile named in the request is `FAILED_PRECONDITION` (violation `PROFILE_DISABLED`), and an unknown one `INVALID_ARGUMENT`.
+- An `include…` flag left unset follows its `…_by_default` setting, and is off while the feature is disabled in settings. A flag set in the request wins.
+- A profile with `skip_if_source_smaller` is `SKIPPED` (`SOURCE_SMALLER_THAN_PROFILE`) when the source is narrower and lower than the profile's box, so that a 1920×800 film still gets its 1080p rung.
+- Commentary and descriptive tracks are known by their title. When `BY_LANGUAGE` matches no track, the default track is encoded, so that no rendition is silent.
+- A request that leaves nothing to do is `FAILED_PRECONDITION` (violation `NOTHING_TO_DO`). A job whose tasks are all skipped is `SUCCEEDED` at once.
+- Placement failures (§7.2.2) carry the violation `NO_STORAGE_LOCATION`, or `STORAGE_LOCATION_UNAVAILABLE` for a named or fixed location. A location that unfinished jobs are placed on cannot be deleted (`STORAGE_LOCATION_IN_USE`).
+
+**Fan-outs** make all their jobs or none. An item with nothing to do gets none. `skipExisting` leaves out of each job what is already queued, running or made, and what would only be skipped. With `validateOnly` the response is what would be created; `batchId` then names nothing.
 
 Fan-out requires server-side expansion rather than `batchCreate` because the client cannot enumerate the episode set atomically, and the set can change between the read and the write.
 
@@ -3072,7 +3238,7 @@ A pool exists so a Kubernetes deployment has exactly one secret to mount, one pl
 | `DeleteWorkerPool` | `DELETE /v1/workerPools/{workerPool}?force=true` |
 | `RotateEnrollmentToken` | `POST /v1/workerPools/{workerPool}:rotateEnrollmentToken` |
 
-Rotation accepts `graceSeconds`, during which the previous token still enrolls, so a rolling restart does not strand replicas. Deleting a pool with live workers requires `force=true` and drains them.
+Rotation accepts `graceSeconds`, during which the previous token still enrolls, so a rolling restart does not strand replicas. Deleting a pool with live workers requires `force=true` and drains them: they finish what they hold, are given nothing more, and expire once they stop calling.
 
 ### 9.3 Worker
 
@@ -3165,7 +3331,7 @@ Capabilities are **self-reported and advisory**. The server uses them for schedu
 
 | Method | HTTP | Notes |
 |---|---|---|
-| `CreatePersistentWorker` | `POST /v1/workers?id=gpu-tower` | Returns the worker plus its `registrationToken`, once |
+| `CreatePersistentWorker` | `POST /v1/workers?id=w_gpu-tower` | Returns the worker plus its `registrationToken`, once |
 | `GetWorker` / `ListWorkers` | `GET /v1/workers[/{worker}]` | |
 | `UpdateWorker` | `PATCH /v1/workers/{worker}` | `display_name`, `labels`, `enabled`, `max_concurrent_tasks` |
 | `DeleteWorker` | `DELETE /v1/workers/{worker}?force=true` | Requires drain or `force` |
@@ -3173,6 +3339,8 @@ Capabilities are **self-reported and advisory**. The server uses them for schedu
 | `DrainWorker` | `POST /v1/workers/{worker}:drain` | Admin or the worker itself |
 | `ResumeWorker` | `POST /v1/workers/{worker}:resume` | Leaves `DRAINING`/`DISABLED` |
 | `ListWorkerLeases` | `GET /v1/workers/{worker}/leases` | |
+
+The worker's ID is exactly what `?id=` gives. A connected worker that has not drained can only be deleted with `force=true`. The built-in worker cannot be deleted; it is turned off in the settings.
 
 `POST /v1/workers` accepts only `worker_class: PERSISTENT`. Ephemeral workers cannot be created administratively — they come into existence only by enrolling against a pool, which is the point of the class.
 
@@ -3224,11 +3392,13 @@ POST /v1/workers:register
 }
 ```
 
-**Single instance per persistent token.** Registering with a persistent worker's registration token while a live session exists returns `ALREADY_EXISTS`. If the incumbent's heartbeat has already lapsed, the new registration takes over silently, its leases are requeued, and the old worker token is invalidated. `"takeover": true` forces takeover even against a live incumbent — necessary because a hard-killed process leaves a session the server still believes is healthy, and an operator restarting a worker should not have to wait out the heartbeat timeout. Takeover is logged.
+**Single instance per persistent token.** Registering with a persistent worker's registration token while a live session exists returns `ALREADY_EXISTS`. If the incumbent's heartbeat has already lapsed, the new registration takes over silently, its leases are requeued (each counting as an attempt), and the old worker token is invalidated. `"takeover": true` forces takeover even against a live incumbent — necessary because a hard-killed process leaves a session the server still believes is healthy, and an operator restarting a worker should not have to wait out the heartbeat timeout. Takeover is logged.
 
-For ephemeral enrollment, the pool's `max_workers` is enforced at registration with `RESOURCE_EXHAUSTED`, which a Kubernetes deployment surfaces as a crash-looping pod rather than silent over-provisioning.
+For ephemeral enrollment, the pool's `max_workers` is enforced at registration with `RESOURCE_EXHAUSTED`, which a Kubernetes deployment surfaces as a crash-looping pod rather than silent over-provisioning. Replicas past their `registration_ttl` do not count. Enrolling in a disabled pool is `FAILED_PRECONDITION`, and an unknown or expired token `UNAUTHENTICATED`. A registration clears any drain left from the session before.
 
 **Heartbeat** carries liveness, current state, held lease IDs, and any capability changes; it returns a possibly-rotated worker token, updated intervals, and server-side directives such as `drainRequested`. Piggybacking control on the heartbeat means a worker needs no inbound connectivity — important for workers behind NAT and for pods with no ingress.
+
+A session lapses after three heartbeat intervals of silence: a persistent worker then shows `OFFLINE`, and an ephemeral one is deleted once `registration_ttl` has passed, its leases counting as attempts. The server does not hold the time it was itself down against a worker. A worker token lasts `auth.workerTokenLifetime`; a heartbeat hands out a new one when less than half of that remains, and the old one stays valid until it would have expired, so a lost response does not cut the worker off. `:deregister` returns anything still held to the queue without consuming an attempt.
 
 **Leasing** is pull-based with long-polling, and fills each request by walking the three dispatch tiers defined in §9.6.2 — the worker's own pinned backlog, then unpinned work, then unclaimed tasks on jobs pinned to someone else:
 
@@ -3261,7 +3431,7 @@ POST /v1/workers/w_e7d9f4x2:leaseTask
 { "maxTasks": 1, "wait": "30s", "acceptTypes": ["RENDITION", "TRANSCRIPTION"] }
 ```
 
-Returns up to `maxTasks` leases, or an empty list after `wait` elapses. Pull-based dispatch is chosen over push because it needs no inbound connectivity to the worker, it makes capacity self-regulating (a saturated worker simply stops asking), and it degrades correctly during a scale-up storm: fifty starting pods poll, they do not stampede a scheduler that has to track fifty sockets.
+Returns up to `maxTasks` leases (one if unset, at most 16), or an empty list after `wait` elapses; `wait` is capped at `leasePollTimeout`, and without it the call does not wait. Pull-based dispatch is chosen over push because it needs no inbound connectivity to the worker, it makes capacity self-regulating (a saturated worker simply stops asking), and it degrades correctly during a scale-up storm: fifty starting pods poll, they do not stampede a scheduler that has to track fifty sockets.
 
 ```json
 {
@@ -3299,7 +3469,11 @@ POST /v1/workers/w_e7d9f4x2/leases/l_9f2a7c:extend
 
 Combining the two is deliberate: a worker that is making progress is by definition alive, and a separate keepalive could succeed while the encode is wedged. An expired lease returns `ABORTED`, the task is requeued with `attempt_count` incremented, and the worker must abandon its output — which is why output is written to a per-attempt staging prefix and only promoted at `:complete`.
 
-`:complete` reports the produced rendition or transcript and marks the task `SUCCEEDED`. `:fail` supplies a `google.rpc.Status` and a `retryable` flag; non-retryable failures (unsupported codec, corrupt source) skip remaining attempts. `:release` returns the task to the queue **without** consuming an attempt — the correct response to `SIGTERM` on a spot instance, where nothing went wrong and the work should simply move.
+A lease that is not held — expired, released, taken back, its task cancelled, or never given — is `ABORTED` on `:extend`, `:complete`, `:fail` and `:release`. `attempt_count` counts the attempts used up, by `:fail`, expiry or a lost worker; a task goes to `FAILED` when it reaches `max_attempts`. A lease may be extended `workers.maxLeaseExtensions` times (0 = unlimited); the next `:extend` takes the task back, using an attempt. Leases that were live when the server stopped get a full `leaseDuration` again when it starts.
+
+`:complete` carries the output of the task's own type, and marks the task `SUCCEEDED`. It reports the produced rendition or transcript. `:fail` supplies a `google.rpc.Status` and a `retryable` flag; non-retryable failures (unsupported codec, corrupt source) skip remaining attempts. `:release` returns the task to the queue **without** consuming an attempt — the correct response to `SIGTERM` on a spot instance, where nothing went wrong and the work should simply move.
+
+For a `RENDITION` or `AUDIO_RENDITION` task the output must have been finalized under the same lease (§10.5), else `:complete` is `FAILED_PRECONDITION`. `segmentDurations` lists every segment in order. The worker reports what only it can know (codec, size of the picture, frame rate, dynamic range, channels, sample rate); the server fills in the rest: profile, storage location, size, bitrate (from size and duration), and for audio the language, label and default flags of the source stream.
 
 **Shutdown.** On `SIGTERM` a worker calls `:drain`, finishes or releases its leases, then `:deregister`. An ephemeral worker's resource is deleted at deregistration; a persistent one transitions to `OFFLINE`.
 
@@ -3319,6 +3493,12 @@ A task is dispatchable to a worker only when all hold:
 8. Granting the lease would exceed neither `max_concurrent_tasks` nor `max_concurrent_jobs` (§7.2). A task held back only by these caps reports `WAITING_IN_QUEUE`.
 
 Eligibility is evaluated against **currently online** workers only. `/v1/transcodeCapabilities` (§7.5) reports stale capabilities so a UI can explain an unschedulable task, but a stale capability never makes a task dispatchable — an offline worker cannot take a lease.
+
+Matching is on what the worker reports. A rendition needs an ffmpeg encoder for the codec (the profile's `encoder`, when it names one), and `supports_rendition`. The hardware mode is the one in the task's `profile_spec`, and counts as `DISABLED` for a codec left out of a non-empty `hardware_codecs`: `DISABLED` needs a software encoder, `REQUIRED` — like `PREFERRED` without `allow_software_fallback` — an allowed accelerator that encodes the codec, and `PREFERRED` takes either. For `PRESERVE` with an HDR source, hardware H.264 does not qualify, and Dolby Vision needs libx265 or SVT-AV1.
+
+A task whose output goes to a storage location (all but `MARKER_DETECTION`) also waits while that location is disabled, not `OK`, or out of space beyond its reserve.
+
+`scheduling_reason` is worked out when a `QUEUED` task is read, the first of these that applies: `STORAGE_UNAVAILABLE`; `MODEL_UNAVAILABLE`, when connected workers transcribe but none holds the model; `NO_MATCHING_WORKER`, when no connected, enabled worker that is not draining could run it; `WAITING_IN_QUEUE`, when the server's caps hold it back or a capable worker has a free slot; otherwise `WORKERS_BUSY`.
 
 There is no filesystem-reachability check. Since every remote worker reaches every storage location identically over HTTP (§9.7), location is never an eligibility concern — only capability is.
 
@@ -3360,7 +3540,7 @@ This is a deliberate simplification, not an omission. A shared-filesystem mode r
 
 The cost is explicit and accepted: source media is transferred once per worker that touches a job, and a worker's local disk temporarily holds a copy of whatever it is currently processing. Pinning (§9.6.2) exists to bound this cost — a worker servicing every task of a job downloads the source once and may reuse its own local copy across those tasks. Nothing in the API coordinates or verifies that reuse; it is purely an implementation detail of the worker, never a resource the server tracks or manages.
 
-**The built-in worker is the one exception**, and it sits outside this concern rather than violating it: when `WorkerSettings.enable_builtin_worker` is `true`, the server runs a worker in its own process, and that worker reads and writes storage-location paths directly on the same disk the server itself uses. There is no second system to coordinate with, so there is nothing to get out of sync. It still registers, leases, extends, and completes tasks through the exact same worker-plane methods as any remote worker; it is visible in `ListWorkers` with `is_builtin_worker: true`; and it participates in pinning and tiering identically.
+**The built-in worker is the one exception**, and it sits outside this concern rather than violating it: when `WorkerSettings.enable_builtin_worker` is `true`, the server runs a worker in its own process, and that worker reads and writes storage-location paths directly on the same disk the server itself uses. There is no second system to coordinate with, so there is nothing to get out of sync. It still registers, leases, extends, and completes tasks through the exact same worker-plane methods as any remote worker; it is visible in `ListWorkers` with `is_builtin_worker: true`; and it participates in pinning and tiering identically. Its ID is `w_builtin`, which no other worker may take, and it needs no token. It follows `WorkerSettings` as they change: turning it off releases what it holds.
 
 ---
 
@@ -3387,7 +3567,7 @@ On-disk layout under a storage location. The rendition directories are also the 
 ├── 480p-h264/…
 ├── aac-stereo-a1/{init.mp4, seg-00001.m4s, …}     audio: {profile}-a{streamIndex}/
 ├── aac-stereo-a2/…
-├── trickplay/320/{index.json, sheet-0.jpg, …}     trickplay/{width}/
+├── trickplay/320/{sheet-0.jpg, sheet-1.jpg, …}    trickplay/{width}/; index.json is made on read
 └── transcript/…
 ```
 
@@ -3411,13 +3591,18 @@ The manifest is served from **inside** the same `dash/` prefix as the segments i
 
 It also assembles, on read:
 
-- **One audio `AdaptationSet` per language**, each holding the `AudioRendition`s for that language, with `@lang`, a `Role` of `main`, `alternate`, `commentary`, or `description`, and `Label` from `display_label`. Because audio is produced independently of the video ladder (§4.1), every video `Representation` plays against every audio one, and a player switching language does not switch rung.
-- **Dynamic-range signalling** on video `Representation`s: correct `@codecs` strings, plus the `EssentialProperty` and `SupplementalProperty` descriptors for HDR10, HLG, and Dolby Vision. An SDR rung tonemapped from HDR is signalled as plain SDR — it *is* SDR — with the provenance available on `VideoRendition.tonemapped` for a UI that wants to say so.
+- **Audio `AdaptationSet`s per language**, with `@lang`, a `Role` of `main`, `alternate`, `commentary`, or `description`, and `Label` from `display_label`. A set holds one source track in one codec, so a language has more than one when it has a commentary, a second track or a second codec, which are not interchangeable. The role is `commentary` or `description` when the source track's title says so; otherwise the first track of a language, the default one before the others, is `main` and the rest are `alternate`. Because audio is produced independently of the video ladder (§4.1), every video `Representation` plays against every audio one, and a player switching language does not switch rung.
+- **Video `AdaptationSet`s** by codec and dynamic range, since a player cannot switch across either: HDR before SDR, then AV1, HEVC, H.264.
+- **Dynamic-range signalling** on video sets: correct `@codecs` strings, plus the `EssentialProperty` and `SupplementalProperty` descriptors for HDR10, HLG, and Dolby Vision. An SDR rung tonemapped from HDR is signalled as plain SDR — it *is* SDR — with the provenance available on `VideoRendition.tonemapped` for a UI that wants to say so.
 - **An image `AdaptationSet` for trickplay** (§6.8) when a set exists, so players implementing DASH-IF trickplay get scrubber thumbnails with no client-side work.
 
 Chapters and markers are deliberately **not** injected into the manifest. Both are small, both are mutable without reprocessing, and both are wanted by UI code that has the item resource in hand already — putting them in the MPD would mean re-fetching a manifest to notice that someone corrected an intro boundary.
 
 **URLs carry a revision.** Re-encoding a `STALE` rung writes to the same paths, so without help a browser holding year-long `immutable` segments would play the old bytes. Each rendition and trickplay set has a revision that goes up when its files are replaced, and the manifest and trickplay `index.json` append `?v={revision}` to the URLs they emit (alongside `token` when there is one). Paths on disk and in routes do not change.
+
+Segments are listed with `SegmentTemplate` and `SegmentTimeline`. A rendition made with `single_file_segments` is one `media.mp4`, listed with `SegmentList` byte ranges, and a manifest holding one declares the `isoff-main` profile rather than `isoff-live`.
+
+`{path}` serves `{rendition}/init.mp4`, `{rendition}/media.mp4` and `{rendition}/seg-NNNNN.m4s`; anything else is `404`. A rendition on a storage location that cannot be reached is left out of the manifest, and when none can be the manifest is `503`.
 
 Manifest generation also applies the caller's ACL: a manifest never advertises a rendition or subtitle the caller cannot fetch.
 
@@ -3471,9 +3656,9 @@ GET /v1/transcodeJobs/{job}/tasks/{task}/log
 
 Trickplay sheets are `image/jpeg` or `image/webp`, `Cache-Control: private, max-age=31536000, immutable`, under URLs that carry `?v={revision}` (a sheet is rewritten only by a new task, which raises the set's revision, §10.1), and authorised exactly like segments — bearer or delivery token for the same item. `index.json` is `application/json`, cached `private, max-age=60, must-revalidate`, but is served under §10 rules, meaning a bare status and no error envelope, because the player fetching it is the same code that fetches sheets. An unknown `{width}` returns `404`; widths are not generated on demand, since a thumbnail set is a batch artifact and rendering one at request time would reintroduce exactly the on-read encoding §1.1.1 rejects.
 
-Export archives are `application/zstd`, range-capable so a 200 MB archive resumes, require `SERVER_MANAGE`, and 404 once the export has expired.
+Export archives are `application/zstd`, range-capable so a 200 MB archive resumes, authorised as `GetExport` (§7.10), and 404 once the export has expired.
 
-Images: `size` accepts `w92`…`w1280` and `original`; variants are generated on first request and cached. `Cache-Control: public, max-age=31536000, immutable` is safe because IDs are content-addressed. Images are served as JPEG, or PNG where transparency matters; there is no format negotiation in v1. No credential is needed while `image_cache.allow_anonymous_images` is on, which is the default, because `<img>` tags cannot set headers. With it off, the request needs a bearer or delivery token and otherwise gets a bare `401`, so a client fetches images with `fetch` and its token.
+Images: `size` accepts `w92`, `w154`, `w185`, `w342`, `w500`, `w780`, `w1280` and `original` (the default), and never enlarges; variants are generated on first request and cached. `Cache-Control: public, max-age=31536000, immutable` is safe because IDs are content-addressed. Images are served as JPEG, or PNG where transparency matters; there is no format negotiation in v1. No credential is needed while `image_cache.allow_anonymous_images` is on, which is the default, because `<img>` tags cannot set headers. With it off, the request needs a bearer or delivery token and otherwise gets a bare `401`, so a client fetches images with `fetch` and its token.
 
 Task logs are `text/plain`, range-capable for tailing, and require `TRANSCODE_MANAGE`.
 
@@ -3489,7 +3674,19 @@ POST /v1/transcodeJobs/{job}/tasks/{task}/output:finalize
 
 `input` streams the source file with full range support, so a worker resumes an interrupted download rather than restarting a 58 GB transfer. A worker may cache its downloaded input locally and reuse it across the tasks of one job — exactly what pinning (§9.6.2) is meant to make worthwhile — but that cache is the worker's own private concern; the server neither knows about it nor coordinates it. `POST` to `output/{path}` uploads one output file, is idempotent per path, and accepts `Content-MD5` for integrity. Uploads land in a per-attempt staging prefix; `:finalize` atomically promotes the staged set into place and is what makes a lease expiry mid-upload harmless — a requeued attempt cannot leave half-written segments where a player might find them.
 
-Both are gated on lease liveness: once a lease expires or is released, further I/O for that task returns `ABORTED`, and a worker that lost its lease cannot corrupt the output of the worker that replaced it.
+Both are gated on lease liveness: once a lease expires or is released, further I/O for that task returns `ABORTED`, and a worker that lost its lease cannot corrupt the output of the worker that replaced it. A task that does not exist is `NOT_FOUND`.
+
+An upload path is plain and relative — no `..`, no hidden or empty segments — and must be part of the output of the task's type:
+
+| Task type | Files |
+|---|---|
+| `RENDITION`, `AUDIO_RENDITION` | `init.mp4` and `seg-00001.m4s`, `seg-00002.m4s`, …; or one `media.mp4` |
+| `TRICKPLAY` | `{width}/sheet-{n}.jpg` or `.webp` |
+| `TRANSCRIPTION` | `transcript.json` |
+
+The response to an upload is `{ "path", "sizeBytes" }`. `:finalize` takes an optional `files` list (`path`, `sizeBytes`), which the staged set must then match exactly, and returns `{ "fileCount", "sizeBytes" }`. It refuses (`FAILED_PRECONDITION`) an incomplete set, such as a rendition with a gap in its segments. It gives the lease a fresh term, can be repeated under the same lease, and closes it to further uploads.
+
+The path `task.log` is not output: it is the task's log, served by `GET …/log`, replaced by each upload and at most 8 MiB. Every task type may upload it. A task with no log is `NOT_FOUND` there.
 
 ---
 
@@ -3574,6 +3771,8 @@ The split between lossy and reliable types is the core of the design: progress i
 ### 11.6 Delivery guarantees
 
 Every frame carries a monotonic `sequence` scoped to the user. A bounded replay buffer (default 1000 events or 5 minutes) supports `?lastSequence=`. Reliable events replay; `PROGRESS` never does, because stale progress is worse than none. If the sequence has aged out, the server sends `EVENTS_DROPPED` with `SEQUENCE_EXPIRED` and the client resynchronises by re-listing.
+
+Replay covers the topics named in `topics` on the reconnecting request, so a client resumes with both parameters. A `sequence` is larger than any the server issued before a restart, so an old one is recognised as expired.
 
 The contract is **at-most-once with gap detection**. The client must be able to rebuild its state from REST at any time; the socket is an accelerator, never the source of truth.
 
@@ -3846,7 +4045,7 @@ POST  /v1/libraries?id=tv-main
 **2. Bring up capacity**
 
 ```
-POST /v1/workers?id=gpu-tower            → registrationToken (persistent, one instance)
+POST /v1/workers?id=w_gpu-tower          → registrationToken (persistent, one instance)
 POST /v1/workerPools?id=k8s-pool         → enrollmentToken (mount as a k8s Secret)
 GET  /v1/transcodeCapabilities           → what codecs, accelerators, whisper models exist
 PATCH /v1/settings?updateMask=transcoding.hardwareAcceleration.mode,transcoding.hardwareAcceleration.allowedBackends,
