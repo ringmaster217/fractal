@@ -7,7 +7,13 @@ import {
 } from '@gen/fractal/v1/media_pb';
 import { type TranscodeJob, TranscodeJob_State } from '@gen/fractal/v1/transcode_job_pb';
 
-import { formatBitrate, formatBytes, formatDuration, seconds } from '../../shared/format';
+import {
+  formatBitrate,
+  formatBytes,
+  formatDuration,
+  languageName,
+  seconds,
+} from '../../shared/format';
 import { StateTag } from '../../shared/state-tag';
 import { playability } from './playability';
 
@@ -19,19 +25,6 @@ const RANGES: Record<VideoStream_DynamicRange, string> = {
   [VideoStream_DynamicRange.DOLBY_VISION]: 'Dolby Vision',
   [VideoStream_DynamicRange.HLG]: 'HLG',
 };
-
-const languages = new Intl.DisplayNames(['en'], { type: 'language' });
-
-export function languageName(code: string): string {
-  if (!code || code === 'und') {
-    return 'Unknown language';
-  }
-  try {
-    return languages.of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
 
 const channels = (n: number) =>
   n === 1 ? 'mono' : n === 2 ? 'stereo' : n === 6 ? '5.1' : n === 8 ? '7.1' : `${n} channels`;

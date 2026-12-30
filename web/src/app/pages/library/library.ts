@@ -18,6 +18,7 @@ import { PagedList, type PagedSnapshot } from '../../core/paged-list';
 import { PosterCard } from '../../shared/cards';
 import { Icon } from '../../shared/icon';
 import { MediaGrid } from '../../shared/media-grid';
+import { Player } from '../../player/player';
 import { Catalog } from './catalog';
 import {
   CODECS,
@@ -47,6 +48,7 @@ interface Left {
   templateUrl: './library.html',
 })
 export class Library {
+  protected readonly player = inject(Player);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly catalog = inject(Catalog);

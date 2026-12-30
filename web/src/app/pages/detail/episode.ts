@@ -10,6 +10,7 @@ import { formatDuration, seconds } from '../../shared/format';
 import { Icon } from '../../shared/icon';
 import { Actions, type MenuAction } from '../../shared/menu';
 import { LiveCatalog } from '../library/live';
+import { PlayButtons } from '../../player/play-buttons';
 import { ArtworkDialog, type ArtworkRequest } from './artwork-dialog';
 import { Credits } from './credits';
 import { EditDialog, type EditRequest } from './edit-dialog';
@@ -40,7 +41,7 @@ export function episodePath(episode: Episode): string {
 
 @Component({
   selector: 'app-episode-page',
-  imports: [Actions, Credits, Icon, MediaDetails, TitleHeader],
+  imports: [PlayButtons, Actions, Credits, Icon, MediaDetails, TitleHeader],
   templateUrl: './episode.html',
 })
 export class EpisodePage extends ItemPage {

@@ -55,6 +55,36 @@
 }
 
 @layer components {
+  /* A slider with the part up to --filled coloured. */
+  .range {
+    --filled: 0%;
+    height: 1rem;
+    appearance: none;
+    cursor: pointer;
+    background: linear-gradient(
+        to right,
+        var(--color-accent) var(--filled),
+        rgb(255 255 255 / 0.25) var(--filled)
+      )
+      center / 100% 4px no-repeat;
+  }
+
+  .range::-webkit-slider-thumb {
+    width: 13px;
+    height: 13px;
+    appearance: none;
+    border-radius: 50%;
+    background: white;
+  }
+
+  .range::-moz-range-thumb {
+    width: 13px;
+    height: 13px;
+    border: 0;
+    border-radius: 50%;
+    background: white;
+  }
+
   .btn {
     @apply inline-flex items-center justify-center gap-1.5 rounded border border-line px-3 py-1.5 text-xs font-medium disabled:opacity-50;
   }

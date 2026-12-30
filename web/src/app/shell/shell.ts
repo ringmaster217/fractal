@@ -11,6 +11,8 @@ import { Events } from '../core/events';
 import { ListMemory } from '../core/list-memory';
 import { Server } from '../core/server';
 import { throttle } from '../pages/library/live';
+import { Player } from '../player/player';
+import { PlayerView } from '../player/player-view';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
 import { Logo } from '../shared/logo';
@@ -29,6 +31,7 @@ const COUNT_AGAIN_AFTER_MS = 3000;
     CdkMenuTrigger,
     Icon,
     Logo,
+    PlayerView,
     RouterLink,
     RouterLinkActive,
     RouterOutlet,
@@ -36,6 +39,8 @@ const COUNT_AGAIN_AFTER_MS = 3000;
   templateUrl: './shell.html',
   host: {
     class: 'flex h-dvh overflow-hidden',
+    // Room for the player's bar.
+    '[class.pb-16]': 'player.mini()',
     '(document:keydown.escape)': 'panelOpen.set(false)',
   },
 })
@@ -44,6 +49,7 @@ export class Shell {
   private readonly router = inject(Router);
   private readonly lists = inject(ListMemory);
   protected readonly server = inject(Server);
+  protected readonly player = inject(Player);
   protected readonly counts = inject(Counts).counts;
 
   protected readonly user = this.auth.user;
@@ -79,6 +85,8 @@ export class Shell {
       this.panelOpen.set(false);
     });
     this.count();
+    // Signed out here or elsewhere, there is nothing to go on playing.
+    inject(DestroyRef).onDestroy(() => void this.player.close());
   }
 
   /** Keeps the numbers of the section on show. */
@@ -128,6 +136,8 @@ export class Shell {
 
   protected async signOut(): Promise<void> {
     this.lists.forget();
+    // While there is still a token to say so with.
+    await this.player.close();
     await this.auth.signOut();
     await this.router.navigateByUrl('/sign-in');
   }

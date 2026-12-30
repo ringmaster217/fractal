@@ -125,6 +125,8 @@
     [progress]="item.progress"
     [badges]="item.badges"
     [width]="width"
+    [playable]="!!item.play"
+    (playRequested)="item.play && player.play(item.play)"
   />
 </ng-template>
 

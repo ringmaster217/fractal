@@ -34,6 +34,8 @@
                 [image]="item.image"
                 [link]="item.link"
                 [progress]="item.progress"
+                [playable]="true"
+                (playRequested)="player.play(item.play)"
               />
             </li>
           } @empty {
@@ -60,6 +62,8 @@
                 [progress]="item.progress"
                 [badges]="item.badges"
                 [width]="128"
+                [playable]="!!item.play"
+                (playRequested)="item.play && player.play(item.play)"
               />
             </li>
           } @empty {

@@ -3,7 +3,9 @@ import { PlaybackInfo_State, VideoStream_DynamicRange } from '@gen/fractal/v1/me
 import { type Movie } from '@gen/fractal/v1/movie_pb';
 import { type TvShow } from '@gen/fractal/v1/tv_pb';
 
+import { type Target } from '../../player/player';
 import { type Badge } from '../../shared/cards';
+import { playability } from '../detail/playability';
 
 /** What a poster card shows of a title. */
 export interface Poster {
@@ -14,6 +16,8 @@ export interface Poster {
   link: string[];
   progress: number;
   badges: Badge[];
+  /** What the card's play button plays, if it has one. */
+  play?: Target;
 }
 
 export function resolution(width: number, height: number): string {
@@ -65,6 +69,9 @@ export function moviePoster(movie: Movie): Poster {
     link: ['/movies', movie.id],
     progress: movie.userState?.percentComplete ?? 0,
     badges,
+    play: playability(movie.source, movie.playback).playable
+      ? { kind: 'movie', id: movie.id }
+      : undefined,
   };
 }
 

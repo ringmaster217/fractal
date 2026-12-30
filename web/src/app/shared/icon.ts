@@ -19,6 +19,16 @@ const PATHS = {
   heart: ['M12 20s-8-4.9-8-11a4.6 4.6 0 0 1 8-3.1A4.6 4.6 0 0 1 20 9c0 6.1-8 11-8 11z'],
   heartFilled: ['M12 20s-8-4.9-8-11a4.6 4.6 0 0 1 8-3.1A4.6 4.6 0 0 1 20 9c0 6.1-8 11-8 11z'],
   filter: ['M3 5h18l-7 8v6l-4-2v-4L3 5z'],
+  pause: ['M7 4h3v16H7zM14 4h3v16h-3z'],
+  back: ['M4 12a8 8 0 1 0 2.5-5.8', 'M4 4v5h5'],
+  forward: ['M20 12a8 8 0 1 1-2.5-5.8', 'M20 4v5h-5'],
+  down: ['m6 9 6 6 6-6'],
+  volume: ['M4 9h4l5-4v14l-5-4H4V9z', 'M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11'],
+  muted: ['M4 9h4l5-4v14l-5-4H4V9z', 'm17 9 5 6M22 9l-5 6'],
+  captions: ['M3 5h18v14H3z', 'M11 10.5a2 2 0 1 0 0 3M17 10.5a2 2 0 1 0 0 3'],
+  audio: ['M4 14v-2a8 8 0 0 1 16 0v2', 'M4 14h3v5H4zM17 14h3v5h-3z'],
+  fullscreen: ['M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'],
+  pip: ['M3 5h18v14H3z', 'M12 12h7v5h-7z'],
 } as const;
 
 export type IconName = keyof typeof PATHS;

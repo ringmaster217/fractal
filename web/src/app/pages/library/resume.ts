@@ -4,6 +4,7 @@ import {
   ContinueWatchingItem_Reason,
 } from '@gen/fractal/v1/watch_state_pb';
 
+import { type Target } from '../../player/player';
 import { formatDuration, seconds } from '../../shared/format';
 
 /** What a backdrop card shows of something to carry on with. */
@@ -15,6 +16,7 @@ export interface Resume {
   image?: Image;
   link: string[];
   progress: number;
+  play: Target;
 }
 
 export function resumeCard(item: ContinueWatchingItem): Resume {
@@ -24,6 +26,7 @@ export function resumeCard(item: ContinueWatchingItem): Resume {
   const next = item.reason === ContinueWatchingItem_Reason.NEXT_UP;
   return {
     id,
+    play: { kind: item.item.case === 'movieId' ? 'movie' : 'episode', id },
     title: item.title,
     subtitle: item.subtitle,
     note: next ? 'Next up' : left > 0 ? `${formatDuration(left)} left` : '',

@@ -12,6 +12,7 @@ import { ApiClient } from '../../core/api/client';
 import { errorMessage } from '../../core/api/errors';
 import { Events } from '../../core/events';
 import { BackdropCard, PosterCard } from '../../shared/cards';
+import { Player } from '../../player/player';
 import { Catalog } from './catalog';
 import { LiveCatalog, throttle } from './live';
 import { moviePoster, type Poster, showPoster } from './models';
@@ -42,6 +43,7 @@ const EMPTY: Record<HomeView, string> = {
   templateUrl: './home-list.html',
 })
 export class HomeList {
+  protected readonly player = inject(Player);
   private readonly api = inject(ApiClient);
   private readonly catalog = inject(Catalog);
   private readonly route = inject(ActivatedRoute);
@@ -164,6 +166,7 @@ export class HomeList {
       note: '',
       image: s.itemSummary?.poster,
       link: ['/episodes', s.id],
+      play: { kind: 'episode', id: s.id },
       progress: s.played ? 0 : s.percentComplete,
     }));
     const groups: Group[] = [

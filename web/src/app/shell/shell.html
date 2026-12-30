@@ -1,11 +1,16 @@
 <a
+  [inert]="player.full()"
   href="#main"
   class="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 btn btn-primary"
   (click)="$event.preventDefault(); main.focus()"
   >Skip to content</a
 >
 
-<nav aria-label="Sections" class="flex w-13 shrink-0 flex-col border-r border-line bg-rail">
+<nav
+  [inert]="player.full()"
+  aria-label="Sections"
+  class="flex w-13 shrink-0 flex-col border-r border-line bg-rail"
+>
   <div class="flex h-12 items-center justify-center border-b border-line" title="Fractal">
     <app-logo [size]="22" />
   </div>
@@ -29,6 +34,7 @@
 @if (section(); as current) {
   <nav
     id="panel"
+    [inert]="player.full()"
     [attr.aria-label]="current.label"
     class="w-52 shrink-0 flex-col border-r border-line bg-panel max-md:absolute max-md:inset-y-0 max-md:left-13 max-md:z-30 md:flex"
     [class.max-md:hidden]="!panelOpen()"
@@ -75,7 +81,7 @@
   </nav>
 }
 
-<div class="flex min-w-0 flex-1 flex-col overflow-hidden">
+<div [inert]="player.full()" class="flex min-w-0 flex-1 flex-col overflow-hidden">
   <header class="flex h-12 shrink-0 items-center gap-3 border-b border-line bg-card px-4">
     <button
       type="button"
@@ -131,3 +137,7 @@
     }
   </main>
 </div>
+
+@if (player.open()) {
+  <app-player />
+}

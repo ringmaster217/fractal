@@ -26,6 +26,8 @@
                   [progress]="item.progress"
                   [badges]="item.badges"
                   [width]="160"
+                  [playable]="!!item.play"
+                  (playRequested)="item.play && player.play(item.play)"
                 />
               </li>
             }
@@ -42,6 +44,8 @@
                   [image]="item.image"
                   [link]="item.link"
                   [progress]="item.progress"
+                  [playable]="true"
+                  (playRequested)="player.play(item.play)"
                 />
               </li>
             }

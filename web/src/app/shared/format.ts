@@ -116,3 +116,16 @@ export function relativeTime(then: Date, now: Date = new Date()): string {
 export function seconds(duration?: { seconds: bigint; nanos: number }): number {
   return duration ? Number(duration.seconds) + duration.nanos / 1e9 : 0;
 }
+
+const languages = new Intl.DisplayNames(['en'], { type: 'language' });
+
+export function languageName(code: string): string {
+  if (!code || code === 'und') {
+    return 'Unknown language';
+  }
+  try {
+    return languages.of(code) ?? code;
+  } catch {
+    return code;
+  }
+}

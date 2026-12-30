@@ -9,6 +9,12 @@
     [backdrop]="show()?.images?.backdrop"
   >
     @let state = episode.userState;
+    <app-play-buttons
+      [target]="{ kind: 'episode', id: episode.id }"
+      [source]="episode.source"
+      [playback]="episode.playback"
+      [state]="state"
+    />
     <button
       type="button"
       class="btn"

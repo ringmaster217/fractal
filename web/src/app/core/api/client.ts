@@ -22,6 +22,8 @@ export interface RequestOptions {
   auth?: boolean;
   /** A token to send as it is, with no refresh: for signing out. */
   token?: string;
+  /** Let the request finish though the page is going away. */
+  keepalive?: boolean;
 }
 
 /** A request body and the message type it is encoded as. */
@@ -108,7 +110,8 @@ export class ApiClient {
         headers.set('Content-Type', 'application/json');
       }
       try {
-        return await this.fetch(url, { method, headers, body, signal: options.signal });
+        const { signal, keepalive } = options;
+        return await this.fetch(url, { method, headers, body, signal, keepalive });
       } catch (error) {
         if (options.signal?.aborted) {
           throw error;

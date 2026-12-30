@@ -28,6 +28,8 @@ import { Actions, type MenuAction } from '../../shared/menu';
 import { StateTag } from '../../shared/state-tag';
 import { Toasts } from '../../shared/toasts';
 import { LiveCatalog } from '../library/live';
+import { Player } from '../../player/player';
+import { playability } from './playability';
 import { TitleActions } from './actions';
 import { ArtworkDialog, type ArtworkRequest } from './artwork-dialog';
 import { Credits } from './credits';
@@ -69,6 +71,21 @@ export class ShowPage {
   protected readonly data = new Loaded<Show>();
   protected readonly episodes = new Loaded<Episode[]>();
   protected readonly number = episodeNumber;
+  private readonly player = inject(Player);
+
+  /** The episode to watch next, if it is on show and can be played. */
+  protected readonly nextUp = computed(() => {
+    const next = this.data.value()?.show.userState?.nextUpEpisodeId;
+    return this.episodes.value()?.find((e) => e.id === next && this.playable(e));
+  });
+
+  protected playable(episode: Episode): boolean {
+    return playability(episode.source, episode.playback).playable;
+  }
+
+  protected play(episode: Episode): void {
+    void this.player.play({ kind: 'episode', id: episode.id });
+  }
 
   private readonly params = toSignal(this.route.queryParamMap, { requireSync: true });
   /** The season shown: that of the URL, else where the viewer has got to. */

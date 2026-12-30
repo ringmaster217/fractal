@@ -9,6 +9,12 @@
     [image]="show.images?.poster"
     [backdrop]="show.images?.backdrop"
   >
+    @if (nextUp(); as next) {
+      <button type="button" class="btn btn-primary" (click)="play(next)">
+        <app-icon name="play" [size]="13" />
+        {{ next.userState?.percentComplete ? 'Resume' : 'Play' }} {{ number(next) }}
+      </button>
+    }
     <button
       type="button"
       class="btn"
@@ -101,6 +107,16 @@
                   </div>
                 </a>
                 <div class="flex shrink-0 flex-col items-end gap-2">
+                  @if (playable(episode)) {
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-icon"
+                      [attr.aria-label]="'Play ' + episode.title"
+                      (click)="play(episode)"
+                    >
+                      <app-icon name="play" />
+                    </button>
+                  }
                   <button
                     type="button"
                     class="btn btn-ghost btn-icon aria-pressed:text-success"

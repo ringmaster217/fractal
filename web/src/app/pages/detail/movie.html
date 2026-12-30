@@ -9,6 +9,12 @@
     [backdrop]="movie.images?.backdrop"
   >
     @let state = movie.userState;
+    <app-play-buttons
+      [target]="{ kind: 'movie', id: movie.id }"
+      [source]="movie.source"
+      [playback]="movie.playback"
+      [state]="state"
+    />
     <button
       type="button"
       class="btn"

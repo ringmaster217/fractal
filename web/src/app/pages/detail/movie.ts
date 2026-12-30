@@ -12,6 +12,7 @@ import { formatDuration, seconds } from '../../shared/format';
 import { Icon } from '../../shared/icon';
 import { Actions, type MenuAction } from '../../shared/menu';
 import { LiveCatalog } from '../library/live';
+import { PlayButtons } from '../../player/play-buttons';
 import { type ArtworkRequest, ArtworkDialog } from './artwork-dialog';
 import { Credits } from './credits';
 import { EditDialog, type EditRequest } from './edit-dialog';
@@ -32,7 +33,7 @@ import { follow, Loaded } from './resource';
 
 @Component({
   selector: 'app-movie-page',
-  imports: [Actions, Credits, Icon, MediaDetails, TitleHeader],
+  imports: [PlayButtons, Actions, Credits, Icon, MediaDetails, TitleHeader],
   templateUrl: './movie.html',
 })
 export class MoviePage extends ItemPage {

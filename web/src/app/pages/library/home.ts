@@ -21,6 +21,7 @@ import { Events } from '../../core/events';
 import { BackdropCard, PosterCard } from '../../shared/cards';
 import { Progress } from '../../shared/progress';
 import { StateTag } from '../../shared/state-tag';
+import { Player } from '../../player/player';
 import { Catalog } from './catalog';
 import { throttle, watchStateOf } from './live';
 import { moviePoster, type Poster, showPoster } from './models';
@@ -64,6 +65,7 @@ class Part<T> {
   templateUrl: './home.html',
 })
 export class Home {
+  protected readonly player = inject(Player);
   private readonly api = inject(ApiClient);
   private readonly catalog = inject(Catalog);
   private readonly auth = inject(Auth);
