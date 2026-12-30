@@ -412,6 +412,16 @@ func (t *track) measure(f *File, size int) {
 
 func (s *Service) file(id string) string { return filepath.Join(s.dir, id) }
 
+// Path is where the file of a track is kept, for exports.
+func (s *Service) Path(id string) string { return s.file(id) }
+
+// Restore puts back the file of a track that an import is about to add, and
+// Discard removes those of tracks that were not added after all.
+func (s *Service) Restore(id string, data []byte) error { return s.write(id, data) }
+
+// Discard removes the files of tracks that do not exist.
+func (s *Service) Discard(ids ...string) { s.remove(ids...) }
+
 // write puts a file in place in one step, so that it is never half there.
 func (s *Service) write(id string, data []byte) error {
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {

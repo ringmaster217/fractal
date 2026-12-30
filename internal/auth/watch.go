@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -88,4 +89,14 @@ func (s *Service) Revalidate(ctx context.Context, p *Principal) (*Principal, err
 		out.Permissions = intersect(out.Permissions, out.APIKeyPermissions)
 	}
 	return out, nil
+}
+
+// Changed tells the watchers that a user was changed by other than this
+// service, as an import does.
+func (s *Service) Changed(userID string) { s.changed(userID) }
+
+// UnusablePassword is the hash of a password nobody knows, for an account that
+// is to have none until it is given one.
+func (s *Service) UnusablePassword(ctx context.Context) (string, error) {
+	return s.hash(ctx, rand.Text())
 }

@@ -38,6 +38,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/store/storetest"
 	"github.com/ringmaster217/fractal/internal/subtitles"
 	"github.com/ringmaster217/fractal/internal/transcode"
+	"github.com/ringmaster217/fractal/internal/transfer"
 )
 
 const password = "correct horse"
@@ -73,6 +74,7 @@ type authEnv struct {
 	workers  *transcode.Workers
 	playback *delivery.Service
 	search   *search.Service
+	transfer *transfer.Service
 }
 
 type envOptions struct {
@@ -89,7 +91,8 @@ type envOptions struct {
 	browseRoots []string
 	usage       func(context.Context, store.Querier) (map[string]storage.Usage, error)
 	// diskProbe replaces the probe of storage locations.
-	diskProbe storage.ProbeFunc
+	diskProbe    storage.ProbeFunc
+	importLimits transfer.Limits
 	// bulkLimit is catalog.Options.BulkLimit.
 	bulkLimit int
 	// allowFetch is subtitles.Options.Allow.
@@ -212,13 +215,17 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	playback.AddSets(subs.ManifestSets)
 	jobs.OnTranscribed(subs.Transcribed)
 	finder := search.New(search.Options{DB: db, Catalog: library, Settings: cfg, Log: eo.log, Now: clock.Now})
+	archives := transfer.New(db, transfer.Options{
+		DataDir: t.TempDir(), FS: fsys, Operations: ops, Settings: cfg, Auth: svc, Library: library, Locations: locations,
+		Profiles: profiles, Workers: workers, Subtitles: subs, Log: eo.log, Now: clock.Now, Limits: eo.importLimits,
+	})
 	rd := NewReadiness(db, eo.log)
 	rd.Register(locations.Checks)
 	opts := Options{
 		Log: eo.log, DB: db, Auth: svc, Version: "1.2.3", Operations: ops, Settings: cfg, Profiles: profiles, Jobs: jobs, Workers: workers,
 		Storage: locations, Playback: playback, Filesystem: fsys, FilesystemLimiter: NewRateLimiter(filesystemBurst, filesystemPerSecond, clock.Now),
 		Readiness: rd, Events: hub, Catalog: library, Images: pictures, Subtitles: subs, Markers: found,
-		Search: finder,
+		Search: finder, Transfer: archives,
 	}
 	rt := NewRouter()
 	registerServerInfo(rt, opts)
@@ -242,12 +249,13 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	registerSubtitles(rt, opts)
 	registerMarkers(rt, opts)
 	registerSearch(rt, opts)
+	registerTransfer(rt, opts)
 	registerPlayback(rt, opts)
 	registerDelivery(rt, opts)
 	if eo.routes != nil {
 		eo.routes(rt, svc)
 	}
-	return &authEnv{t: t, db: db, svc: svc, clock: clock, h: Root(opts, rt), ops: ops, cfg: cfg, hub: hub, library: library, workers: workers, playback: playback, search: finder}
+	return &authEnv{t: t, db: db, svc: svc, clock: clock, h: Root(opts, rt), ops: ops, cfg: cfg, hub: hub, library: library, workers: workers, playback: playback, search: finder, transfer: archives}
 }
 
 type response struct {

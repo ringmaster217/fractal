@@ -31,6 +31,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/store"
 	"github.com/ringmaster217/fractal/internal/subtitles"
 	"github.com/ringmaster217/fractal/internal/transcode"
+	"github.com/ringmaster217/fractal/internal/transfer"
 	"github.com/ringmaster217/fractal/internal/webui"
 	"github.com/ringmaster217/fractal/internal/worker"
 )
@@ -153,6 +154,11 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 	jobs.OnTranscribed(subs.Transcribed)
 	finder := search.New(search.Options{DB: db, Catalog: library, Settings: cfgSvc, Log: log})
 
+	archives := transfer.New(db, transfer.Options{
+		DataDir: cfg.DataDir, FS: fsys, Operations: ops, Settings: cfgSvc, Auth: authSvc, Library: library, Locations: locations,
+		Profiles: profiles, Workers: workers, Subtitles: subs, Log: log,
+	})
+
 	// No read or write timeout: media uploads and downloads can take a long
 	// time.
 	srv := &http.Server{
@@ -177,6 +183,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			Workers:        workers,
 			Playback:       playback,
 			Storage:        locations,
+			Transfer:       archives,
 			Filesystem:     fsys,
 			Version:        version,
 		}),
@@ -235,6 +242,9 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 		if err == nil {
 			err = library.Open(ctx)
 		}
+		if err == nil {
+			err = archives.Open(ctx)
+		}
 		opsStarted(err)
 		if err != nil && ctx.Err() == nil {
 			migrateErr = fmt.Errorf("recovering operations: %w", err)
@@ -246,6 +256,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			wg.Go(func() { library.RunMetadata(ctx) })
 			wg.Go(func() { library.RunAutomation(ctx, catalog.Automation{}) })
 			wg.Go(func() { finder.Run(ctx) })
+			wg.Go(func() { archives.Run(ctx) })
 			wg.Go(func() { workers.Run(ctx) })
 			wg.Go(func() {
 				worker.RunBuiltin(ctx, worker.BuiltinOptions{

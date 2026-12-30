@@ -24,6 +24,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/store"
 	"github.com/ringmaster217/fractal/internal/subtitles"
 	"github.com/ringmaster217/fractal/internal/transcode"
+	"github.com/ringmaster217/fractal/internal/transfer"
 )
 
 // Options configures the server's root handler.
@@ -51,6 +52,8 @@ type Options struct {
 	// Workers serves workers, pools and the worker plane. Nil: no such routes.
 	Workers  *transcode.Workers
 	Playback *delivery.Service
+	// Transfer serves /v1/exports and /v1/imports. Nil: no such routes.
+	Transfer *transfer.Service
 	// Storage serves /v1/storageLocations and Filesystem /v1/filesystem:*. Nil:
 	// no such routes.
 	Storage    *storage.Service
@@ -103,6 +106,9 @@ func NewHandler(opts Options) http.Handler {
 		}
 		if opts.Filesystem != nil {
 			registerFilesystem(rt, opts)
+		}
+		if opts.Transfer != nil {
+			registerTransfer(rt, opts)
 		}
 		if opts.Catalog != nil {
 			registerLibraries(rt, opts)

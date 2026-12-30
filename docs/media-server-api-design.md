@@ -2708,9 +2708,9 @@ message Import {
 | Method | HTTP | Permission |
 |---|---|---|
 | `CreateExport` | `POST /v1/exports` | `SERVER_MANAGE` |
-| `GetExport` / `ListExports` | `GET /v1/exports[/{export}]` | `SERVER_MANAGE` |
+| `GetExport` / `ListExports` | `GET /v1/exports[/{export}]` | `SERVER_MANAGE`; `GetExport` also the user of an export of their own data |
 | `DeleteExport` | `DELETE /v1/exports/{export}` | `SERVER_MANAGE` |
-| `GetExportContent` | `GET /v1/exports/{export}/content` | `SERVER_MANAGE` |
+| `GetExportContent` | `GET /v1/exports/{export}/content` | As `GetExport` |
 | `ExportUserData` | `POST /v1/users/{user}:exportData` | Self, or `SERVER_MANAGE` |
 | `CreateImport` | `POST /v1/imports` | `SERVER_MANAGE` |
 | `GetImport` / `ListImports` | `GET /v1/imports[/{import}]` | `SERVER_MANAGE` |
@@ -2732,6 +2732,16 @@ POST /v1/imports
 `CreateImport` returns an `Operation`, matching export, whose response is the `Import`; this includes a `validateOnly` run. `sourceUri` is `https://`, `http://`, or `file://` naming a file inside the configured browse roots (§7.9.1), resolved to its real path before the check. Any other scheme is `INVALID_ARGUMENT`, and a `file://` path outside the roots is `PERMISSION_DENIED`. Private addresses are allowed here, unlike subtitle upload (§6.2): pulling an archive from the old server on the same network is the normal case, and the caller already holds `SERVER_MANAGE`.
 
 An archive whose `format_version` implies a different major API version is rejected with `FAILED_PRECONDITION` rather than partially applied.
+
+**The archive** is a tar inside zstd: `manifest.json`, an NDJSON file for each kind of record, and `subtitles/{track}`. `items.ndjson` and `shows.ndjson` say what each ID was (its library-relative path and `tmdb_id`). An import accepts only those names, only plain files, at most 1 GiB compressed, 4 GiB expanded and 200,000 files.
+
+**Credentials** (`includeCredentials`) are password hashes, API key hashes, the TMDB key, and worker registration and pool token hashes.
+
+**Users** are matched by `userIdMapping`, else by an equal ID, and never by name. With the `USERS` scope one that matches nobody is created, unless its username is taken, which is reported for mapping. A created account without a password hash has none until it is given one. An imported owner becomes an `ADMIN`, and only the destination's owner may import into the owner's account.
+
+**What each mode writes.** Neither deletes, except that under `REPLACE` the markers of a type the archive has for an item replace that item's markers of the type. Settings exist on every server, so `MERGE` only fills in a missing TMDB key; `REPLACE` applies them all but the image cache path. Libraries, storage locations and profiles are matched by ID and go through the same checks as their methods: what is refused (a directory that is not there, say) is reported in `unmatchedSamples` and left out, and a replaced storage location keeps its path. Catalog metadata carries locked (hand-edited) titles, seasons and episodes, and which `tmdb_id` each title was matched to, which is looked up again. Of transcode history only ended jobs travel, without their output.
+
+`matchedCount` and `unmatchedCount` count the movies, episodes and shows that records refer to. An export of one's own data (`ExportUserData`, scopes `USERS` and `WATCH_STATES`, limited to libraries the user sees) may also be read and downloaded by that user; to anyone without `SERVER_MANAGE` every other export is `PERMISSION_DENIED`. `CreateExport` with `validateOnly` returns a finished operation whose response is the export that would be made. An expired export stays listed as `EXPIRED` until deleted; its content is gone.
 
 ### 7.11 Health and readiness
 
@@ -3626,7 +3636,7 @@ GET /v1/transcodeJobs/{job}/tasks/{task}/log
 
 Trickplay sheets are `image/jpeg` or `image/webp`, `Cache-Control: private, max-age=31536000, immutable`, under URLs that carry `?v={revision}` (a sheet is rewritten only by a new task, which raises the set's revision, §10.1), and authorised exactly like segments — bearer or delivery token for the same item. `index.json` is `application/json`, cached `private, max-age=60, must-revalidate`, but is served under §10 rules, meaning a bare status and no error envelope, because the player fetching it is the same code that fetches sheets. An unknown `{width}` returns `404`; widths are not generated on demand, since a thumbnail set is a batch artifact and rendering one at request time would reintroduce exactly the on-read encoding §1.1.1 rejects.
 
-Export archives are `application/zstd`, range-capable so a 200 MB archive resumes, require `SERVER_MANAGE`, and 404 once the export has expired.
+Export archives are `application/zstd`, range-capable so a 200 MB archive resumes, authorised as `GetExport` (§7.10), and 404 once the export has expired.
 
 Images: `size` accepts `w92`, `w154`, `w185`, `w342`, `w500`, `w780`, `w1280` and `original` (the default), and never enlarges; variants are generated on first request and cached. `Cache-Control: public, max-age=31536000, immutable` is safe because IDs are content-addressed. Images are served as JPEG, or PNG where transparency matters; there is no format negotiation in v1. No credential is needed while `image_cache.allow_anonymous_images` is on, which is the default, because `<img>` tags cannot set headers. With it off, the request needs a bearer or delivery token and otherwise gets a bare `401`, so a client fetches images with `fetch` and its token.
 
