@@ -1,5 +1,4 @@
 import { DestroyRef, effect, inject, signal, untracked } from '@angular/core';
-import { fromJson } from '@bufbuild/protobuf';
 import { timestampDate } from '@bufbuild/protobuf/wkt';
 import { TaskProgressPayloadSchema } from '@gen/fractal/v1/events_pb';
 import {
@@ -17,6 +16,7 @@ import {
 import { Permission } from '@gen/fractal/v1/user_pb';
 import { ListWorkersResponseSchema } from '@gen/fractal/v1/worker_pb';
 
+import { decode } from '../../core/api/decode';
 import { ApiClient, url } from '../../core/api/client';
 import { errorMessage } from '../../core/api/errors';
 import { Auth } from '../../core/auth/auth';
@@ -24,8 +24,6 @@ import { Events, type ServerEvent } from '../../core/events';
 import { Dialogs } from '../../shared/dialog';
 import { formatDuration, seconds } from '../../shared/format';
 import { Toasts } from '../../shared/toasts';
-
-const read = { ignoreUnknownFields: true };
 
 /** Why a queued task is not running (spec section 9.6.1), in words. */
 const REASONS: Record<string, string> = {
@@ -151,7 +149,7 @@ export class Tasks {
       return;
     }
     if (event.type === 'PROGRESS') {
-      const p = fromJson(TaskProgressPayloadSchema, event.payload, read);
+      const p = decode(TaskProgressPayloadSchema, event.payload);
       this.change(p.taskId, (task) => ({
         ...task,
         state: p.state,
@@ -159,7 +157,7 @@ export class Tasks {
         progress: p.progress,
       }));
     } else {
-      const next = fromJson(TranscodeTaskSchema, event.payload, read);
+      const next = decode(TranscodeTaskSchema, event.payload);
       this.change(next.id, () => next);
     }
   }
@@ -172,13 +170,11 @@ export class Tasks {
 /** The job that progress says is further on, or the job an event carries. */
 export function jobFrom(event: ServerEvent, have: TranscodeJob): TranscodeJob {
   if (event.type === 'PROGRESS' && event.payload) {
-    const p = fromJson(TaskProgressPayloadSchema, event.payload, read);
+    const p = decode(TaskProgressPayloadSchema, event.payload);
     return p.jobId === have.id ? { ...have, progressPercent: p.jobProgressPercent } : have;
   }
   if (event.resourceType === 'TranscodeJob' && event.resourceId === have.id && event.payload) {
-    return event.type === 'RESOURCE_DELETED'
-      ? have
-      : fromJson(TranscodeJobSchema, event.payload, read);
+    return event.type === 'RESOURCE_DELETED' ? have : decode(TranscodeJobSchema, event.payload);
   }
   return have;
 }

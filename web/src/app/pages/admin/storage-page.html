@@ -1,0 +1,50 @@
+@if (data.error()) {
+  <div class="p-5" role="alert">
+    <p class="field-error">{{ data.error() }}</p>
+    <a class="btn mt-2" routerLink="/admin/storage">Back to storage</a>
+  </div>
+} @else if (data.value(); as l) {
+  <div class="flex max-w-3xl flex-col gap-5 p-5">
+    <div class="flex flex-wrap items-center gap-3">
+      <div class="min-w-0 flex-1">
+        <h1 class="truncate text-base font-semibold">{{ l.displayName }}</h1>
+        <p class="font-mono text-[11px] text-muted">{{ l.path }}</p>
+      </div>
+      @if (l.isDefault) {
+        <app-state-tag state="DEFAULT" tone="accent" />
+      }
+      @if (!l.enabled) {
+        <app-state-tag state="DISABLED" />
+      }
+      <app-state-tag [state]="state(l)" />
+      @for (action of actions.menu(l); track action.id) {
+        <button
+          type="button"
+          class="btn"
+          [class.btn-danger]="action.danger"
+          (click)="act(l, action.id)"
+        >
+          {{ action.label }}
+        </button>
+      }
+    </div>
+    @if (note(l)) {
+      <p class="text-xs text-warn">{{ note(l) }}</p>
+    }
+    <section class="card p-4">
+      <app-capacity-bar [location]="l" [legend]="true" />
+    </section>
+    <dl class="grid gap-x-6 gap-y-2 text-xs sm:grid-cols-[14rem_1fr]">
+      @for (d of details(); track d.label) {
+        <dt class="text-muted">{{ d.label }}</dt>
+        <dd class="tabular-nums">{{ d.value }}</dd>
+      }
+      @if (created(); as at) {
+        <dt class="text-muted">Added</dt>
+        <dd>{{ at | date: 'medium' }}</dd>
+      }
+    </dl>
+  </div>
+} @else {
+  <p class="p-5 text-muted" role="status">Loading…</p>
+}

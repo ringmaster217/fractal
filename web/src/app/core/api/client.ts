@@ -2,7 +2,6 @@ import { inject, Injectable } from '@angular/core';
 import {
   create,
   type DescMessage,
-  fromJson,
   type JsonValue,
   type MessageInitShape,
   type MessageShape,
@@ -10,6 +9,7 @@ import {
 } from '@bufbuild/protobuf';
 
 import { Tokens } from '../auth/tokens';
+import { decode } from './decode';
 import { apiError, ApiError, unreachable } from './errors';
 import { FETCH } from './fetch';
 
@@ -89,7 +89,7 @@ export class ApiClient {
   ): Promise<MessageShape<R>> {
     const response = await this.send(method, path, body, options);
     const json = (await response.json()) as JsonValue;
-    return fromJson(schema, json, { ignoreUnknownFields: true });
+    return decode(schema, json);
   }
 
   /**

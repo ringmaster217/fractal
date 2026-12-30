@@ -1,12 +1,19 @@
 import { inject, Injectable } from '@angular/core';
+import { file_fractal_v1_catalog } from '@gen/fractal/v1/catalog_pb';
+import { file_fractal_v1_movie } from '@gen/fractal/v1/movie_pb';
 import { OperationSchema } from '@gen/fractal/v1/operation_pb';
+import { file_fractal_v1_tv } from '@gen/fractal/v1/tv_pb';
 import { BatchMarkPlayedRequestSchema, WatchStateSchema } from '@gen/fractal/v1/watch_state_pb';
 import { EmptySchema } from '@bufbuild/protobuf/wkt';
 
 import { ApiClient, url } from '../../core/api/client';
+import { register } from '../../core/api/decode';
 import { errorMessage } from '../../core/api/errors';
 import { Dialogs } from '../../shared/dialog';
 import { Toasts } from '../../shared/toasts';
+
+// What a refresh of metadata packs into its operation.
+[file_fractal_v1_catalog, file_fractal_v1_movie, file_fractal_v1_tv].forEach(register);
 
 const POLL_MS = 1000;
 const POLLS = 60;

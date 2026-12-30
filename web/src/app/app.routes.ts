@@ -15,6 +15,8 @@ const workers = () => import('./pages/workers/workers').then((m) => m.Workers);
 const pools = () => import('./pages/workers/pools').then((m) => m.Pools);
 const capabilities = () => import('./pages/workers/capabilities').then((m) => m.Capabilities);
 const profileList = () => import('./pages/profiles/profiles').then((m) => m.Profiles);
+const libraries = () => import('./pages/admin/libraries').then((m) => m.Libraries);
+const storageList = () => import('./pages/admin/storage-list').then((m) => m.StorageList);
 
 /** The pages that exist, by the path the panel lists them at. */
 const BUILT: Record<string, Pick<Route, 'loadComponent' | 'data'>> = {
@@ -24,6 +26,8 @@ const BUILT: Record<string, Pick<Route, 'loadComponent' | 'data'>> = {
   'jobs/pools': { loadComponent: pools },
   'jobs/capabilities': { loadComponent: capabilities },
   'jobs/profiles': { loadComponent: profileList },
+  'admin/libraries': { loadComponent: libraries },
+  'admin/storage': { loadComponent: storageList },
   ...Object.fromEntries(
     (['active', 'queued', 'history', 'failed'] as const).map((view) => [
       view === 'active' ? 'jobs' : `jobs/${view}`,
@@ -108,6 +112,13 @@ const profiles: Route[] = [
   { path: 'jobs/add-profile', title: 'New Profile', loadComponent: profileEditor },
 ].map((route) => ({ ...route, canActivate: [permitted(Permission.TRANSCODE_MANAGE)] }));
 
+const storagePage: Route = {
+  path: 'admin/storage/:location',
+  title: 'Storage Location',
+  canActivate: [permitted(Permission.SERVER_MANAGE)],
+  loadComponent: () => import('./pages/admin/storage-page').then((m) => m.StoragePage),
+};
+
 /** Set by the build: false in production, where the page is left out. */
 declare const ngDevMode: unknown;
 
@@ -145,6 +156,7 @@ export const routes: Routes = [
       ...profiles,
       job,
       worker,
+      storagePage,
       ...development,
       { path: 'admin', redirectTo: 'admin/libraries', pathMatch: 'full' },
       { path: '**', redirectTo: '' },

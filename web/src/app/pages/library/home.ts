@@ -1,7 +1,6 @@
 import { Component, computed, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { fromJson } from '@bufbuild/protobuf';
 import { ListEpisodesResponseSchema } from '@gen/fractal/v1/tv_pb';
 import { TaskProgressPayloadSchema } from '@gen/fractal/v1/events_pb';
 import { ListPlaybackSessionsResponseSchema } from '@gen/fractal/v1/playback_session_pb';
@@ -14,6 +13,7 @@ import {
 import { Permission } from '@gen/fractal/v1/user_pb';
 import { ListContinueWatchingResponseSchema } from '@gen/fractal/v1/watch_state_pb';
 
+import { decode } from '../../core/api/decode';
 import { ApiClient } from '../../core/api/client';
 import { errorMessage } from '../../core/api/errors';
 import { Auth } from '../../core/auth/auth';
@@ -301,11 +301,7 @@ export class Home {
             if (event.type !== 'PROGRESS') {
               return;
             }
-            const { jobId, jobProgressPercent } = fromJson(
-              TaskProgressPayloadSchema,
-              event.payload!,
-              { ignoreUnknownFields: true },
-            );
+            const { jobId, jobProgressPercent } = decode(TaskProgressPayloadSchema, event.payload!);
             this.jobs.value.update(
               (jobs) =>
                 jobs && {

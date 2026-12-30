@@ -16,6 +16,7 @@ import { WEB_SOCKET } from '../../core/events';
 import { CONFLICT } from './edit-dialog';
 import { update, wholeNumber } from './fields';
 import { playability } from './playability';
+import { Toasts } from '../../shared/toasts';
 
 const MOVIE = {
   id: 'm_heat',
@@ -126,6 +127,28 @@ describe('a title’s page', () => {
     expect(call.query.get('allowMissing')).toBe('true');
     expect(call.body).toEqual({ movieId: 'm_heat', favorite: true });
     expect(app.button('Favorite').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('refreshes metadata, reading what the operation carries', async () => {
+    server.on('POST /v1/movies/m_heat:refreshMetadata', {
+      body: {
+        id: 'op_1',
+        done: true,
+        metadata: {
+          '@type': 'type.googleapis.com/fractal.v1.RefreshMetadataMetadata',
+          itemId: 'm_heat',
+        },
+        response: { '@type': 'type.googleapis.com/fractal.v1.Movie', id: 'm_heat' },
+      },
+    });
+    const app = await open('/movies/m_heat');
+    await app.click('More actions');
+    await app.click('Refresh metadata');
+    expect(
+      TestBed.inject(Toasts)
+        .list()
+        .map((t) => t.message),
+    ).toContain('Metadata refreshed.');
   });
 
   it('saves only what was edited, and says so when it was stale', async () => {

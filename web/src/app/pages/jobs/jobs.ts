@@ -12,7 +12,6 @@ import {
   untracked,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { fromJson } from '@bufbuild/protobuf';
 import { timestampDate } from '@bufbuild/protobuf/wkt';
 import {
   ListTranscodeJobsResponseSchema,
@@ -21,6 +20,7 @@ import {
   TranscodeJobSchema,
 } from '@gen/fractal/v1/transcode_job_pb';
 
+import { decode } from '../../core/api/decode';
 import { ApiClient } from '../../core/api/client';
 import { PagedList } from '../../core/paged-list';
 import { Dialogs } from '../../shared/dialog';
@@ -134,7 +134,7 @@ export class Jobs {
               this.list().remove(id);
               return;
             }
-            const job = fromJson(TranscodeJobSchema, event.payload!, { ignoreUnknownFields: true });
+            const job = decode(TranscodeJobSchema, event.payload!);
             if (!this.config().states.includes(job.state)) {
               this.list().remove(id);
             } else if (

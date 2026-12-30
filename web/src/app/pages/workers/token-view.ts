@@ -7,9 +7,9 @@ import {
   type OnInit,
   signal,
 } from '@angular/core';
-import { fromJson } from '@bufbuild/protobuf';
 import { type Worker, WorkerSchema } from '@gen/fractal/v1/worker_pb';
 
+import { decode } from '../../core/api/decode';
 import { Events } from '../../core/events';
 import { CopyField } from '../../shared/copy-field';
 import { connected } from './worker-data';
@@ -89,7 +89,7 @@ export class TokenView implements OnInit, OnDestroy {
       resync: () => undefined,
       event: (event) => {
         if (event.resourceType === 'Worker' && event.payload && event.type !== 'RESOURCE_DELETED') {
-          this.worker.set(fromJson(WorkerSchema, event.payload, { ignoreUnknownFields: true }));
+          this.worker.set(decode(WorkerSchema, event.payload));
         }
       },
     });

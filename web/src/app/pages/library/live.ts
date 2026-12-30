@@ -1,9 +1,9 @@
 import { DestroyRef, inject, Injectable } from '@angular/core';
-import { fromJson } from '@bufbuild/protobuf';
 import { type Movie, MovieSchema } from '@gen/fractal/v1/movie_pb';
 import { EpisodeSchema, type TvShow, TvShowSchema } from '@gen/fractal/v1/tv_pb';
 import { type WatchState, WatchStateSchema } from '@gen/fractal/v1/watch_state_pb';
 
+import { decode } from '../../core/api/decode';
 import { Auth } from '../../core/auth/auth';
 import { Events, type ServerEvent } from '../../core/events';
 import { type PagedList } from '../../core/paged-list';
@@ -12,8 +12,6 @@ import { Catalog } from './catalog';
 /** New items arrive in bursts during a scan: read again at most this often. */
 export const REFRESH_AFTER_MS = 2000;
 const SHOWS_AFTER_MS = 500;
-
-const read = { ignoreUnknownFields: true };
 
 /**
  * Keeps lists up to date from the event stream. Events carry no watch state,
@@ -37,7 +35,7 @@ export class LiveCatalog {
           } else if (event.type === 'RESOURCE_DELETED') {
             list().remove(event.resourceId!);
           } else if (event.type === 'RESOURCE_UPDATED') {
-            const next = fromJson(MovieSchema, event.payload!, read);
+            const next = decode(MovieSchema, event.payload!);
             list().replace(next.id, (old) => ({ ...next, userState: old.userState }));
           }
         } else if (event.resourceType === 'WatchState') {
@@ -91,12 +89,12 @@ export class LiveCatalog {
             } else if (event.type === 'RESOURCE_DELETED') {
               list().remove(event.resourceId!);
             } else {
-              touched(fromJson(TvShowSchema, event.payload!, read).id);
+              touched(decode(TvShowSchema, event.payload!).id);
             }
             break;
           case 'Episode':
             if (event.type !== 'RESOURCE_DELETED') {
-              touched(fromJson(EpisodeSchema, event.payload!, read).tvShowId);
+              touched(decode(EpisodeSchema, event.payload!).tvShowId);
             }
             break;
           case 'WatchState': {
@@ -123,9 +121,7 @@ export class LiveCatalog {
 }
 
 export function watchStateOf(event: ServerEvent): WatchState | undefined {
-  return event.type === 'RESOURCE_DELETED'
-    ? undefined
-    : fromJson(WatchStateSchema, event.payload!, read);
+  return event.type === 'RESOURCE_DELETED' ? undefined : decode(WatchStateSchema, event.payload!);
 }
 
 /** Runs task once, a while after the first call of a burst. */
