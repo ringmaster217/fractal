@@ -123,23 +123,90 @@ func (w *Workers) Register(ctx context.Context, client Client, req *fractalv1.Re
 		if err != nil {
 			return err
 		}
-		now := w.now()
-		ip := ""
-		if client.IP.IsValid() {
-			ip = client.IP.String()
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE workers SET registered = 1, draining = 0, token_hash = ?, token_expire_time = ?,
-			previous_token_hash = '', previous_expire_time = 0, capabilities = ?, reported_max_tasks = ?, version = ?,
-			hostname = ?, ip_address = ?, register_time = ?, last_heartbeat_time = NULL, update_time = ? WHERE id = ?`,
-			tokenHash(token), now.Add(lifetime).UnixMicro(), encoded, req.MaxConcurrentTasks, capabilities.WorkerVersion,
-			hostname, ip, now.UnixMicro(), now.UnixMicro(), id); err != nil {
+		out.Worker, err = w.startSession(ctx, tx, c, id, sessionStart{
+			token: token, lifetime: lifetime, capabilities: encoded, req: req, hostname: hostname, ip: client.IP,
+		})
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// sessionStart is what a registration says about the session it opens.
+type sessionStart struct {
+	token        string
+	lifetime     time.Duration
+	capabilities string // encoded
+	req          *fractalv1.RegisterWorkerRequest
+	hostname     string
+	ip           netip.Addr
+}
+
+func (w *Workers) startSession(ctx context.Context, tx *sql.Tx, c *changes, id string, st sessionStart) (*fractalv1.Worker, error) {
+	now := w.now()
+	ip := ""
+	if st.ip.IsValid() {
+		ip = st.ip.String()
+	}
+	hash, expires := "", int64(0)
+	if st.token != "" {
+		hash, expires = tokenHash(st.token), now.Add(st.lifetime).UnixMicro()
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE workers SET registered = 1, draining = 0, token_hash = ?, token_expire_time = ?,
+		previous_token_hash = '', previous_expire_time = 0, capabilities = ?, reported_max_tasks = ?, version = ?,
+		hostname = ?, ip_address = ?, register_time = ?, last_heartbeat_time = NULL, update_time = ? WHERE id = ?`,
+		hash, expires, st.capabilities, st.req.MaxConcurrentTasks, st.req.Capabilities.GetWorkerVersion(),
+		st.hostname, ip, now.UnixMicro(), now.UnixMicro(), id); err != nil {
+		return nil, err
+	}
+	if err := w.refresh(ctx, tx, id, c); err != nil {
+		return nil, err
+	}
+	c.worker(id, fractalv1.Event_RESOURCE_UPDATED)
+	return w.readWorker(ctx, tx, id)
+}
+
+// BuiltinWorkerID is the server's own worker.
+const BuiltinWorkerID = "w_builtin"
+
+// RegisterBuiltin starts a session of the built-in worker, which runs in the
+// server process and needs no token.
+func (w *Workers) RegisterBuiltin(ctx context.Context, req *fractalv1.RegisterWorkerRequest,
+) (*fractalv1.RegisterWorkerResponse, error) {
+	capabilities := orEmpty(req.Capabilities)
+	if err := checkCapabilities(capabilities); err != nil {
+		return nil, err
+	}
+	encoded, err := protoString(capabilities)
+	if err != nil {
+		return nil, apierr.Internal(err)
+	}
+	heartbeat, lease, poll, _ := w.intervals()
+	out := &fractalv1.RegisterWorkerResponse{
+		HeartbeatInterval: durationpb.New(heartbeat), LeaseDuration: durationpb.New(lease), LeasePollTimeout: durationpb.New(poll),
+	}
+	err = w.write(ctx, func(tx *sql.Tx, c *changes) error {
+		now := w.now().UnixMicro()
+		res, err := tx.ExecContext(ctx, `INSERT INTO workers (id, display_name, class, builtin, state, create_time, update_time)
+			VALUES (?, 'Built-in worker', 1, 1, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+			BuiltinWorkerID, int32(fractalv1.Worker_OFFLINE), now, now)
+		if err != nil {
 			return err
 		}
-		if err := w.refresh(ctx, tx, id, c); err != nil {
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n > 0 {
+			c.worker(BuiltinWorkerID, fractalv1.Event_RESOURCE_CREATED)
+		}
+		// What a session before this one held was lost with it.
+		if err := w.jobs.requeueLeases(ctx, tx, BuiltinWorkerID, true, c); err != nil {
 			return err
 		}
-		c.worker(id, fractalv1.Event_RESOURCE_UPDATED)
-		out.Worker, err = w.readWorker(ctx, tx, id)
+		out.Worker, err = w.startSession(ctx, tx, c, BuiltinWorkerID, sessionStart{
+			capabilities: encoded, req: req, hostname: req.Hostname,
+		})
 		return err
 	})
 	if err != nil {
@@ -286,6 +353,13 @@ func (w *Workers) Heartbeat(ctx context.Context, client Client, id string, req *
 		}
 		now := w.now()
 		out.DrainRequested = draining
+		if id == BuiltinWorkerID {
+			// Its limit is a setting, which may have changed.
+			if _, err := tx.ExecContext(ctx, "UPDATE workers SET reported_max_tasks = ? WHERE id = ?",
+				w.jobs.settings.Current().GetWorkers().GetBuiltinWorkerMaxTasks(), id); err != nil {
+				return err
+			}
+		}
 		ip := ""
 		if client.IP.IsValid() {
 			ip = client.IP.String()

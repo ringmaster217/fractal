@@ -18,7 +18,7 @@ func TestRun(t *testing.T) {
 		{[]string{"-h"}, exitOK, "Usage:", ""},
 		{[]string{"--help"}, exitOK, "Usage:", ""},
 		{[]string{"version"}, exitOK, "fractal dev\n", ""},
-		{[]string{"worker"}, exitError, "", "not implemented yet"},
+		{[]string{"worker"}, exitUsage, "", "--server or FRACTAL_SERVER is required"},
 		{[]string{"serve", "-h"}, exitOK, "-data-dir", ""},
 		{[]string{"serve", "--log-format", "xml"}, exitUsage, "", "log-format"},
 		{[]string{"serve", "--data-dir", "/dev/null/x"}, exitError, "", "server failed"},

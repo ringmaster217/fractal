@@ -588,8 +588,8 @@ func (w *Workers) Complete(ctx context.Context, workerID, leaseID string, req *f
 			taskType, leased, media, size int64
 			percent                       string
 		)
-		if err := tx.QueryRowContext(ctx, "SELECT t.type, t.lease_time, i.duration, t.progress FROM "+needTables+" WHERE t.id = ?", h.id).
-			Scan(&taskType, &leased, &media, &percent); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT t.type, t.lease_time, i.duration, t.progress, t.output_bytes FROM "+needTables+
+			" WHERE t.id = ?", h.id).Scan(&taskType, &leased, &media, &percent, &size); err != nil {
 			return err
 		}
 		if typ != fractalv1.TranscodeTask_TYPE_UNSPECIFIED && int64(typ) != taskType {
@@ -603,7 +603,9 @@ func (w *Workers) Complete(ctx context.Context, workerID, leaseID string, req *f
 		if err := protoParse(percent, progress); err != nil {
 			return err
 		}
-		size = progress.OutputSizeBytes
+		if size == 0 {
+			size = progress.OutputSizeBytes
+		}
 		now := w.now()
 		if _, err := tx.ExecContext(ctx, `UPDATE transcode_tasks SET state = 4, result = ?, error = NULL, lease_id = '',
 			lease_expire_time = NULL, progress_percent = 100, end_time = ?, update_time = ? WHERE id = ?`,

@@ -39,6 +39,7 @@ func TestDefaults(t *testing.T) {
 		FFprobePath:             "ffprobe",
 		WhisperCLIPath:          "whisper-cli",
 		FpcalcPath:              "fpcalc",
+		ModelsDir:               "/home/u/.local/share/fractal/models",
 		EventConnections:        200,
 		EventConnectionsPerUser: 10,
 		LogLevel:                slog.LevelInfo,
@@ -94,6 +95,7 @@ func allSettings() map[string]string {
 		"ffprobe-path":     "/opt/ffprobe",
 		"whisper-cli-path": "/opt/whisper-cli",
 		"fpcalc-path":      "/opt/fpcalc",
+		"models-dir":       "/opt/models",
 		"log-level":        "debug",
 		"log-format":       "json",
 	}
@@ -114,6 +116,7 @@ func wantAllSettings() Config {
 		FFprobePath:             "/opt/ffprobe",
 		WhisperCLIPath:          "/opt/whisper-cli",
 		FpcalcPath:              "/opt/fpcalc",
+		ModelsDir:               "/opt/models",
 		EventConnections:        200,
 		EventConnectionsPerUser: 10,
 		LogLevel:                slog.LevelDebug,

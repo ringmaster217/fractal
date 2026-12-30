@@ -27,6 +27,7 @@ type Config struct {
 	FFprobePath    string
 	WhisperCLIPath string
 	FpcalcPath     string
+	ModelsDir      string // whisper.cpp models of the built-in worker; absolute
 	// The limits of the event WebSocket (spec 11.7).
 	EventConnections        int
 	EventConnectionsPerUser int
@@ -75,6 +76,8 @@ func Parse(args []string, lookupEnv func(string) (string, bool), out io.Writer) 
 	define("ffprobe-path", "ffprobe `program`", &stringValue{&cfg.FFprobePath, checkNotEmpty})
 	define("whisper-cli-path", "whisper.cpp `program`", &stringValue{&cfg.WhisperCLIPath, checkNotEmpty})
 	define("fpcalc-path", "Chromaprint fpcalc `program`", &stringValue{&cfg.FpcalcPath, checkNotEmpty})
+	define("models-dir", "`directory` of whisper.cpp models for the built-in worker (default <data-dir>/models)",
+		&stringValue{&cfg.ModelsDir, checkNotEmpty})
 	define("event-connections", "most `number` of event WebSockets at once", &countValue{&cfg.EventConnections})
 	define("event-connections-per-user", "most `number` of event WebSockets of one user", &countValue{&cfg.EventConnectionsPerUser})
 	define("log-level", "minimum `level` to log: debug, info, warn or error", &levelValue{&cfg.LogLevel})
@@ -107,6 +110,12 @@ func Parse(args []string, lookupEnv func(string) (string, bool), out io.Writer) 
 		return Config{}, fmt.Errorf("data directory %q: %w", cfg.DataDir, err)
 	}
 	cfg.DataDir = dir
+	if cfg.ModelsDir == "" {
+		cfg.ModelsDir = filepath.Join(dir, "models")
+	}
+	if cfg.ModelsDir, err = filepath.Abs(cfg.ModelsDir); err != nil {
+		return Config{}, fmt.Errorf("models directory %q: %w", cfg.ModelsDir, err)
+	}
 	return cfg, nil
 }
 

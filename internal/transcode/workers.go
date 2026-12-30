@@ -735,6 +735,9 @@ func (w *Workers) CreateWorker(ctx context.Context, id string, in *fractalv1.Wor
 	if err := checkClientID(id); err != nil {
 		return nil, err
 	}
+	if strings.EqualFold(id, BuiltinWorkerID) {
+		return nil, apierr.InvalidField("id", "%q is the built-in worker", BuiltinWorkerID)
+	}
 	name, admin := in.GetDisplayName(), in.GetMaxConcurrentTasks()
 	if in.GetWorkerClass() == fractalv1.Worker_EPHEMERAL {
 		return nil, apierr.InvalidField("worker.workerClass", "only persistent workers are created: ephemeral ones enroll in a pool")

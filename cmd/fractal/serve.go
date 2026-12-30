@@ -27,6 +27,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/store"
 	"github.com/ringmaster217/fractal/internal/transcode"
 	"github.com/ringmaster217/fractal/internal/webui"
+	"github.com/ringmaster217/fractal/internal/worker"
 )
 
 // shutdownGrace is how long requests in flight may take to finish on shutdown.
@@ -194,6 +195,17 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 		if err == nil {
 			wg.Go(func() { library.RunMetadata(ctx) })
 			wg.Go(func() { workers.Run(ctx) })
+			wg.Go(func() {
+				worker.RunBuiltin(ctx, worker.BuiltinOptions{
+					Workers: workers, Settings: cfgSvc, Handlers: handlers(), Log: log.With("worker", "built-in"),
+					Detect: worker.DetectOptions{
+						Tools: worker.Tools{
+							FFmpeg: cfg.FFmpegPath, FFprobe: cfg.FFprobePath, WhisperCLI: cfg.WhisperCLIPath, Fpcalc: cfg.FpcalcPath,
+						},
+						ModelsDir: cfg.ModelsDir, Version: version,
+					},
+				})
+			})
 		}
 	})
 	err = serveUntil(ctx, srv, ln, shutdownGrace, log)
