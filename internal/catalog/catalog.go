@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/genproto/googleapis/rpc/code"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	"github.com/ringmaster217/fractal/internal/auth"
+	"github.com/ringmaster217/fractal/internal/catalog/tmdb"
 	"github.com/ringmaster217/fractal/internal/events"
 	"github.com/ringmaster217/fractal/internal/filter"
 	"github.com/ringmaster217/fractal/internal/fsaccess"
@@ -44,8 +46,10 @@ type Options struct {
 	Events     *events.Hub       // nil tells nobody
 	FFprobe    string            // the ffprobe program; "" = "ffprobe"
 	Probe      ProbeFunc         // nil probes with FFprobe; tests replace it
-	Log        *slog.Logger      // nil discards
-	Now        func() time.Time  // nil = time.Now
+	// TMDB looks metadata up; its Key is set from Settings. nil = themoviedb.org.
+	TMDB *tmdb.Client
+	Log  *slog.Logger     // nil discards
+	Now  func() time.Time // nil = time.Now
 }
 
 // Service is the catalog.
@@ -61,6 +65,11 @@ type Service struct {
 
 	mu    sync.Mutex
 	scans map[string]string // library ID to the operation that scans it
+
+	tmdb     *tmdb.Client
+	metadata sync.Mutex // one lookup of pending titles at a time
+	kick     chan struct{}
+	requeue  atomic.Bool
 }
 
 // New returns a Service on db. Call Open once the database is migrated.
@@ -68,7 +77,12 @@ func New(db *store.DB, opts Options) *Service {
 	s := &Service{
 		db: db, fs: opts.FS, settings: opts.Settings, ops: opts.Operations, events: opts.Events,
 		probe: opts.Probe, log: opts.Log, nowFn: opts.Now, scans: map[string]string{},
+		tmdb: opts.TMDB, kick: make(chan struct{}, 1),
 	}
+	if s.tmdb == nil {
+		s.tmdb = &tmdb.Client{}
+	}
+	s.tmdb.Key = func() string { return s.settings.Current().GetTmdbApiKey() }
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
 	}

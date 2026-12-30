@@ -105,6 +105,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 	library = catalog.New(db, catalog.Options{
 		FS: fsys, Settings: cfgSvc, Operations: ops, Events: hub, FFprobe: cfg.FFprobePath, Log: log,
 	})
+	cfgSvc.OnChange(library.SettingsChanged)
 
 	// No read or write timeout: media uploads and downloads can take a long
 	// time.
@@ -177,6 +178,9 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 		if err != nil && ctx.Err() == nil {
 			migrateErr = fmt.Errorf("recovering operations: %w", err)
 			cancel()
+		}
+		if err == nil {
+			wg.Go(func() { library.RunMetadata(ctx) })
 		}
 	})
 	err = serveUntil(ctx, srv, ln, shutdownGrace, log)

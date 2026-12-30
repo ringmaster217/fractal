@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -21,6 +22,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	"github.com/ringmaster217/fractal/internal/auth"
 	"github.com/ringmaster217/fractal/internal/catalog"
+	"github.com/ringmaster217/fractal/internal/catalog/tmdb"
 	"github.com/ringmaster217/fractal/internal/events"
 	"github.com/ringmaster217/fractal/internal/fsaccess"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
@@ -67,6 +69,8 @@ type authEnv struct {
 type envOptions struct {
 	// probe replaces ffprobe for the scanner.
 	probe catalog.ProbeFunc
+	// tmdbURL is a fake TMDB; without it lookups go nowhere.
+	tmdbURL string
 	// settings, when set, overrides the AuthSettings that auth sees.
 	settings func(context.Context) (*fractalv1.AuthSettings, error)
 	routes   func(rt *Router, svc *auth.Service)
@@ -147,7 +151,12 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	t.Cleanup(locations.Close)
 	library = catalog.New(db, catalog.Options{
 		FS: fsys, Settings: cfg, Operations: ops, Events: hub, Log: eo.log, Now: clock.Now, Probe: eo.probe,
+		TMDB: &tmdb.Client{
+			BaseURL: cmp.Or(eo.tmdbURL, "http://127.0.0.1:1"), Interval: time.Nanosecond,
+			Sleep: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
+		},
 	})
+	cfg.OnChange(library.SettingsChanged)
 	rd := NewReadiness(db, eo.log)
 	rd.Register(locations.Checks)
 	opts := Options{

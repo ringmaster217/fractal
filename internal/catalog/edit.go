@@ -222,7 +222,10 @@ func (s *Service) DeleteMovie(ctx context.Context, v Viewer, id, etag string) er
 		if err := codec.CheckETag(cur.Etag, etag); err != nil {
 			return "", err
 		}
-		return cur.Source.LibraryId, exec(ctx, tx, "DELETE FROM items WHERE id = ?", id)
+		if err := exec(ctx, tx, "DELETE FROM items WHERE id = ?", id); err != nil {
+			return "", err
+		}
+		return cur.Source.LibraryId, prunePeople(ctx, tx)
 	})
 	if err == nil {
 		s.publishDeleted(movieTopics(id), "Movie", id, libraryID)
@@ -331,7 +334,10 @@ func (s *Service) DeleteTvShow(ctx context.Context, v Viewer, id, etag string) e
 		if err := exec(ctx, tx, "DELETE FROM items WHERE id IN (SELECT id FROM episodes WHERE tv_show_id = ?)", id); err != nil {
 			return "", err
 		}
-		return libraryID, exec(ctx, tx, "DELETE FROM tv_shows WHERE id = ?", id)
+		if err := exec(ctx, tx, "DELETE FROM tv_shows WHERE id = ?", id); err != nil {
+			return "", err
+		}
+		return libraryID, prunePeople(ctx, tx)
 	})
 	if err == nil {
 		for _, episodeID := range episodes {
@@ -454,7 +460,10 @@ func (s *Service) DeleteEpisode(ctx context.Context, v Viewer, showID, seasonID,
 			return struct{}{}, err
 		}
 		libraryID = cur.Source.LibraryId
-		return struct{}{}, exec(ctx, tx, "DELETE FROM items WHERE id = ?", id)
+		if err := exec(ctx, tx, "DELETE FROM items WHERE id = ?", id); err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, prunePeople(ctx, tx)
 	})
 	if err == nil {
 		s.publishDeleted(episodeTopics(id), "Episode", id, libraryID)

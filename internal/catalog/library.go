@@ -407,8 +407,10 @@ func (s *Service) DeleteLibrary(ctx context.Context, id, etag string, validateOn
 		}
 		// A user limited to this library keeps its ID in their list: an
 		// emptied list would let them see everything.
-		_, err = tx.ExecContext(ctx, "DELETE FROM libraries WHERE id = ?", id)
-		return err
+		if _, err := tx.ExecContext(ctx, "DELETE FROM libraries WHERE id = ?", id); err != nil {
+			return err
+		}
+		return prunePeople(ctx, tx)
 	})
 	if err != nil {
 		return internal(err)

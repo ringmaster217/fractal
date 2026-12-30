@@ -110,6 +110,7 @@ func (s *Service) runScan(ctx context.Context, id string, op *scanOp) (*fractalv
 		return nil, err
 	}
 	err := s.scan(ctx, id, op)
+	s.KickMetadata()
 	state, failure := fractalv1.Library_IDLE, (*statuspb.Status)(nil)
 	switch {
 	case ctx.Err() != nil:

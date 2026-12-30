@@ -6,6 +6,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 
+	"github.com/ringmaster217/fractal/internal/auth"
 	"github.com/ringmaster217/fractal/internal/catalog"
 	"github.com/ringmaster217/fractal/internal/filter"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
@@ -50,7 +51,7 @@ func getView(v fractalv1.CatalogView) fractalv1.CatalogView {
 	return v
 }
 
-// registerCatalog registers the catalog methods #61-#65, #69-#72, #75-#77,
+// registerCatalog registers the catalog methods #61-#66, #69-#73, #75-#77,
 // #79-#83 and #86-#89.
 func registerCatalog(rt *Router, opts Options) {
 	registerMovies(rt, opts)
@@ -60,7 +61,7 @@ func registerCatalog(rt *Router, opts Options) {
 }
 
 // registerMovies registers GetMovie (#61), ListMovies (#62), BatchGetMovies
-// (#63), UpdateMovie (#64) and DeleteMovie (#65).
+// (#63), UpdateMovie (#64), DeleteMovie (#65) and RefreshMovieMetadata (#66).
 func registerMovies(rt *Router, opts Options) {
 	svc := opts.Catalog
 	read := Require(opts.Auth, fractalv1.Permission_LIBRARY_READ)
@@ -105,6 +106,11 @@ func registerMovies(rt *Router, opts Options) {
 			return svc.UpdateMovie(r.Context(), viewer(r), r.PathValue("movie"), req.Movie, req.UpdateMask)
 		})))
 
+	rt.Handle("POST", "/v1/movies/{movie}:refreshMetadata", edit(Unary(WholeBody,
+		func(r *http.Request, _ *fractalv1.RefreshMetadataRequest) (*fractalv1.Operation, error) {
+			return svc.RefreshMovie(r.Context(), viewer(r), auth.FromContext(r.Context()).UserID, r.PathValue("movie"))
+		})))
+
 	rt.Handle("DELETE", "/v1/movies/{movie}", remove(Unary(NoBody,
 		func(r *http.Request, req *fractalv1.DeleteMovieRequest) (*emptypb.Empty, error) {
 			return &emptypb.Empty{}, svc.DeleteMovie(r.Context(), viewer(r), r.PathValue("movie"), req.Etag)
@@ -112,8 +118,8 @@ func registerMovies(rt *Router, opts Options) {
 }
 
 // registerShows registers GetTvShow (#69), ListTvShows (#70), UpdateTvShow
-// (#71), DeleteTvShow (#72), GetSeason (#75), ListSeasons (#76) and
-// UpdateSeason (#77).
+// (#71), DeleteTvShow (#72), RefreshTvShowMetadata (#73), GetSeason (#75),
+// ListSeasons (#76) and UpdateSeason (#77).
 func registerShows(rt *Router, opts Options) {
 	svc := opts.Catalog
 	read := Require(opts.Auth, fractalv1.Permission_LIBRARY_READ)
@@ -143,6 +149,11 @@ func registerShows(rt *Router, opts Options) {
 	rt.Handle("PATCH", "/v1/tvShows/{tvShow}", edit(Unary("tv_show",
 		func(r *http.Request, req *fractalv1.UpdateTvShowRequest) (*fractalv1.TvShow, error) {
 			return svc.UpdateTvShow(r.Context(), viewer(r), r.PathValue("tvShow"), req.TvShow, req.UpdateMask)
+		})))
+
+	rt.Handle("POST", "/v1/tvShows/{tvShow}:refreshMetadata", edit(Unary(WholeBody,
+		func(r *http.Request, _ *fractalv1.RefreshMetadataRequest) (*fractalv1.Operation, error) {
+			return svc.RefreshTvShow(r.Context(), viewer(r), auth.FromContext(r.Context()).UserID, r.PathValue("tvShow"))
 		})))
 
 	rt.Handle("DELETE", "/v1/tvShows/{tvShow}", remove(Unary(NoBody,

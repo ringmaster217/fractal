@@ -757,6 +757,12 @@ DASH already has the right shape: video Representations live in one AdaptationSe
 
 **HDR is reported, not inferred.** `dynamic_range` on the rung plus `source_dynamic_range` and `tonemapped` gives a client the three facts it needs: whether this rung is HDR, whether an SDR rung is native or tonemapped, and — via `PlaybackInfo.dynamic_ranges` — whether an HDR-capable display has an HDR rung available at all. Without these, a TV that can play HDR10 has no way to prefer the HDR rung over a tonemapped one at the same resolution, which is exactly the case `tonemap_on_gpu` (§7.5) creates.
 
+### 4.1.1 Metadata lookup
+
+A scanned title starts with its parsed name and `metadata_state = PENDING`. The server then looks it up at TMDB, in `Settings.metadata_language` (or the library's own) and `metadata_region`, and it becomes `MATCHED`, `UNMATCHED` or `FAILED`. A match is taken only when one result is clearly right: the title all but the same, also by its alternative titles, the year within one, and no other result nearly as good. Without an API key every title stays `UNMATCHED`, and setting a key looks the unmatched and failed ones up again.
+
+`:refreshMetadata` returns an `Operation` whose response is the movie or show. It uses the title's `tmdb_id` when it has one, so setting `tmdbId` and refreshing is how a wrong or missing match is corrected. A show's refresh covers its seasons and episodes. It is `FAILED_PRECONDITION` without a key or on a locked title; locked seasons and episodes of a show are skipped.
+
 ### 4.2 Images
 
 Every catalog image is downloaded from TMDB, stored by the server, and served from §10.4. The API never hands out an `image.tmdb.org` URL: that would break LAN-only deployments, leak library contents and browsing patterns to a third party, and make rendering depend on external uptime.
