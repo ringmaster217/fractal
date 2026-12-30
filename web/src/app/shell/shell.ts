@@ -18,6 +18,7 @@ import { Icon } from '../shared/icon';
 import { Logo } from '../shared/logo';
 import { Counts } from './counts';
 import { sectionOf, visibleSections } from './nav';
+import { SearchBox } from './search-box';
 
 const COUNT_AGAIN_AFTER_MS = 3000;
 
@@ -35,6 +36,7 @@ const COUNT_AGAIN_AFTER_MS = 3000;
     RouterLink,
     RouterLinkActive,
     RouterOutlet,
+    SearchBox,
   ],
   templateUrl: './shell.html',
   host: {
@@ -66,6 +68,7 @@ export class Shell {
     { initialValue: this.router.url },
   );
 
+  protected readonly canSearch = computed(() => this.auth.can(Permission.LIBRARY_READ));
   protected readonly sections = computed(() => visibleSections((p) => this.auth.can(p)));
   protected readonly section = computed(() => {
     const id = sectionOf(this.url());

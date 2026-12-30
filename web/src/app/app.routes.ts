@@ -9,9 +9,12 @@ const home = () => import('./pages/library/home').then((m) => m.Home);
 const homeList = () => import('./pages/library/home-list').then((m) => m.HomeList);
 const library = () => import('./pages/library/library').then((m) => m.Library);
 
+const search = () => import('./pages/search/search').then((m) => m.Search);
+
 /** The pages that exist, by the path the panel lists them at. */
 const BUILT: Record<string, Pick<Route, 'loadComponent' | 'data'>> = {
   '': { loadComponent: home },
+  search: { loadComponent: search },
   ...Object.fromEntries(
     (['continue', 'next-up', 'recent', 'favorites'] as const).map((view) => [
       `home/${view}`,

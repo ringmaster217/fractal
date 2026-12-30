@@ -93,13 +93,9 @@
     >
       <app-icon name="menu" />
     </button>
-    <a
-      routerLink="/search"
-      class="flex w-full max-w-80 items-center gap-2 rounded border border-line bg-panel px-2.5 py-1.5 text-xs text-muted hover:border-accent"
-    >
-      <app-icon name="search" [size]="13" />
-      Search…
-    </a>
+    @if (canSearch()) {
+      <app-search-box />
+    }
     <div class="flex-1"></div>
     @if (server.info(); as info) {
       <span class="font-mono text-[11px] text-muted max-sm:hidden">{{ info.version }}</span>

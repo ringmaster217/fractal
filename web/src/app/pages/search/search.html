@@ -1,0 +1,151 @@
+<div class="flex flex-col gap-4 p-5">
+  @if (!query()) {
+    <h1 class="text-base font-semibold">Search</h1>
+    <p class="text-muted">
+      Type in the box above to find movies, shows, episodes and people, and press Enter.
+    </p>
+    @if (recent.list().length) {
+      <section aria-labelledby="recent-heading">
+        <div class="mb-3 flex items-center gap-3">
+          <h2 id="recent-heading" class="group-label">Recent searches</h2>
+          <button type="button" class="btn btn-ghost" (click)="recent.clear()">Clear</button>
+        </div>
+        <ul class="flex flex-wrap gap-2">
+          @for (text of recent.list(); track text) {
+            <li>
+              <a
+                class="btn hover:border-accent"
+                routerLink="/search"
+                [queryParams]="{ q: text }"
+                (click)="recent.add(text)"
+              >
+                <app-icon name="search" [size]="12" />
+                {{ text }}
+              </a>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+  } @else {
+    <h1 class="text-base font-semibold">Results for “{{ query() }}”</h1>
+
+    @if (all.error()) {
+      <p class="field-error" role="alert">{{ all.error() }}</p>
+    } @else if (!all.value()) {
+      <p class="text-muted" role="status">Searching…</p>
+    } @else {
+      @if (corrected() !== null) {
+        <p class="text-muted" data-testid="corrected">
+          @if (corrected()) {
+            Showing results for <strong class="text-fg">{{ corrected() }}</strong>
+          } @else {
+            Showing close matches: nothing is spelt quite like that.
+          }
+        </p>
+      }
+      @if (all.value()!.queryInterpretation?.degraded) {
+        <p class="text-warn">The search index is still being built: results may be incomplete.</p>
+      }
+
+      <app-tabs
+        #types
+        label="Types of result"
+        [tabs]="tabs()"
+        [selected]="tab()"
+        (selectedChange)="choose($event)"
+      />
+
+      <div role="tabpanel" [id]="types.panelId(tab())" [attr.aria-labelledby]="types.tabId(tab())">
+        <div class="flex flex-col gap-6">
+          @if (typed.error()) {
+            <p class="field-error" role="alert">{{ typed.error() }}</p>
+          } @else if (tab() && !typed.value()) {
+            <p class="text-muted" role="status">Searching…</p>
+          } @else {
+            @for (section of sections(); track section.type) {
+              <section [attr.aria-label]="names[section.type].many">
+                @if (!tab()) {
+                  <div class="mb-2 flex items-center gap-3">
+                    <h2 class="group-label">{{ names[section.type].many }}</h2>
+                    @if (section.more) {
+                      <button type="button" class="btn btn-ghost" (click)="showAll(section.type)">
+                        Show all {{ section.more }}
+                      </button>
+                    }
+                  </div>
+                }
+                <ul class="card divide-y divide-line">
+                  @for (row of section.rows; track row.key) {
+                    <li class="flex items-center gap-3 px-3 py-2 hover:bg-card-hover">
+                      <a
+                        class="flex min-w-0 flex-1 items-center gap-3 rounded"
+                        [routerLink]="row.link"
+                        [queryParams]="row.queryParams ?? {}"
+                      >
+                        <app-image
+                          class="shrink-0 bg-panel"
+                          [class]="
+                            row.type === Type.EPISODE
+                              ? 'h-13 w-23 rounded-sm'
+                              : row.type === Type.PERSON
+                                ? 'size-12 rounded-full'
+                                : 'h-14 w-9 rounded-sm'
+                          "
+                          [image]="image(row.result)"
+                          alt=""
+                          [width]="row.type === Type.EPISODE ? 92 : 48"
+                        />
+                        <span class="min-w-0 flex-1">
+                          <span class="block truncate text-[13px] font-medium">
+                            <app-highlight [snippet]="row.titleSnippet" [text]="row.title" />
+                          </span>
+                          <span class="block truncate text-[11px] text-muted">
+                            @if (showName(row.showId)) {
+                              <span class="text-accent-fg">{{ showName(row.showId) }}</span> ·
+                            }
+                            {{ row.meta.join(' · ') }}
+                          </span>
+                          @if (row.snippet || row.snippetLabel) {
+                            <span class="line-clamp-2 text-[11px] text-muted">
+                              {{ row.snippetLabel }}<app-highlight [snippet]="row.snippet" />
+                            </span>
+                          }
+                        </span>
+                      </a>
+                      @if (row.target) {
+                        <button
+                          type="button"
+                          class="btn btn-icon shrink-0 rounded-full"
+                          [attr.aria-label]="'Play ' + row.title"
+                          (click)="play(row.target)"
+                        >
+                          <app-icon name="play" [size]="12" />
+                        </button>
+                      }
+                    </li>
+                  }
+                </ul>
+              </section>
+            } @empty {
+              <div class="py-10 text-center">
+                <p class="font-medium">No results for “{{ query() }}”</p>
+                <p class="text-muted">Try a different title, person or word.</p>
+              </div>
+            }
+            @if (tab() && typed.value()?.nextPageToken) {
+              <div class="flex flex-col items-center gap-2">
+                @if (moreError()) {
+                  <p class="field-error" role="alert">{{ moreError() }}</p>
+                }
+                <button type="button" class="btn" [disabled]="loadingMore()" (click)="loadMore()">
+                  {{ loadingMore() ? 'Loading…' : 'Load more' }}
+                </button>
+              </div>
+            }
+          }
+        </div>
+      </div>
+    }
+  }
+</div>
