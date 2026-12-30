@@ -11,8 +11,10 @@ import (
 
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	"github.com/ringmaster217/fractal/internal/auth"
+	"github.com/ringmaster217/fractal/internal/fsaccess"
 	"github.com/ringmaster217/fractal/internal/operation"
 	"github.com/ringmaster217/fractal/internal/settings"
+	"github.com/ringmaster217/fractal/internal/storage"
 	"github.com/ringmaster217/fractal/internal/store"
 	"github.com/ringmaster217/fractal/internal/transcode"
 )
@@ -37,6 +39,13 @@ type Options struct {
 	// such routes.
 	Settings *settings.Service
 	Profiles *transcode.Profiles
+	// Storage serves /v1/storageLocations and Filesystem /v1/filesystem:*. Nil:
+	// no such routes.
+	Storage    *storage.Service
+	Filesystem *fsaccess.FS
+	// FilesystemLimiter limits the filesystem methods per user. Nil: NewHandler
+	// makes one allowing bursts of 60 and 10 a second.
+	FilesystemLimiter *RateLimiter
 	// Replay remembers results by requestId. Nil: NewHandler makes one that keeps
 	// 10,000 results for 12 hours.
 	Replay *ReplayCache
@@ -63,6 +72,12 @@ func NewHandler(opts Options) http.Handler {
 		}
 		if opts.Profiles != nil {
 			registerTranscodeProfiles(rt, opts)
+		}
+		if opts.Storage != nil {
+			registerStorageLocations(rt, opts)
+		}
+		if opts.Filesystem != nil {
+			registerFilesystem(rt, opts)
 		}
 	}
 	return Root(opts, rt)

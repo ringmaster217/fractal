@@ -30,6 +30,7 @@ const (
 	PrefixPlaybackSession Prefix = "ps_"
 	PrefixExport          Prefix = "ex_"
 	PrefixImport          Prefix = "im_"
+	PrefixStorageLocation Prefix = "sl_"
 )
 
 // NewID makes a random ID of 80 bits after the prefix.

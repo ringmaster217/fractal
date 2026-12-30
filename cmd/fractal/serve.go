@@ -16,8 +16,11 @@ import (
 	"github.com/ringmaster217/fractal/internal/api"
 	"github.com/ringmaster217/fractal/internal/auth"
 	"github.com/ringmaster217/fractal/internal/config"
+	"github.com/ringmaster217/fractal/internal/fsaccess"
+	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
 	"github.com/ringmaster217/fractal/internal/operation"
 	"github.com/ringmaster217/fractal/internal/settings"
+	"github.com/ringmaster217/fractal/internal/storage"
 	"github.com/ringmaster217/fractal/internal/store"
 	"github.com/ringmaster217/fractal/internal/transcode"
 	"github.com/ringmaster217/fractal/internal/webui"
@@ -65,9 +68,19 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 	// The settings are created on the first start, with the seeded profiles.
 	settingsStarted := rd.Starting("settings")
 	cfgSvc := settings.New(db, settings.Options{
-		Log: log, Seed: transcode.SeedProfiles, Check: transcode.CheckDefaultProfiles,
+		Log: log, Seed: transcode.SeedProfiles, Check: checkSettings,
 	})
 	profiles := transcode.NewProfiles(db, transcode.ProfileOptions{Settings: cfgSvc})
+	// Two hooks are not wired yet, as what they read does not exist:
+	// fsaccess.Options.LibraryDirectories (libraries, task 12) and
+	// storage.Options.Usage (pending bytes, task 16; renditions, task 21).
+	var locations *storage.Service
+	fsys := fsaccess.New(fsaccess.Options{
+		Roots:            cfg.BrowseRoots,
+		StorageLocations: func(ctx context.Context) ([]fsaccess.StoragePath, error) { return locations.Paths(ctx) },
+	})
+	locations = storage.New(db, storage.Options{Settings: cfgSvc, FS: fsys, Log: log})
+	rd.Register(locations.Checks)
 
 	// No read or write timeout: media uploads and downloads can take a long
 	// time.
@@ -83,6 +96,8 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			Operations:     ops,
 			Settings:       cfgSvc,
 			Profiles:       profiles,
+			Storage:        locations,
+			Filesystem:     fsys,
 			Version:        version,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -108,10 +123,15 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			return
 		}
 		err := cfgSvc.Open(ctx)
+		if err == nil {
+			// Before the settings count as started, so that /v1 waits for the
+			// first probe of every storage location.
+			err = locations.Open(ctx)
+		}
 		settingsStarted(err)
 		if err != nil {
 			if ctx.Err() == nil {
-				migrateErr = fmt.Errorf("opening settings: %w", err)
+				migrateErr = fmt.Errorf("opening settings and storage: %w", err)
 				cancel()
 			}
 			return
@@ -126,6 +146,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 	err = serveUntil(ctx, srv, ln, shutdownGrace, log)
 	cancel()
 	wg.Wait()
+	locations.Close()
 	// The requests are over: stop the operations that are left, and record them,
 	// before the database closes.
 	closeCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
@@ -134,6 +155,14 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 		log.Warn("stopping operations", "error", err)
 	}
 	return errors.Join(migrateErr, err)
+}
+
+// checkSettings validates what the settings refer to in other tables.
+func checkSettings(ctx context.Context, q store.Querier, s *fractalv1.Settings) error {
+	if err := transcode.CheckDefaultProfiles(ctx, q, s); err != nil {
+		return err
+	}
+	return storage.CheckDefaultLocation(ctx, q, s)
 }
 
 // prepareDataDir creates dir if needed and checks that it can be written to.

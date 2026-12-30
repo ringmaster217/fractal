@@ -129,12 +129,12 @@ Unversioned paths, deliberately outside `/v1` because orchestrators are configur
 
 Every resource carries `id` instead of `name`.
 
-- **Opaque, type-prefixed, server-assigned:** movies (`m_`), shows (`tv_`), episodes (`ep_`), people (`p_`), jobs (`j_`), tasks (`t_`), users (`u_`), sessions (`s_`), API keys (`ak_`), subtitles (`sub_`), markers (`mk_`), workers (`w_`), leases (`l_`), operations (`op_`), playback sessions (`ps_`), exports (`ex_`), imports (`im_`).
+- **Opaque, type-prefixed, server-assigned:** movies (`m_`), shows (`tv_`), episodes (`ep_`), people (`p_`), jobs (`j_`), tasks (`t_`), storage locations (`sl_`), users (`u_`), sessions (`s_`), API keys (`ak_`), subtitles (`sub_`), markers (`mk_`), workers (`w_`), leases (`l_`), operations (`op_`), playback sessions (`ps_`), exports (`ex_`), imports (`im_`).
 - **Seasons:** the ID is the season number as a decimal string (`"0"` for specials).
 - **Images:** content-addressed hash of the bytes (`img_9f2a7c1e`), so identical images dedupe globally and every image URI is permanently cacheable.
 - **Watch states:** the ID *is* the watched item's ID (`m_7f3kq9`, `ep_2b91xc`). Deriving it removes an entire lookup from the hot path — a client that knows the item knows its watch-state address. A show's ID (`tv_bb01`) is also accepted, to hold its `favorite` flag and nothing else (§5.3).
 - **Transcripts:** singleton per item, no ID.
-- **Client-assignable via `?id=`:** libraries, storage locations, transcode profiles, worker pools, persistent workers. Makes configuration reproducible from a file.
+- **Client-assignable via `?id=`:** libraries, storage locations, transcode profiles, worker pools, persistent workers. Makes configuration reproducible from a file. For a storage location `?id=` is optional: without it the server assigns an `sl_` ID.
 
 IDs match `^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$` and are immutable. `me` is reserved in `users`; `-` is the AIP-159 wildcard everywhere. `trickplay`, `transcript`, and `subtitles` are reserved in `transcodeProfiles`, because a profile ID names a directory and a delivery path beside them (§10.1). So is any profile ID ending in `-a` and digits, such as `aac-a1`: audio is stored in `{profile}-a{streamIndex}/`, where it would share a directory with stream 1 of `aac`. Both rules ignore case, and no two profile IDs may differ only in case (`HD` beside `hd` is `ALREADY_EXISTS`), because directories collide on a case-insensitive filesystem. Lookups of a profile still match its ID exactly.
 
@@ -1835,7 +1835,7 @@ message Settings {
 
 **Unset means default.** Proto3 cannot tell an unset field from zero, and a masked field that the body leaves out is reset (§2.1). So when an update replaces a sub-message, each number, duration, enum and list in it that the body leaves unset takes its default, where the default is not zero: `updateMask=playback` with only `maxConcurrentStreamsTotal` keeps the session timeouts. Zero stays zero where it means something: the caps (0 = unlimited), `scanInterval` (0 = no periodic scan), `maxLeaseExtensions` and `imageCache.maxSizeBytes`. Booleans cannot be normalised and become `false`, so a client changes a flag by masking the leaf (`updateMask=trickplay.enabled`), as §13 does. A negative number is `INVALID_ARGUMENT`, except in `auth`, where a value of 0 or less means the default (§7.6).
 
-**Validation.** Each number and duration has a range; a value outside it is `INVALID_ARGUMENT` naming the field (`settings.transcoding.segmentDuration`), and nothing is written. Details that matter to a client: `transcoding.defaultProfileIds` must name existing `VIDEO` profiles and `defaultAudioProfileIds` existing `AUDIO` profiles, each without duplicates; `defaultStorageLocationId` is required when the placement policy is `FIXED`; `hardwareAcceleration` with a `mode` other than `DISABLED` needs `hardwareDecode` or `hardwareEncode` on, since otherwise no hardware would be used; subtitle sidecar extensions are among `.srt`, `.vtt`, `.ass` and `.ssa`; `imageCache.path` is empty or a clean absolute path. `validateOnly` validates fully and writes nothing. A stale `etag` is `ABORTED`, and an update that changes nothing leaves the `etag` as it was.
+**Validation.** Each number and duration has a range; a value outside it is `INVALID_ARGUMENT` naming the field (`settings.transcoding.segmentDuration`), and nothing is written. Details that matter to a client: `transcoding.defaultProfileIds` must name existing `VIDEO` profiles and `defaultAudioProfileIds` existing `AUDIO` profiles, each without duplicates; `defaultStorageLocationId` is required when the placement policy is `FIXED` and, when set, must name an existing storage location (deleting that location clears it, §7.8); `hardwareAcceleration` with a `mode` other than `DISABLED` needs `hardwareDecode` or `hardwareEncode` on, since otherwise no hardware would be used; subtitle sidecar extensions are among `.srt`, `.vtt`, `.ass` and `.ssa`; `imageCache.path` is empty or a clean absolute path. `validateOnly` validates fully and writes nothing. A stale `etag` is `ABORTED`, and an update that changes nothing leaves the `etag` as it was.
 
 **The TMDB key.** `tmdbApiKey` is accepted in an update and never returned or logged: responses carry `tmdbApiKeySet` and `tmdbApiKeyHint` instead. It is 1 to 1024 printable ASCII characters, or empty (with the field in the mask) to remove it. It is stored in plain text, apart from the rest of the settings, because the server has to send it to TMDB; an export (§7.10) must leave it out.
 
@@ -2237,6 +2237,27 @@ Two more output-only fields exist to support automatic placement (§7.2.2): `pen
 
 `state` is `OK`, `DEGRADED` (reachable but reporting errors — repeated write failures, for instance), or `UNREACHABLE`. Only `OK` locations are placement-eligible (§7.2.2); `DEGRADED` and `UNREACHABLE` remain visible and their existing renditions remain servable, but the scheduler stops sending them new work.
 
+`used_bytes` is the total size of the renditions stored in the location and `rendition_count` how many there are; how full the disk is follows from `capacity_bytes` and `available_bytes`. The storage location methods need `SERVER_MANAGE`. `ListStorageLocations` filters and sorts by `id` (the default), `displayName`, `path`, `enabled`, `isDefault`, `reservedBytes`, `createTime` and `updateTime`. `reserved_bytes` is not negative, and a blank `display_name` becomes the ID.
+
+**The path.** It must be an existing directory inside the browse roots (§7.9.1) that the server can read and write, so with no browse roots no location can be created. The server stores and returns its canonical form, with symlinks resolved. Creating a location, or changing its path, is refused as follows; `validateOnly` applies the same rules and writes nothing.
+
+| Path | Error |
+|---|---|
+| empty, relative, missing or not a directory | `INVALID_ARGUMENT` on `storageLocation.path` |
+| outside the browse roots | `PERMISSION_DENIED` |
+| not readable or writable | `FAILED_PRECONDITION` |
+| a library directory, inside one, or containing one | `FAILED_PRECONDITION`, violation `NESTED_UNDER_LIBRARY` or `CONTAINS_LIBRARY` |
+| the directory of another location | `ALREADY_EXISTS` |
+| inside another location, or containing one | `FAILED_PRECONDITION`, violation `OVERLAPS_STORAGE_LOCATION` |
+
+**The marker.** An unmounted drive leaves an empty, writable mount point, which output would silently fill. The server writes `{path}/.fractal-storage`, holding the location's ID, and a directory without it is `UNREACHABLE`. It is written only when a location is created, when its path changes, and on a **re-adopt**: an update whose `updateMask` is exactly `path`, which checks and marks the directory even if the path is unchanged. No other update looks at or writes to the disk unless it names a different path, so a location whose drive is gone can still be disabled. A path change leaves the old directory as it is.
+
+**State.** The server probes every location, disabled ones too, at start, every 30 seconds and after writing its marker. A directory that is missing, lacks its marker or does not answer is `UNREACHABLE`, and nothing is written to it. One that has its marker but refuses a test write is `DEGRADED`; a full disk is not (it is a matter of capacity). Otherwise it is `OK`.
+
+**The default.** At most one location has `is_default`. Setting it clears it on the previous one, which changes that one's `etag`. The server never picks one itself.
+
+**Delete.** A location that holds renditions, or that the settings name as the default under the `FIXED` placement policy, is `FAILED_PRECONDITION` (violation `STORAGE_LOCATION_IN_USE` or `DEFAULT_STORAGE_LOCATION`). Under another policy the settings' `defaultStorageLocationId` is cleared. The server removes its marker file and nothing else in the directory.
+
 ```proto
 message StorageLocation {
   enum State {
@@ -2405,6 +2426,31 @@ The video profiles use `libx264`, preset `medium`, profile `high`, pixel format 
 
 `:complete` returns candidates plus a `commonPrefix` for shell-style tab completion. `:validate` takes `purpose` in `LIBRARY`, `STORAGE_LOCATION`, `IMAGE_CACHE`, and returns `exists`, `isDirectory`, `readable`, `writable`, `totalBytes`, `availableBytes`, a `suitability` of `OK`/`WARNING`/`ERROR`, and structured `issues` — including `NESTED_UNDER_LIBRARY`, which catches the genuinely destructive mistake of pointing transcoded output inside a scanned library and creating a scanner feedback loop.
 
+A missing path is a `200` with `exists: false`, and validating writes nothing. `suitability` is the worst severity among the issues, `OK` if there are none:
+
+| Code | Severity | When |
+|---|---|---|
+| `NOT_FOUND` | `ERROR` | the path does not exist |
+| `NOT_A_DIRECTORY` | `ERROR` | |
+| `NOT_READABLE` | `ERROR` | |
+| `NOT_WRITABLE` | `ERROR` | `STORAGE_LOCATION`, `IMAGE_CACHE` |
+| `NESTED_UNDER_LIBRARY` | `ERROR` | those two purposes: the path is a library directory or inside one |
+| `CONTAINS_LIBRARY` | `ERROR` | those two purposes: a library directory is inside the path |
+| `NESTED_UNDER_STORAGE_LOCATION` | `ERROR` | `LIBRARY`: the path is a storage location or inside one |
+| `CONTAINS_STORAGE_LOCATION` | `ERROR` | `LIBRARY`: a storage location is inside the path |
+| `ALREADY_STORAGE_LOCATION` | `WARNING` | `STORAGE_LOCATION`: the directory of a location, as when an edit form validates its own path |
+| `OVERLAPS_STORAGE_LOCATION` | `ERROR` for `STORAGE_LOCATION`, `WARNING` for `IMAGE_CACHE` | inside a storage location or containing one |
+
+All four need `SERVER_MANAGE`. `path` and `prefix` are absolute UTF-8 paths of at most 4096 bytes. A filesystem that does not answer in time (a dead network mount) is `UNAVAILABLE`, not an empty or missing result.
+
+**Resolution.** A path is resolved one component at a time, as the operating system would: `..` goes up from where a symlink leads, not from the link. Nothing is looked at outside the browse roots and the directories leading to them, and a path that needs anything else is refused, so a name outside the roots that points into one is refused too. A root that is itself a symlink works by its configured and by its real path.
+
+**Browse.** `path` in the response is canonical and `parentPath` is its parent, or `""` at a root. A missing directory is `NOT_FOUND`, something that is not a directory `INVALID_ARGUMENT`, and a directory the server cannot read `FAILED_PRECONDITION`. Without `includeFiles` only directories are listed; without `includeHidden`, names starting with `.` are left out, as are names that are not UTF-8. `totalSize` counts the entries after that. A link is listed with the `type` of its target, and sorts with it. A link that leaves the roots is listed even without `includeFiles`, as `OTHER`, not readable and with nothing about its target; a link that leads nowhere (a loop, a missing target) is `OTHER` and listed only with `includeFiles`. A link that does not answer in time, or that the request has stopped waiting for, is also listed even without `includeFiles`, as `OTHER` and not readable, since its type is unknown. A directory with more than 100,000 entries is `FAILED_PRECONDITION`. `childDirectoryCount` is `-1` for a directory with more than 1,000 entries, and once a request has examined 20,000 entries counting. Entries that do not answer are listed as unreadable rather than failing the request.
+
+**Complete.** `prefix` is split after its last `/` into a directory and the start of a name, matched case-sensitively; hidden names match only a start beginning with `.`. A missing or unreadable directory gives no candidates, but one with more than 100,000 entries is `FAILED_PRECONDITION`, as in Browse. A candidate's `path` extends what was sent, and its `childDirectoryCount` is `-1`. `limit` is 20 by default and at most 100; `commonPrefix` is what all matches share, not just those returned, with a trailing `/` when the only match is a directory, and is `prefix` when nothing matches.
+
+**ListRoots** has one entry per configured root, under its configured path. A root that is missing or does not answer is `OTHER` and not readable.
+
 ```proto
 message FilesystemEntry {
   enum Type {
@@ -2469,7 +2515,7 @@ This is a remote directory-listing primitive and the most dangerous endpoint fam
 3. **Canonicalise, then authorise.** Resolve `..`, symlinks, and relative components to a real path *first*, then check containment. Checking the raw string is the classic traversal bug.
 4. **Symlinks are not followed out of a root**; they are listed with `readable: false` and cannot be descended.
 5. **Never return file contents.**
-6. **Rate limited independently** of the general API limit.
+6. **Rate limited independently** of the general API limit: per user (an API key counts as its user), bursts of 60 refilled at 10 a second, over the four methods together. Beyond it, `RESOURCE_EXHAUSTED` with `Retry-After`.
 7. **Bounded work.** Large directories paginate; `child_directory_count` is capped and returns `-1` past the cap.
 8. **Errors do not leak existence.** Paths outside the roots return `PERMISSION_DENIED` whether or not they exist.
 
@@ -2591,6 +2637,8 @@ GET /v1/health   → detailed component report      (SERVER_MANAGE)
   { "name": "migrations", "status": "RUNNING", "detail": "3 of 5" },
   { "name": "storage:ssd-cache", "status": "OK", "availableBytes": "412000000000" } ] }
 ```
+
+There is one `storage:{id}` check for each enabled storage location, from its `state` (§7.8): `OK` is `OK`, `DEGRADED` is `DEGRADED`, `UNREACHABLE` is `FAILED`, so that one unmounted drive makes the server unready, and one not yet probed is `RUNNING`. `availableBytes` is given when the location is reachable, and never a path or an error.
 
 While the database is migrating, and then while the operations that the last stop interrupted are being recovered (§2.15; an `operations` check reported as `RUNNING`), `/v1` methods answer `503`. A `DEGRADED` component still counts as ready. Components other than the database and its migrations are listed only once the migrations are done. A migration that fails stops the server.
 

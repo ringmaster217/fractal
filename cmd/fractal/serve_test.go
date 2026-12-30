@@ -166,6 +166,71 @@ func TestServeSeededProfileNotRecreated(t *testing.T) {
 	}
 }
 
+// A storage location is probed again on each start, and /readyz lists it: an
+// unmounted drive makes the server unready while /v1 keeps working.
+func TestServeStorageLocations(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{Listen: "127.0.0.1:0", DataDir: filepath.Join(t.TempDir(), "data"), BrowseRoots: []string{root}}
+
+	url, stop := startServer(t, cfg)
+	waitReady(t, url)
+	token := setupOwner(t, url)
+	body, err := send(t, "POST", url+"/v1/storageLocations?id=disk", token, `{"path":"`+root+`","enabled":true}`)
+	if err != nil || !strings.Contains(body, `"state":"OK"`) {
+		t.Fatalf("POST = %q, %v", body, err)
+	}
+	body, err = send(t, "GET", url+"/v1/filesystem:listRoots", token, "")
+	if err != nil || !strings.Contains(body, root) {
+		t.Errorf("listRoots = %q, %v", body, err)
+	}
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+
+	url, stop = startServer(t, cfg)
+	waitReady(t, url)
+	body, err = get(t.Context(), url+"/readyz")
+	if err != nil || !strings.Contains(body, `"storage:disk"`) {
+		t.Errorf("GET /readyz = %q, %v", body, err)
+	}
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Remove(filepath.Join(root, ".fractal-storage")); err != nil {
+		t.Fatal(err)
+	}
+	url, stop = startServer(t, cfg)
+	// /v1 answers 503 until the first probe is over.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		body, err = send(t, "GET", url+"/v1/storageLocations/disk", token, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(body, `"state":"UNREACHABLE"`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("GET disk = %q", body)
+		}
+	}
+	res, err := send(t, "GET", url+"/readyz", "", "")
+	var report struct {
+		Ready  bool
+		Checks []struct{ Name, Status string }
+	}
+	if err != nil || json.Unmarshal([]byte(res), &report) != nil || report.Ready ||
+		!slices.Contains(report.Checks, struct{ Name, Status string }{"storage:disk", "FAILED"}) || strings.Contains(res, root) {
+		t.Errorf("GET /readyz = %q, %v", res, err)
+	}
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // startServer runs serve on cfg until the test ends or stop is called. It returns
 // the server's URL and a stop function that waits for serve to return.
 func startServer(t *testing.T, cfg config.Config) (url string, stop func() error) {
