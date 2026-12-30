@@ -350,15 +350,21 @@ func (s *Service) apply(ctx context.Context, st *scanState, p probed, existing m
 	}
 	var itemID string
 	added := false
-	err = s.db.Write(ctx, func(tx *sql.Tx) error {
+	var after func(context.Context)
+	err = s.db.Write(ctx, func(tx *sql.Tx) (err error) {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM unreadable_files WHERE library_id = ? AND file_path = ?", libraryID, f.path); err != nil {
 			return err
 		}
+		// What follows is told of the item however it was found.
+		defer func() {
+			if err == nil && itemID != "" {
+				after, err = tell(ctx, tx, s.changed, []string{itemID})
+			}
+		}()
 		if item, ok := existing[f.path]; ok {
 			itemID, added = item.id, item.missing
 			return updateItem(ctx, tx, item.id, row)
 		}
-		var err error
 		if st.library.ContentType == fractalv1.Library_MOVIES {
 			itemID, err = addMovie(ctx, tx, row, ParseMovie(f.rel))
 		} else {
@@ -376,6 +382,9 @@ func (s *Service) apply(ctx context.Context, st *scanState, p probed, existing m
 			return apierr.Aborted("the library was deleted")
 		}
 		return err
+	}
+	if after != nil {
+		after(ctx)
 	}
 	if added {
 		st.progress(func(m *fractalv1.ScanLibraryMetadata) { m.ItemsAdded++ })
@@ -434,18 +443,26 @@ func (s *Service) setMissing(ctx context.Context, ids []string, missing bool) er
 	}
 	now := s.now().UnixMicro()
 	var since any
+	hooks := s.changed
 	if missing {
-		since = now
+		since, hooks = now, s.missing
 	}
-	return s.db.Write(ctx, func(tx *sql.Tx) error {
+	var after func(context.Context)
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		for _, id := range ids {
 			if _, err := tx.ExecContext(ctx, "UPDATE items SET missing_since = ?, revision = revision + 1, update_time = ? WHERE id = ?",
 				since, now, id); err != nil {
 				return err
 			}
 		}
-		return nil
+		var err error
+		after, err = tell(ctx, tx, hooks, ids)
+		return err
 	})
+	if err == nil {
+		after(ctx)
+	}
+	return err
 }
 
 // itemRow is what the items table holds of a probed file.

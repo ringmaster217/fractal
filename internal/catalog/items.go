@@ -178,22 +178,25 @@ func CheckEpisode(ctx context.Context, q store.Querier, v Viewer, showID, season
 	return err
 }
 
-// DeletingFunc is told, in the transaction that deletes them, which items are
-// going. What it returns, if not nil, runs after the commit.
-type DeletingFunc func(ctx context.Context, tx *sql.Tx, itemIDs []string) (after func(context.Context), err error)
+// ItemsFunc is told, in the transaction that does it, what happens to items.
+// What it returns, if not nil, runs after the commit.
+type ItemsFunc func(ctx context.Context, tx *sql.Tx, itemIDs []string) (after func(context.Context), err error)
 
-// OnDeleting registers fn. Call it before the service is used.
-func (s *Service) OnDeleting(fn DeletingFunc) { s.deleting = append(s.deleting, fn) }
+// OnDeleting registers fn for items being deleted. Call it, OnMissing and
+// OnFileChanged before the service is used.
+func (s *Service) OnDeleting(fn ItemsFunc) { s.deleting = append(s.deleting, fn) }
 
-// deleteItems removes the items that a query selects, telling the hooks. Run
-// what it returns after the commit.
-func (s *Service) deleteItems(ctx context.Context, tx *sql.Tx, query string, args ...any) (func(context.Context), error) {
-	ids, err := collect(ctx, tx, query, args, scanID)
-	if err != nil {
-		return nil, err
-	}
+// OnMissing registers fn for items whose files have gone.
+func (s *Service) OnMissing(fn ItemsFunc) { s.missing = append(s.missing, fn) }
+
+// OnFileChanged registers fn for items whose files were probed again or came
+// back.
+func (s *Service) OnFileChanged(fn ItemsFunc) { s.changed = append(s.changed, fn) }
+
+// tell runs hooks, and returns what is to run after the commit.
+func tell(ctx context.Context, tx *sql.Tx, hooks []ItemsFunc, ids []string) (func(context.Context), error) {
 	var afters []func(context.Context)
-	for _, fn := range s.deleting {
+	for _, fn := range hooks {
 		after, err := fn(ctx, tx, ids)
 		if err != nil {
 			return nil, err
@@ -202,14 +205,28 @@ func (s *Service) deleteItems(ctx context.Context, tx *sql.Tx, query string, arg
 			afters = append(afters, after)
 		}
 	}
-	if err := exec(ctx, tx, "DELETE FROM items WHERE id IN (SELECT value FROM json_each(?))", jsonList(ids)); err != nil {
-		return nil, err
-	}
 	return func(ctx context.Context) {
 		for _, after := range afters {
 			after(ctx)
 		}
 	}, nil
+}
+
+// deleteItems removes the items that a query selects, telling the hooks. Run
+// what it returns after the commit.
+func (s *Service) deleteItems(ctx context.Context, tx *sql.Tx, query string, args ...any) (func(context.Context), error) {
+	ids, err := collect(ctx, tx, query, args, scanID)
+	if err != nil {
+		return nil, err
+	}
+	after, err := tell(ctx, tx, s.deleting, ids)
+	if err != nil {
+		return nil, err
+	}
+	if err := exec(ctx, tx, "DELETE FROM items WHERE id IN (SELECT value FROM json_each(?))", jsonList(ids)); err != nil {
+		return nil, err
+	}
+	return after, nil
 }
 
 // ItemsChanged announces items whose playback information changed.

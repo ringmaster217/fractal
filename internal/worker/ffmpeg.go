@@ -29,11 +29,12 @@ func (j *Job) Command(ctx context.Context, program string, args ...string) *exec
 	return cmd
 }
 
-// RunFFmpeg runs ffmpeg, following its progress against the length of what it
-// reads. args do not include the program or the progress options.
-func (j *Job) RunFFmpeg(ctx context.Context, total time.Duration, args ...string) error {
+// RunFFmpeg runs ffmpeg in dir, following its progress against the length of
+// what it reads. args do not include the program or the progress options.
+func (j *Job) RunFFmpeg(ctx context.Context, dir string, total time.Duration, args ...string) error {
 	cmd := j.Command(ctx, j.Tools.FFmpeg,
 		append([]string{"-hide_banner", "-nostdin", "-loglevel", "warning", "-nostats", "-progress", "pipe:1"}, args...)...)
+	cmd.Dir = dir
 	j.Logf("$ ffmpeg %s", strings.Join(args, " "))
 	out, err := cmd.StdoutPipe()
 	if err != nil {

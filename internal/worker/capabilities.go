@@ -68,6 +68,21 @@ type DetectOptions struct {
 	VAAPIDevice string
 }
 
+// listEncoders names the encoders an ffmpeg has.
+func listEncoders(ctx context.Context, ffmpeg string) ([]string, error) {
+	listed, err := output(ctx, ffmpeg, "-hide_banner", "-encoders")
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, line := range strings.Split(listed, "\n") {
+		if fields := strings.Fields(line); len(fields) > 1 {
+			names = append(names, fields[1])
+		}
+	}
+	return names, nil
+}
+
 // Detect finds what this machine can do. Which kinds of task the worker takes
 // is added by Supports, from the handlers it has.
 func Detect(ctx context.Context, opts DetectOptions) *fractalv1.WorkerCapabilities {
@@ -80,23 +95,17 @@ func Detect(ctx context.Context, opts DetectOptions) *fractalv1.WorkerCapabiliti
 			c.FfmpegVersion = fields[2]
 		}
 	}
-	listed, err := output(ctx, opts.Tools.FFmpeg, "-hide_banner", "-encoders")
+	present, err := listEncoders(ctx, opts.Tools.FFmpeg)
 	if err != nil {
 		return c
 	}
-	present := map[string]bool{}
-	for _, line := range strings.Split(listed, "\n") {
-		if fields := strings.Fields(line); len(fields) > 1 {
-			present[fields[1]] = true
-		}
-	}
 	for _, e := range softwareEncoders {
-		if present[e] {
+		if slices.Contains(present, e) {
 			c.VideoEncoders = append(c.VideoEncoders, e)
 		}
 	}
 	for _, e := range audioEncoders {
-		if present[e] {
+		if slices.Contains(present, e) {
 			c.AudioEncoders = append(c.AudioEncoders, e)
 		}
 	}
@@ -110,7 +119,7 @@ func Detect(ctx context.Context, opts DetectOptions) *fractalv1.WorkerCapabiliti
 		accelerator := &fractalv1.Accelerator{Backend: hw.backend}
 		for _, codec := range []string{"h264", "hevc", "av1"} {
 			encoder := codec + hw.suffix
-			if present[encoder] && tryEncode(ctx, opts.Tools.FFmpeg, hw, encoder) {
+			if slices.Contains(present, encoder) && tryEncode(ctx, opts.Tools.FFmpeg, hw, encoder) {
 				c.VideoEncoders = append(c.VideoEncoders, encoder)
 				accelerator.EncodeCodecs = append(accelerator.EncodeCodecs, codec)
 			}

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -343,7 +344,19 @@ type FanOut struct {
 
 // covered reports whether what a task would make is there or on its way.
 func covered(ctx context.Context, tx *sql.Tx, itemID string, t plannedTask) (bool, error) {
-	// Task 21 of plan.md counts renditions rather than succeeded tasks.
+	if t.typ == fractalv1.TranscodeTask_RENDITION || t.typ == fractalv1.TranscodeTask_AUDIO_RENDITION {
+		have, err := renditionsOf(ctx, tx, itemID)
+		if err != nil {
+			return false, err
+		}
+		if slices.ContainsFunc(have, func(r rendition) bool { return r.profileID == t.profileID && r.stream == t.stream && !r.stale }) {
+			return true, nil
+		}
+		return exists(ctx, tx, `SELECT 1 FROM transcode_tasks t JOIN transcode_jobs j ON j.id = t.job_id
+			WHERE j.item_id = ? AND t.type = ? AND t.profile_id = ? AND t.stream_index = ? AND t.state IN (1, 2, 3)`,
+			itemID, int32(t.typ), t.profileID, t.stream)
+	}
+	// Tasks 31, 32 and 34 of plan.md look at what these leave behind.
 	return exists(ctx, tx, `SELECT 1 FROM transcode_tasks t JOIN transcode_jobs j ON j.id = t.job_id
 		WHERE j.item_id = ? AND t.type = ? AND t.profile_id = ? AND t.stream_index = ? AND t.state IN (1, 2, 3, 4)`,
 		itemID, int32(t.typ), t.profileID, t.stream)

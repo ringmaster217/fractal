@@ -142,7 +142,7 @@ func TestTaskFiles(t *testing.T) {
 	e.errStatus(e.get("/v1/transcodeJobs/j_nope/tasks/t_nope/log", e.token), 404, "NOT_FOUND")
 
 	// A worker that lost its lease gets nowhere, and what it staged goes.
-	e.status(e.post(leasePath(l, "complete"), w.WorkerToken, completion(l)), 200)
+	e.status(e.post(leasePath(l, "complete"), w.WorkerToken, completion(l, 2)), 200)
 	e.errStatus(upload("init.mp4", "x"), 409, "ABORTED")
 	l = e.leaseTask(w, `{}`)[0]
 	base = "/v1/transcodeJobs/" + job.Id + "/tasks/" + l.TaskId

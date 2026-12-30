@@ -177,8 +177,13 @@ func fillMovies(ctx context.Context, q store.Querier, view fractalv1.CatalogView
 	if err != nil {
 		return err
 	}
+	playback := make(map[string]*fractalv1.PlaybackInfo, len(movies))
 	for _, m := range movies {
 		m.Images = sets[m.Id]
+		playback[m.Id] = m.Playback
+	}
+	if err := fillPlayback(ctx, q, "/v1/movies/", playback); err != nil {
+		return err
 	}
 	if !full(view) {
 		return nil

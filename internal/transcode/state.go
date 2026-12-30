@@ -7,7 +7,6 @@ package transcode
 import (
 	"context"
 	"database/sql"
-	"slices"
 
 	"github.com/ringmaster217/fractal/internal/catalog"
 	"github.com/ringmaster217/fractal/internal/events"
@@ -140,32 +139,6 @@ func (j *Jobs) recompute(ctx context.Context, tx *sql.Tx, jobID string, c *chang
 	return refreshPlayback(ctx, tx, itemID, c)
 }
 
-// refreshPlayback keeps PlaybackInfo.state of an item: TRANSCODING while a
-// worker has one of its renditions. Task 21 of plan.md adds what the finished
-// renditions say.
-func refreshPlayback(ctx context.Context, tx *sql.Tx, itemID string, c *changes) error {
-	busy, err := exists(ctx, tx, `SELECT 1 FROM transcode_tasks t JOIN transcode_jobs j ON j.id = t.job_id
-		WHERE j.item_id = ? AND t.type IN (1, 3) AND t.state IN (2, 3)`, itemID)
-	if err != nil {
-		return err
-	}
-	state := fractalv1.PlaybackInfo_NOT_TRANSCODED
-	if busy {
-		state = fractalv1.PlaybackInfo_TRANSCODING
-	}
-	res, err := tx.ExecContext(ctx, "UPDATE items SET playback_state = ? WHERE id = ? AND playback_state != ?",
-		int32(state), itemID, int32(state))
-	if err != nil {
-		return err
-	}
-	if n, err := res.RowsAffected(); err != nil {
-		return err
-	} else if n > 0 && !slices.Contains(c.items, itemID) {
-		c.items = append(c.items, itemID)
-	}
-	return nil
-}
-
 // publish announces what a committed transaction changed.
 func (j *Jobs) publish(ctx context.Context, c *changes) {
 	ctx = context.WithoutCancel(ctx)
@@ -213,26 +186,4 @@ func (j *Jobs) publish(ctx context.Context, c *changes) {
 			ResourceType: "TranscodeJob", ResourceID: id, LibraryID: libraryID, Payload: job,
 		})
 	}
-}
-
-// ItemsDeleting is a catalog.DeletingFunc: the jobs of an item go with it.
-func (j *Jobs) ItemsDeleting(ctx context.Context, tx *sql.Tx, itemIDs []string) (func(context.Context), error) {
-	ids, err := jsonOf(itemIDs)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := tx.QueryContext(ctx, "SELECT id, library_id FROM transcode_jobs WHERE item_id IN (SELECT value FROM json_each(?))", ids)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	c := &changes{}
-	for rows.Next() {
-		var d deletedJob
-		if err := rows.Scan(&d.id, &d.libraryID); err != nil {
-			return nil, err
-		}
-		c.deleted = append(c.deleted, d)
-	}
-	return func(ctx context.Context) { j.publish(ctx, c) }, rows.Err()
 }

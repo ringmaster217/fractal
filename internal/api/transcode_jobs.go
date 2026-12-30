@@ -18,7 +18,8 @@ import (
 
 // registerTranscodeJobs registers the job and task methods (#149-#161) and
 // TranscodeMovie, TranscodeMovies, TranscodeTvShow, TranscodeSeason,
-// TranscodeEpisode and Transcribe (#162, #163).
+// TranscodeEpisode and Transcribe (#162, #163), and also DeleteMovieRenditions
+// and DeleteEpisodeRenditions (#68, #85).
 func registerTranscodeJobs(rt *Router, opts Options) {
 	jobs := opts.Jobs
 	manage := Require(opts.Auth, fractalv1.Permission_TRANSCODE_MANAGE)
@@ -207,4 +208,25 @@ func registerTranscodeJobs(rt *Router, opts Options) {
 			f.Common.IncludeMarkerDetection, f.Common.TranscriptionOverride = req.IncludeMarkerDetection, req.TranscriptionOverride
 			return jobs.TranscodeMany(r.Context(), viewer(r), userID(r), f)
 		})))
+
+	// DeleteMovieRenditions (#68) and DeleteEpisodeRenditions (#85).
+	remove := Require(opts.Auth, fractalv1.Permission_MEDIA_DELETE)
+	deleteRenditions := func(pattern, param string, check func(*http.Request, string) func(*sql.Tx) error) {
+		rt.Handle("POST", pattern+":deleteRenditions", remove(Unary(WholeBody,
+			func(r *http.Request, req *fractalv1.DeleteRenditionsRequest) (*fractalv1.DeleteRenditionsResponse, error) {
+				id := r.PathValue(param)
+				return jobs.DeleteRenditions(r.Context(), viewer(r), id, check(r, id), req.ProfileIds)
+			})))
+	}
+	deleteRenditions(moviePath, "movie", movie)
+	deleteRenditions(episodePath, "episode", func(r *http.Request, _ string) func(*sql.Tx) error { return episode(r) })
+	deleteRenditions("/v1/episodes/{episode}", "episode", func(r *http.Request, id string) func(*sql.Tx) error {
+		return func(tx *sql.Tx) error {
+			item, err := catalog.LoadItem(r.Context(), tx, viewer(r), id)
+			if err == nil && item.Movie {
+				return apierr.NotFound("episode %q not found", id)
+			}
+			return err
+		}
+	})
 }

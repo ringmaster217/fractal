@@ -579,10 +579,7 @@ func (w *Workers) taskOf(ctx context.Context, q store.Querier, h held) (*fractal
 func (w *Workers) Complete(ctx context.Context, workerID, leaseID string, req *fractalv1.CompleteLeaseRequest,
 ) (out *fractalv1.TranscodeTask, err error) {
 	result, typ, field := outputOf(req)
-	encoded, err := protojson.Marshal(result)
-	if err != nil {
-		return nil, apierr.Internal(err)
-	}
+	var replaced []outputDir
 	err = w.withLease(ctx, workerID, leaseID, func(tx *sql.Tx, h held, c *changes) error {
 		var (
 			taskType, leased, media, size int64
@@ -607,6 +604,28 @@ func (w *Workers) Complete(ctx context.Context, workerID, leaseID string, req *f
 			size = progress.OutputSizeBytes
 		}
 		now := w.now()
+		if typ == fractalv1.TranscodeTask_RENDITION || typ == fractalv1.TranscodeTask_AUDIO_RENDITION {
+			info, old, err := w.storeRendition(ctx, tx, h, leaseID, req)
+			if err != nil {
+				return err
+			}
+			replaced = old
+			switch info := info.(type) {
+			case *fractalv1.VideoRendition:
+				result.RenditionOutput = info
+			case *fractalv1.AudioRendition:
+				result.AudioRenditionOutput = info
+			}
+			var itemID string
+			if err := tx.QueryRowContext(ctx, "SELECT item_id FROM transcode_jobs WHERE id = ?", h.job).Scan(&itemID); err != nil {
+				return err
+			}
+			c.item(itemID)
+		}
+		encoded, err := protojson.Marshal(result)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE transcode_tasks SET state = 4, result = ?, error = NULL, lease_id = '',
 			lease_expire_time = NULL, progress_percent = 100, end_time = ?, update_time = ? WHERE id = ?`,
 			string(encoded), now.UnixMicro(), now.UnixMicro(), h.id); err != nil {
@@ -629,6 +648,7 @@ func (w *Workers) Complete(ctx context.Context, workerID, leaseID string, req *f
 	if err != nil {
 		return nil, err
 	}
+	w.jobs.removeOutput(ctx, replaced)
 	return out, nil
 }
 

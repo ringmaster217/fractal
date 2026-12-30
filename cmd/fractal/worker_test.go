@@ -103,23 +103,17 @@ func eventually(t *testing.T, within time.Duration, what string, done func() boo
 	}
 }
 
-// startWorkerServer runs a server with a storage location and two movies.
-func startWorkerServer(t *testing.T) *workerServer {
+// startWorkerServer runs a server with a storage location and the movies that
+// makeMedia puts in a directory.
+func startWorkerServer(t *testing.T, count int, makeMedia func(dir string)) *workerServer {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	media, output := filepath.Join(root, "media"), filepath.Join(root, "output")
-	clip := filepath.Join(media, "First (2000).mkv")
-	mediatest.Clip(t, clip, mediatest.Options{})
-	mediatest.Copy(t, clip, filepath.Join(media, "Second (2001).mkv"))
-	mediatest.Copy(t, clip, filepath.Join(media, "Third (2002).mkv"))
+	makeMedia(media)
 	if err := os.MkdirAll(output, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	info, err := os.Stat(clip)
-	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -134,7 +128,7 @@ func startWorkerServer(t *testing.T) *workerServer {
 		}
 	})
 	waitReady(t, url)
-	s := &workerServer{t: t, url: url, token: setupOwner(t, url), output: output, sourceBytes: info.Size()}
+	s := &workerServer{t: t, url: url, token: setupOwner(t, url), output: output}
 	s.call("PATCH", "/v1/settings?updateMask=workers.heartbeatInterval,workers.leaseDuration",
 		`{"workers":{"heartbeatInterval":"1s","leaseDuration":"10s"}}`, nil)
 	s.call("POST", "/v1/storageLocations?id=disk", fmt.Sprintf(`{"path":%q,"enabled":true}`, output), nil)
@@ -148,7 +142,7 @@ func startWorkerServer(t *testing.T) *workerServer {
 		for _, m := range movies.Movies {
 			s.movies = append(s.movies, m.Id)
 		}
-		return len(s.movies) == 3
+		return len(s.movies) == count
 	})
 	return s
 }
@@ -231,7 +225,19 @@ func TestWorkers(t *testing.T) {
 	previous := handlers
 	handlers = testHandlers("finish")
 	t.Cleanup(func() { handlers = previous })
-	s := startWorkerServer(t)
+	var sourceBytes int64
+	s := startWorkerServer(t, 3, func(dir string) {
+		clip := filepath.Join(dir, "First (2000).mkv")
+		mediatest.Clip(t, clip, mediatest.Options{})
+		mediatest.Copy(t, clip, filepath.Join(dir, "Second (2001).mkv"))
+		mediatest.Copy(t, clip, filepath.Join(dir, "Third (2002).mkv"))
+		info, err := os.Stat(clip)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sourceBytes = info.Size()
+	})
+	s.sourceBytes = sourceBytes
 
 	// The built-in worker, which reads and writes the disk itself.
 	path := s.queue(s.movies[0])

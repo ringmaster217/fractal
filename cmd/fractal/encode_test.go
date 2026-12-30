@@ -1,0 +1,239 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
+	"github.com/ringmaster217/fractal/internal/media/mediatest"
+)
+
+type probed struct {
+	Streams []struct {
+		Codec    string `json:"codec_name"`
+		Width    int    `json:"width"`
+		Height   int    `json:"height"`
+		Channels int    `json:"channels"`
+		Transfer string `json:"color_transfer"`
+		PixFmt   string `json:"pix_fmt"`
+	} `json:"streams"`
+	Packets []struct {
+		Time  string `json:"pts_time"`
+		Flags string `json:"flags"`
+	} `json:"packets"`
+}
+
+func probe(t *testing.T, args ...string) probed {
+	t.Helper()
+	out, err := exec.CommandContext(context.Background(), "ffprobe",
+		append([]string{"-v", "error", "-of", "json"}, args...)...).Output()
+	if err != nil {
+		t.Fatalf("ffprobe %v: %v", args, err)
+	}
+	var p probed
+	if err := json.Unmarshal(out, &p); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// keyFrames are the times of the key frames of a file.
+func keyFrames(t *testing.T, file string) []float64 {
+	t.Helper()
+	var out []float64
+	for _, p := range probe(t, "-select_streams", "v", "-show_entries", "packet=pts_time,flags", file).Packets {
+		if !strings.Contains(p.Flags, "K") {
+			continue
+		}
+		at, err := strconv.ParseFloat(p.Time, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, at)
+	}
+	return out
+}
+
+// join puts a segment after init.mp4, which makes a file that can be read.
+func join(t *testing.T, segment string) string {
+	t.Helper()
+	var data []byte
+	for _, name := range []string{filepath.Join(filepath.Dir(segment), "init.mp4"), segment} {
+		part, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data = append(data, part...)
+	}
+	joined := filepath.Join(t.TempDir(), "joined.mp4")
+	if err := os.WriteFile(joined, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return joined
+}
+
+// segmentStarts joins each segment to init.mp4 and returns where it starts,
+// which is at a key frame.
+func segmentStarts(t *testing.T, dir string) []float64 {
+	t.Helper()
+	segments, err := filepath.Glob(filepath.Join(dir, "seg-*.m4s"))
+	if err != nil || len(segments) == 0 {
+		t.Fatalf("segments of %s: %v", dir, err)
+	}
+	var out []float64
+	for _, seg := range segments {
+		keys := keyFrames(t, join(t, seg))
+		if len(keys) == 0 {
+			t.Fatalf("%s does not start with a key frame", seg)
+		}
+		out = append(out, keys[0])
+	}
+	return out
+}
+
+// profile creates a small, quick profile.
+func (s *workerServer) profile(id, kind, spec string) {
+	s.t.Helper()
+	s.call("POST", "/v1/transcodeProfiles?id="+id,
+		fmt.Sprintf(`{"displayName":%q,"kind":%q,"enabled":true,%s}`, id, kind, spec), nil)
+}
+
+// encode queues a job of the profiles for a movie, waits for it, and returns
+// the movie.
+func (s *workerServer) encode(movie string, profiles ...string) *fractalv1.Movie {
+	s.t.Helper()
+	job := &fractalv1.TranscodeJob{}
+	s.call("POST", "/v1/transcodeJobs", fmt.Sprintf(`{"movieId":%q,"profileIds":["%s"],
+		"includeTranscription":false,"includeTrickplay":false,"includeMarkerDetection":false}`,
+		movie, strings.Join(profiles, `","`)), job)
+	eventually(s.t, 2*time.Minute, "the job", func() bool {
+		s.call("GET", "/v1/transcodeJobs/"+job.Id, "", job)
+		return job.State != fractalv1.TranscodeJob_QUEUED && job.State != fractalv1.TranscodeJob_RUNNING
+	})
+	if job.State != fractalv1.TranscodeJob_SUCCEEDED {
+		tasks := s.call("GET", "/v1/transcodeJobs/"+job.Id+"/tasks", "", nil)
+		s.t.Fatalf("job: %v\n%s", job, tasks)
+	}
+	out := &fractalv1.Movie{}
+	s.call("GET", "/v1/movies/"+movie, "", out)
+	return out
+}
+
+func TestEncoding(t *testing.T) {
+	mediatest.Require(t, "ffmpeg", "ffprobe")
+	s := startWorkerServer(t, 2, func(dir string) {
+		mediatest.Clip(t, filepath.Join(dir, "Plain (2000).mkv"), mediatest.Options{
+			Seconds: 5, Width: 640, Height: 360,
+			Audio: []mediatest.Audio{{Language: "eng"}, {Language: "jpn", Channels: 6}},
+		})
+		mediatest.Clip(t, filepath.Join(dir, "Range (2001).mkv"), mediatest.Options{Seconds: 3, HDR10: true})
+	})
+	s.call("PATCH", "/v1/settings?updateMask=transcoding.segmentDuration", `{"transcoding":{"segmentDuration":"2s"}}`, nil)
+	const fast = `"preset":"ultrafast","bitrateBps":"300000"`
+	s.profile("h264", "VIDEO", `"video":{"codec":"H264","width":640,"height":360,`+fast+`},"dynamicRangeHandling":"TONEMAP"`)
+	s.profile("hevc", "VIDEO", `"video":{"codec":"HEVC","width":320,"height":180,`+fast+`},
+		"packaging":{"singleFileSegments":true},"dynamicRangeHandling":"PRESERVE"`)
+	s.profile("av1", "VIDEO", `"video":{"codec":"AV1","width":160,"height":160,`+fast+`}`)
+	s.profile("aac", "AUDIO", `"audio":{"codec":"AAC","bitrateBps":"96000"}`)
+	s.profile("opus", "AUDIO", `"audio":{"codec":"OPUS","bitrateBps":"64000"},"packaging":{"singleFileSegments":true}`)
+
+	// Two languages and three rungs.
+	movie := s.encode(s.movies[0], "h264", "hevc", "av1", "aac")
+	p := movie.Playback
+	if p.State != fractalv1.PlaybackInfo_READY || p.ManifestPath != "/v1/movies/"+movie.Id+"/dash/manifest.mpd" ||
+		len(p.VideoRenditions) != 3 || len(p.AudioRenditions) != 2 || strings.Join(p.AudioLanguageCodes, ",") != "en,ja" {
+		t.Fatalf("playback: %v", p)
+	}
+	dir := func(name string) string { return filepath.Join(s.output, movie.Id, name) }
+	var total int64
+	for i, want := range []struct {
+		profile, codec string
+		width, height  int
+	}{{"h264", "h264", 640, 360}, {"hevc", "hevc", 320, 180}, {"av1", "av1", 160, 90}} {
+		v := p.VideoRenditions[i]
+		if v.ProfileId != want.profile || v.VideoCodec != want.codec || int(v.Width) != want.width || int(v.Height) != want.height ||
+			v.SizeBytes <= 0 || v.BitrateBps <= 0 || v.FrameRate != 24 || v.DynamicRange != fractalv1.VideoStream_SDR || v.Tonemapped {
+			t.Errorf("video %d: %v", i, v)
+		}
+		total += v.SizeBytes
+		file := filepath.Join(dir(want.profile), "init.mp4")
+		if want.profile == "hevc" {
+			file = filepath.Join(dir(want.profile), "media.mp4")
+		}
+		got := probe(t, "-show_streams", file).Streams[0]
+		if got.Codec != want.codec || got.Width != want.width || got.Height != want.height {
+			t.Errorf("%s on disk: %+v", want.profile, got)
+		}
+	}
+	// The same boundaries in every rung.
+	boundaries := []float64{0, 2, 4}
+	for name, got := range map[string][]float64{
+		"h264": segmentStarts(t, dir("h264")),
+		"av1":  segmentStarts(t, dir("av1")),
+		"hevc": keyFrames(t, filepath.Join(dir("hevc"), "media.mp4")),
+	} {
+		if len(got) != len(boundaries) {
+			t.Errorf("%s: segments start at %v", name, got)
+			continue
+		}
+		for i := range got {
+			if diff := got[i] - got[0] - boundaries[i]; diff > 0.001 || diff < -0.001 {
+				t.Errorf("%s: segments start at %v", name, got)
+				break
+			}
+		}
+	}
+	for i, a := range p.AudioRenditions {
+		label, channels := "English", 2
+		if i == 1 {
+			label, channels = "Japanese 5.1", 6
+		}
+		if a.Codec != "aac" || a.DisplayLabel != label || int(a.Channels) != channels || a.IsDownmix {
+			t.Errorf("audio %d: %v", i, a)
+		}
+		total += a.SizeBytes
+		got := probe(t, "-show_streams", filepath.Join(dir(fmt.Sprintf("aac-a%d", a.SourceStreamIndex)), "init.mp4")).Streams[0]
+		if got.Codec != "aac" || got.Channels != channels {
+			t.Errorf("audio %d on disk: %+v", i, got)
+		}
+	}
+	if p.TotalSizeBytes != total {
+		t.Errorf("total size %d, want %d", p.TotalSizeBytes, total)
+	}
+
+	// HDR10: tonemapped to BT.709 for one rung, kept by the other.
+	movie = s.encode(s.movies[1], "h264", "hevc", "opus")
+	p = movie.Playback
+	if len(p.VideoRenditions) != 2 || len(p.AudioRenditions) != 1 || len(p.DynamicRanges) != 2 {
+		t.Fatalf("playback: %v", p)
+	}
+	sdr, hdr := p.VideoRenditions[0], p.VideoRenditions[1]
+	// The source is smaller than the box, and is not enlarged.
+	if sdr.Width != 320 || !sdr.Tonemapped || sdr.DynamicRange != fractalv1.VideoStream_SDR ||
+		sdr.SourceDynamicRange != fractalv1.VideoStream_HDR10 || sdr.TransferCharacteristics != "bt709" || sdr.ColorPrimaries != "bt709" {
+		t.Errorf("tonemapped: %v", sdr)
+	}
+	if hdr.Tonemapped || hdr.DynamicRange != fractalv1.VideoStream_HDR10 || hdr.TransferCharacteristics != "smpte2084" {
+		t.Errorf("preserved: %v", hdr)
+	}
+	first := join(t, filepath.Join(dir("h264"), "seg-00001.m4s"))
+	if got := probe(t, "-show_streams", first).Streams[0]; got.Transfer != "bt709" || got.PixFmt != "yuv420p" {
+		t.Errorf("tonemapped on disk: %+v", got)
+	}
+	if got := probe(t, "-show_streams", filepath.Join(dir("hevc"), "media.mp4")).Streams[0]; got.Transfer != "smpte2084" ||
+		got.PixFmt != "yuv420p10le" {
+		t.Errorf("preserved on disk: %+v", got)
+	}
+	if got := probe(t, "-show_streams", filepath.Join(dir(fmt.Sprintf("opus-a%d", p.AudioRenditions[0].SourceStreamIndex)), "media.mp4")).
+		Streams[0]; got.Codec != "opus" || got.Channels != 2 {
+		t.Errorf("opus on disk: %+v", got)
+	}
+}

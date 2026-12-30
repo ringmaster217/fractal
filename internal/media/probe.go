@@ -61,6 +61,9 @@ type ffStream struct {
 	Disposition    map[string]int    `json:"disposition"`
 	SideData       []struct {
 		Type string `json:"side_data_type"`
+		// Of a "DOVI configuration record".
+		DolbyProfile       int `json:"dv_profile"`
+		DolbyCompatibility int `json:"dv_bl_signal_compatibility_id"`
 	} `json:"side_data_list"`
 }
 
@@ -164,6 +167,42 @@ func Probe(ctx context.Context, program, path string) (*Result, error) {
 		})
 	}
 	return &Result{Source: source}, nil
+}
+
+// Picture is what an encoder needs to know of a video stream beyond what
+// MediaSource says.
+type Picture struct {
+	Width, Height                 int32
+	FrameRate                     float64
+	ColorPrimaries, ColorTransfer string
+	// DolbyProfile is 0 without Dolby Vision. DolbyCompatibility says what the
+	// base layer is by itself: 1 and 6 HDR10, 2 SDR, 4 HLG, 0 nothing.
+	DolbyProfile, DolbyCompatibility int
+}
+
+// ProbePicture describes the first video stream of a file.
+func ProbePicture(ctx context.Context, program, path string) (*Picture, error) {
+	out, err := ffprobe(ctx, program, "-v", "error", "-print_format", "json", "-select_streams", "V:0", "-show_streams", FileArg(path))
+	if err != nil {
+		return nil, err
+	}
+	if len(out.Streams) == 0 {
+		return nil, fmt.Errorf("%w: no video", ErrNotMedia)
+	}
+	s := out.Streams[0]
+	p := &Picture{
+		Width: s.Width, Height: s.Height, FrameRate: rate(s.AvgFrameRate),
+		ColorPrimaries: s.ColorPrimaries, ColorTransfer: s.ColorTransfer,
+	}
+	if p.FrameRate == 0 {
+		p.FrameRate = rate(s.RFrameRate)
+	}
+	for _, d := range s.SideData {
+		if strings.Contains(d.Type, "DOVI") {
+			p.DolbyProfile, p.DolbyCompatibility = d.DolbyProfile, d.DolbyCompatibility
+		}
+	}
+	return p, nil
 }
 
 // hasHDR10Plus looks for dynamic metadata on the first frame.

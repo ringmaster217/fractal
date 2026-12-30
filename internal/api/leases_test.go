@@ -64,11 +64,25 @@ func (e *leaseEnv) task(l *fractalv1.TaskLease) *fractalv1.TranscodeTask {
 	return decode(e.authEnv, e.get("/v1/transcodeJobs/"+l.JobId+"/tasks/"+l.TaskId, e.token), &fractalv1.TranscodeTask{})
 }
 
-func completion(l *fractalv1.TaskLease) string {
+// completion is the body of a rendition's completion, with so many segments.
+func completion(l *fractalv1.TaskLease, segments int) string {
+	durations := strings.TrimSuffix(strings.Repeat(`"6s",`, segments), ",")
+	output := `"renditionOutput":{"videoCodec":"h264","width":1280,"height":720}`
 	if l.Task.Type == fractalv1.TranscodeTask_AUDIO_RENDITION {
-		return `{"audioRenditionOutput":{}}`
+		output = `"audioRenditionOutput":{"codec":"aac","channels":2}`
 	}
-	return `{"renditionOutput":{}}`
+	return "{" + output + `,"segmentDurations":[` + durations + "]}"
+}
+
+// stage uploads an output of one segment and finalizes it, as far as the lease
+// still lets it.
+func (e *leaseEnv) stage(w *fractalv1.RegisterWorkerResponse, l *fractalv1.TaskLease) {
+	e.t.Helper()
+	base := "/v1/transcodeJobs/" + l.JobId + "/tasks/" + l.TaskId
+	for _, file := range []string{"init.mp4", "seg-00001.m4s"} {
+		e.post(base+"/output/"+file, w.WorkerToken, "data")
+	}
+	e.post(base+"/output:finalize", w.WorkerToken, `{}`)
 }
 
 // reasons is the scheduling reason of each task of a job.
@@ -136,7 +150,7 @@ func TestLeaseLifecycle(t *testing.T) {
 		t.Errorf("tier: %v", l.DispatchTier)
 	}
 	e.clock.Advance(61 * time.Second)
-	e.errStatus(e.post(leasePath(l, "complete"), w.WorkerToken, completion(l)), 409, "ABORTED")
+	e.errStatus(e.post(leasePath(l, "complete"), w.WorkerToken, completion(l, 1)), 409, "ABORTED")
 	e.errStatus(e.post(leasePath(l, "extend"), w.WorkerToken, `{}`), 409, "ABORTED")
 	e.heartbeat(w)
 	e.sweep()
@@ -153,7 +167,10 @@ func TestLeaseLifecycle(t *testing.T) {
 	e.errField(e.post(leasePath(l, "complete"), w.WorkerToken, `{"transcriptOutput":{}}`), "transcriptOutput")
 	e.errField(e.post(leasePath(l, "complete"), w.WorkerToken, `{}`), "output")
 	e.clock.Advance(30 * time.Second)
-	done := decode(e.authEnv, e.post(leasePath(l, "complete"), w.WorkerToken, completion(l)), &fractalv1.TranscodeTask{})
+	e.errStatus(e.post(leasePath(l, "complete"), w.WorkerToken, completion(l, 1)), 400, "FAILED_PRECONDITION")
+	e.stage(w, l)
+	e.errField(e.post(leasePath(l, "complete"), w.WorkerToken, completion(l, 2)), "segmentDurations")
+	done := decode(e.authEnv, e.post(leasePath(l, "complete"), w.WorkerToken, completion(l, 1)), &fractalv1.TranscodeTask{})
 	if done.State != fractalv1.TranscodeTask_SUCCEEDED || done.RenditionOutput == nil || done.Error != nil ||
 		done.EndTime == nil {
 		t.Errorf("done: %v", done)

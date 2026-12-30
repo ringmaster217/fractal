@@ -393,8 +393,13 @@ func fillEpisodes(ctx context.Context, q store.Querier, view fractalv1.CatalogVi
 	if err != nil {
 		return err
 	}
+	playback := make(map[string]*fractalv1.PlaybackInfo, len(episodes))
 	for _, e := range episodes {
 		e.Images = sets[e.Id]
+		playback[e.Id] = e.Playback
+	}
+	if err := fillPlayback(ctx, q, "/v1/episodes/", playback); err != nil {
+		return err
 	}
 	if !full(view) {
 		return nil

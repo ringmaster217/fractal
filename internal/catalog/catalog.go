@@ -74,7 +74,9 @@ type Service struct {
 	kick     chan struct{}
 	requeue  atomic.Bool
 
-	deleting []DeletingFunc
+	deleting []ItemsFunc
+	missing  []ItemsFunc
+	changed  []ItemsFunc
 }
 
 // New returns a Service on db. Call Open once the database is migrated.

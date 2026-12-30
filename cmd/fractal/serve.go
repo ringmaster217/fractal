@@ -112,6 +112,9 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 		Settings: cfgSvc, Locations: locations, DataDir: cfg.DataDir, Events: hub, ItemsChanged: library.ItemsChanged, Log: log,
 	})
 	library.OnDeleting(jobs.ItemsDeleting)
+	library.OnMissing(jobs.ItemsMissing)
+	library.OnFileChanged(jobs.ItemsFileChanged)
+	profiles.OnChange(jobs.ProfileChanged)
 	cfgSvc.OnChange(jobs.SettingsChanged)
 	workers := transcode.NewWorkers(jobs)
 	authSvc.RegisterVerifier(transcode.WorkerTokenPrefix, workers.Authenticate)

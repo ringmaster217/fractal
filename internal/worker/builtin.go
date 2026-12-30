@@ -11,9 +11,6 @@ import (
 	"github.com/ringmaster217/fractal/internal/transcode"
 )
 
-// DefaultHandlers are the kinds of task this program can run.
-func DefaultHandlers() Handlers { return Handlers{} }
-
 // BuiltinOptions configures RunBuiltin.
 type BuiltinOptions struct {
 	Workers  *transcode.Workers // required
