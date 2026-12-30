@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -368,4 +369,22 @@ func (s *Service) Candidates(ctx context.Context, q store.Querier) ([]Candidate,
 		}
 	}
 	return out, nil
+}
+
+// Dir returns the directory of a location, after checking that it is the one:
+// an unmounted drive leaves an empty directory that must not be written to.
+func (s *Service) Dir(ctx context.Context, id string) (string, error) {
+	r, err := readRow(ctx, s.db.Reader(), id)
+	if err != nil {
+		return "", internal(err)
+	}
+	err = s.bounded(ctx, "markerCheck", id, r.path, func() error { return checkMarker(r.path, id) })
+	var e *apierr.Error
+	switch {
+	case errors.As(err, &e):
+		return "", e
+	case err != nil:
+		return "", apierr.New(code.Code_UNAVAILABLE, "the storage location %q is not available", id)
+	}
+	return r.path, nil
 }

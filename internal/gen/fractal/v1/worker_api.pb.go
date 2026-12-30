@@ -1103,6 +1103,174 @@ func (x *DeregisterRequest) GetWorkerId() string {
 	return ""
 }
 
+// UploadTaskOutput (#203): POST /v1/transcodeJobs/{job}/tasks/{task}/output/{path}.
+// The request body is the file.
+type UploadTaskOutputResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	SizeBytes     int64                  `protobuf:"varint,2,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UploadTaskOutputResponse) Reset() {
+	*x = UploadTaskOutputResponse{}
+	mi := &file_fractal_v1_worker_api_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UploadTaskOutputResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UploadTaskOutputResponse) ProtoMessage() {}
+
+func (x *UploadTaskOutputResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fractal_v1_worker_api_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UploadTaskOutputResponse.ProtoReflect.Descriptor instead.
+func (*UploadTaskOutputResponse) Descriptor() ([]byte, []int) {
+	return file_fractal_v1_worker_api_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *UploadTaskOutputResponse) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *UploadTaskOutputResponse) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+// FinalizeTaskOutput (#204): POST .../tasks/{task}/output:finalize.
+type FinalizeTaskOutputRequest struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	JobId  string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	TaskId string                 `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	// What the worker uploaded. When given, the staged files must be exactly these.
+	Files         []*FinalizeTaskOutputRequest_File `protobuf:"bytes,3,rep,name=files,proto3" json:"files,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FinalizeTaskOutputRequest) Reset() {
+	*x = FinalizeTaskOutputRequest{}
+	mi := &file_fractal_v1_worker_api_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FinalizeTaskOutputRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FinalizeTaskOutputRequest) ProtoMessage() {}
+
+func (x *FinalizeTaskOutputRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fractal_v1_worker_api_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FinalizeTaskOutputRequest.ProtoReflect.Descriptor instead.
+func (*FinalizeTaskOutputRequest) Descriptor() ([]byte, []int) {
+	return file_fractal_v1_worker_api_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *FinalizeTaskOutputRequest) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+func (x *FinalizeTaskOutputRequest) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *FinalizeTaskOutputRequest) GetFiles() []*FinalizeTaskOutputRequest_File {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+type FinalizeTaskOutputResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	FileCount     int32                  `protobuf:"varint,1,opt,name=file_count,json=fileCount,proto3" json:"file_count,omitempty"`
+	SizeBytes     int64                  `protobuf:"varint,2,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FinalizeTaskOutputResponse) Reset() {
+	*x = FinalizeTaskOutputResponse{}
+	mi := &file_fractal_v1_worker_api_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FinalizeTaskOutputResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FinalizeTaskOutputResponse) ProtoMessage() {}
+
+func (x *FinalizeTaskOutputResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fractal_v1_worker_api_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FinalizeTaskOutputResponse.ProtoReflect.Descriptor instead.
+func (*FinalizeTaskOutputResponse) Descriptor() ([]byte, []int) {
+	return file_fractal_v1_worker_api_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *FinalizeTaskOutputResponse) GetFileCount() int32 {
+	if x != nil {
+		return x.FileCount
+	}
+	return 0
+}
+
+func (x *FinalizeTaskOutputResponse) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
 type TaskLease_Input struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
@@ -1114,7 +1282,7 @@ type TaskLease_Input struct {
 
 func (x *TaskLease_Input) Reset() {
 	*x = TaskLease_Input{}
-	mi := &file_fractal_v1_worker_api_proto_msgTypes[14]
+	mi := &file_fractal_v1_worker_api_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1126,7 +1294,7 @@ func (x *TaskLease_Input) String() string {
 func (*TaskLease_Input) ProtoMessage() {}
 
 func (x *TaskLease_Input) ProtoReflect() protoreflect.Message {
-	mi := &file_fractal_v1_worker_api_proto_msgTypes[14]
+	mi := &file_fractal_v1_worker_api_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1173,7 +1341,7 @@ type TaskLease_Output struct {
 
 func (x *TaskLease_Output) Reset() {
 	*x = TaskLease_Output{}
-	mi := &file_fractal_v1_worker_api_proto_msgTypes[15]
+	mi := &file_fractal_v1_worker_api_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1185,7 +1353,7 @@ func (x *TaskLease_Output) String() string {
 func (*TaskLease_Output) ProtoMessage() {}
 
 func (x *TaskLease_Output) ProtoReflect() protoreflect.Message {
-	mi := &file_fractal_v1_worker_api_proto_msgTypes[15]
+	mi := &file_fractal_v1_worker_api_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1213,6 +1381,58 @@ func (x *TaskLease_Output) GetExpectedLayout() string {
 		return x.ExpectedLayout
 	}
 	return ""
+}
+
+type FinalizeTaskOutputRequest_File struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	SizeBytes     int64                  `protobuf:"varint,2,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FinalizeTaskOutputRequest_File) Reset() {
+	*x = FinalizeTaskOutputRequest_File{}
+	mi := &file_fractal_v1_worker_api_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FinalizeTaskOutputRequest_File) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FinalizeTaskOutputRequest_File) ProtoMessage() {}
+
+func (x *FinalizeTaskOutputRequest_File) ProtoReflect() protoreflect.Message {
+	mi := &file_fractal_v1_worker_api_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FinalizeTaskOutputRequest_File.ProtoReflect.Descriptor instead.
+func (*FinalizeTaskOutputRequest_File) Descriptor() ([]byte, []int) {
+	return file_fractal_v1_worker_api_proto_rawDescGZIP(), []int{15, 0}
+}
+
+func (x *FinalizeTaskOutputRequest_File) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *FinalizeTaskOutputRequest_File) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
 }
 
 var File_fractal_v1_worker_api_proto protoreflect.FileDescriptor
@@ -1313,7 +1533,24 @@ const file_fractal_v1_worker_api_proto_rawDesc = "" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x19\n" +
 	"\blease_id\x18\x02 \x01(\tR\aleaseId\"0\n" +
 	"\x11DeregisterRequest\x12\x1b\n" +
-	"\tworker_id\x18\x01 \x01(\tR\bworkerIdB\xad\x01\n" +
+	"\tworker_id\x18\x01 \x01(\tR\bworkerId\"M\n" +
+	"\x18UploadTaskOutputResponse\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\"\xc8\x01\n" +
+	"\x19FinalizeTaskOutputRequest\x12\x15\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x17\n" +
+	"\atask_id\x18\x02 \x01(\tR\x06taskId\x12@\n" +
+	"\x05files\x18\x03 \x03(\v2*.fractal.v1.FinalizeTaskOutputRequest.FileR\x05files\x1a9\n" +
+	"\x04File\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\"Z\n" +
+	"\x1aFinalizeTaskOutputResponse\x12\x1d\n" +
+	"\n" +
+	"file_count\x18\x01 \x01(\x05R\tfileCount\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x02 \x01(\x03R\tsizeBytesB\xad\x01\n" +
 	"\x0ecom.fractal.v1B\x0eWorkerApiProtoP\x01ZBgithub.com/ringmaster217/fractal/internal/gen/fractal/v1;fractalv1\xa2\x02\x03FXX\xaa\x02\n" +
 	"Fractal.V1\xca\x02\n" +
 	"Fractal\\V1\xe2\x02\x16Fractal\\V1\\GPBMetadata\xea\x02\vFractal::V1b\x06proto3"
@@ -1330,80 +1567,85 @@ func file_fractal_v1_worker_api_proto_rawDescGZIP() []byte {
 	return file_fractal_v1_worker_api_proto_rawDescData
 }
 
-var file_fractal_v1_worker_api_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_fractal_v1_worker_api_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_fractal_v1_worker_api_proto_goTypes = []any{
-	(*TaskLease)(nil),                // 0: fractal.v1.TaskLease
-	(*ListWorkerLeasesRequest)(nil),  // 1: fractal.v1.ListWorkerLeasesRequest
-	(*ListWorkerLeasesResponse)(nil), // 2: fractal.v1.ListWorkerLeasesResponse
-	(*RegisterWorkerRequest)(nil),    // 3: fractal.v1.RegisterWorkerRequest
-	(*RegisterWorkerResponse)(nil),   // 4: fractal.v1.RegisterWorkerResponse
-	(*HeartbeatRequest)(nil),         // 5: fractal.v1.HeartbeatRequest
-	(*HeartbeatResponse)(nil),        // 6: fractal.v1.HeartbeatResponse
-	(*LeaseTaskRequest)(nil),         // 7: fractal.v1.LeaseTaskRequest
-	(*LeaseTaskResponse)(nil),        // 8: fractal.v1.LeaseTaskResponse
-	(*ExtendLeaseRequest)(nil),       // 9: fractal.v1.ExtendLeaseRequest
-	(*CompleteLeaseRequest)(nil),     // 10: fractal.v1.CompleteLeaseRequest
-	(*FailLeaseRequest)(nil),         // 11: fractal.v1.FailLeaseRequest
-	(*ReleaseLeaseRequest)(nil),      // 12: fractal.v1.ReleaseLeaseRequest
-	(*DeregisterRequest)(nil),        // 13: fractal.v1.DeregisterRequest
-	(*TaskLease_Input)(nil),          // 14: fractal.v1.TaskLease.Input
-	(*TaskLease_Output)(nil),         // 15: fractal.v1.TaskLease.Output
-	(TranscodeTask_DispatchTier)(0),  // 16: fractal.v1.TranscodeTask.DispatchTier
-	(*TranscodeTask)(nil),            // 17: fractal.v1.TranscodeTask
-	(*timestamppb.Timestamp)(nil),    // 18: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),      // 19: google.protobuf.Duration
-	(Worker_Class)(0),                // 20: fractal.v1.Worker.Class
-	(*WorkerCapabilities)(nil),       // 21: fractal.v1.WorkerCapabilities
-	(*Worker)(nil),                   // 22: fractal.v1.Worker
-	(Worker_State)(0),                // 23: fractal.v1.Worker.State
-	(TranscodeTask_Type)(0),          // 24: fractal.v1.TranscodeTask.Type
-	(*Progress)(nil),                 // 25: fractal.v1.Progress
-	(*VideoRendition)(nil),           // 26: fractal.v1.VideoRendition
-	(*AudioRendition)(nil),           // 27: fractal.v1.AudioRendition
-	(*TranscriptSummary)(nil),        // 28: fractal.v1.TranscriptSummary
-	(*TrickplaySet)(nil),             // 29: fractal.v1.TrickplaySet
-	(*MarkerDetectionSummary)(nil),   // 30: fractal.v1.MarkerDetectionSummary
-	(*Marker)(nil),                   // 31: fractal.v1.Marker
-	(*status.Status)(nil),            // 32: google.rpc.Status
+	(*TaskLease)(nil),                      // 0: fractal.v1.TaskLease
+	(*ListWorkerLeasesRequest)(nil),        // 1: fractal.v1.ListWorkerLeasesRequest
+	(*ListWorkerLeasesResponse)(nil),       // 2: fractal.v1.ListWorkerLeasesResponse
+	(*RegisterWorkerRequest)(nil),          // 3: fractal.v1.RegisterWorkerRequest
+	(*RegisterWorkerResponse)(nil),         // 4: fractal.v1.RegisterWorkerResponse
+	(*HeartbeatRequest)(nil),               // 5: fractal.v1.HeartbeatRequest
+	(*HeartbeatResponse)(nil),              // 6: fractal.v1.HeartbeatResponse
+	(*LeaseTaskRequest)(nil),               // 7: fractal.v1.LeaseTaskRequest
+	(*LeaseTaskResponse)(nil),              // 8: fractal.v1.LeaseTaskResponse
+	(*ExtendLeaseRequest)(nil),             // 9: fractal.v1.ExtendLeaseRequest
+	(*CompleteLeaseRequest)(nil),           // 10: fractal.v1.CompleteLeaseRequest
+	(*FailLeaseRequest)(nil),               // 11: fractal.v1.FailLeaseRequest
+	(*ReleaseLeaseRequest)(nil),            // 12: fractal.v1.ReleaseLeaseRequest
+	(*DeregisterRequest)(nil),              // 13: fractal.v1.DeregisterRequest
+	(*UploadTaskOutputResponse)(nil),       // 14: fractal.v1.UploadTaskOutputResponse
+	(*FinalizeTaskOutputRequest)(nil),      // 15: fractal.v1.FinalizeTaskOutputRequest
+	(*FinalizeTaskOutputResponse)(nil),     // 16: fractal.v1.FinalizeTaskOutputResponse
+	(*TaskLease_Input)(nil),                // 17: fractal.v1.TaskLease.Input
+	(*TaskLease_Output)(nil),               // 18: fractal.v1.TaskLease.Output
+	(*FinalizeTaskOutputRequest_File)(nil), // 19: fractal.v1.FinalizeTaskOutputRequest.File
+	(TranscodeTask_DispatchTier)(0),        // 20: fractal.v1.TranscodeTask.DispatchTier
+	(*TranscodeTask)(nil),                  // 21: fractal.v1.TranscodeTask
+	(*timestamppb.Timestamp)(nil),          // 22: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),            // 23: google.protobuf.Duration
+	(Worker_Class)(0),                      // 24: fractal.v1.Worker.Class
+	(*WorkerCapabilities)(nil),             // 25: fractal.v1.WorkerCapabilities
+	(*Worker)(nil),                         // 26: fractal.v1.Worker
+	(Worker_State)(0),                      // 27: fractal.v1.Worker.State
+	(TranscodeTask_Type)(0),                // 28: fractal.v1.TranscodeTask.Type
+	(*Progress)(nil),                       // 29: fractal.v1.Progress
+	(*VideoRendition)(nil),                 // 30: fractal.v1.VideoRendition
+	(*AudioRendition)(nil),                 // 31: fractal.v1.AudioRendition
+	(*TranscriptSummary)(nil),              // 32: fractal.v1.TranscriptSummary
+	(*TrickplaySet)(nil),                   // 33: fractal.v1.TrickplaySet
+	(*MarkerDetectionSummary)(nil),         // 34: fractal.v1.MarkerDetectionSummary
+	(*Marker)(nil),                         // 35: fractal.v1.Marker
+	(*status.Status)(nil),                  // 36: google.rpc.Status
 }
 var file_fractal_v1_worker_api_proto_depIdxs = []int32{
-	16, // 0: fractal.v1.TaskLease.dispatch_tier:type_name -> fractal.v1.TranscodeTask.DispatchTier
-	17, // 1: fractal.v1.TaskLease.task:type_name -> fractal.v1.TranscodeTask
-	14, // 2: fractal.v1.TaskLease.input:type_name -> fractal.v1.TaskLease.Input
-	15, // 3: fractal.v1.TaskLease.output:type_name -> fractal.v1.TaskLease.Output
-	18, // 4: fractal.v1.TaskLease.lease_expire_time:type_name -> google.protobuf.Timestamp
-	19, // 5: fractal.v1.TaskLease.heartbeat_interval:type_name -> google.protobuf.Duration
+	20, // 0: fractal.v1.TaskLease.dispatch_tier:type_name -> fractal.v1.TranscodeTask.DispatchTier
+	21, // 1: fractal.v1.TaskLease.task:type_name -> fractal.v1.TranscodeTask
+	17, // 2: fractal.v1.TaskLease.input:type_name -> fractal.v1.TaskLease.Input
+	18, // 3: fractal.v1.TaskLease.output:type_name -> fractal.v1.TaskLease.Output
+	22, // 4: fractal.v1.TaskLease.lease_expire_time:type_name -> google.protobuf.Timestamp
+	23, // 5: fractal.v1.TaskLease.heartbeat_interval:type_name -> google.protobuf.Duration
 	0,  // 6: fractal.v1.ListWorkerLeasesResponse.leases:type_name -> fractal.v1.TaskLease
-	20, // 7: fractal.v1.RegisterWorkerRequest.worker_class:type_name -> fractal.v1.Worker.Class
-	21, // 8: fractal.v1.RegisterWorkerRequest.capabilities:type_name -> fractal.v1.WorkerCapabilities
-	22, // 9: fractal.v1.RegisterWorkerResponse.worker:type_name -> fractal.v1.Worker
-	19, // 10: fractal.v1.RegisterWorkerResponse.worker_token_expires_in:type_name -> google.protobuf.Duration
-	19, // 11: fractal.v1.RegisterWorkerResponse.heartbeat_interval:type_name -> google.protobuf.Duration
-	19, // 12: fractal.v1.RegisterWorkerResponse.lease_duration:type_name -> google.protobuf.Duration
-	19, // 13: fractal.v1.RegisterWorkerResponse.lease_poll_timeout:type_name -> google.protobuf.Duration
-	23, // 14: fractal.v1.HeartbeatRequest.state:type_name -> fractal.v1.Worker.State
-	21, // 15: fractal.v1.HeartbeatRequest.capabilities:type_name -> fractal.v1.WorkerCapabilities
-	19, // 16: fractal.v1.HeartbeatResponse.worker_token_expires_in:type_name -> google.protobuf.Duration
-	19, // 17: fractal.v1.HeartbeatResponse.heartbeat_interval:type_name -> google.protobuf.Duration
-	19, // 18: fractal.v1.HeartbeatResponse.lease_duration:type_name -> google.protobuf.Duration
-	19, // 19: fractal.v1.HeartbeatResponse.lease_poll_timeout:type_name -> google.protobuf.Duration
-	19, // 20: fractal.v1.LeaseTaskRequest.wait:type_name -> google.protobuf.Duration
-	24, // 21: fractal.v1.LeaseTaskRequest.accept_types:type_name -> fractal.v1.TranscodeTask.Type
+	24, // 7: fractal.v1.RegisterWorkerRequest.worker_class:type_name -> fractal.v1.Worker.Class
+	25, // 8: fractal.v1.RegisterWorkerRequest.capabilities:type_name -> fractal.v1.WorkerCapabilities
+	26, // 9: fractal.v1.RegisterWorkerResponse.worker:type_name -> fractal.v1.Worker
+	23, // 10: fractal.v1.RegisterWorkerResponse.worker_token_expires_in:type_name -> google.protobuf.Duration
+	23, // 11: fractal.v1.RegisterWorkerResponse.heartbeat_interval:type_name -> google.protobuf.Duration
+	23, // 12: fractal.v1.RegisterWorkerResponse.lease_duration:type_name -> google.protobuf.Duration
+	23, // 13: fractal.v1.RegisterWorkerResponse.lease_poll_timeout:type_name -> google.protobuf.Duration
+	27, // 14: fractal.v1.HeartbeatRequest.state:type_name -> fractal.v1.Worker.State
+	25, // 15: fractal.v1.HeartbeatRequest.capabilities:type_name -> fractal.v1.WorkerCapabilities
+	23, // 16: fractal.v1.HeartbeatResponse.worker_token_expires_in:type_name -> google.protobuf.Duration
+	23, // 17: fractal.v1.HeartbeatResponse.heartbeat_interval:type_name -> google.protobuf.Duration
+	23, // 18: fractal.v1.HeartbeatResponse.lease_duration:type_name -> google.protobuf.Duration
+	23, // 19: fractal.v1.HeartbeatResponse.lease_poll_timeout:type_name -> google.protobuf.Duration
+	23, // 20: fractal.v1.LeaseTaskRequest.wait:type_name -> google.protobuf.Duration
+	28, // 21: fractal.v1.LeaseTaskRequest.accept_types:type_name -> fractal.v1.TranscodeTask.Type
 	0,  // 22: fractal.v1.LeaseTaskResponse.leases:type_name -> fractal.v1.TaskLease
-	25, // 23: fractal.v1.ExtendLeaseRequest.progress:type_name -> fractal.v1.Progress
-	26, // 24: fractal.v1.CompleteLeaseRequest.rendition_output:type_name -> fractal.v1.VideoRendition
-	27, // 25: fractal.v1.CompleteLeaseRequest.audio_rendition_output:type_name -> fractal.v1.AudioRendition
-	28, // 26: fractal.v1.CompleteLeaseRequest.transcript_output:type_name -> fractal.v1.TranscriptSummary
-	29, // 27: fractal.v1.CompleteLeaseRequest.trickplay_output:type_name -> fractal.v1.TrickplaySet
-	30, // 28: fractal.v1.CompleteLeaseRequest.marker_output:type_name -> fractal.v1.MarkerDetectionSummary
-	19, // 29: fractal.v1.CompleteLeaseRequest.segment_durations:type_name -> google.protobuf.Duration
-	31, // 30: fractal.v1.CompleteLeaseRequest.markers:type_name -> fractal.v1.Marker
-	32, // 31: fractal.v1.FailLeaseRequest.error:type_name -> google.rpc.Status
-	32, // [32:32] is the sub-list for method output_type
-	32, // [32:32] is the sub-list for method input_type
-	32, // [32:32] is the sub-list for extension type_name
-	32, // [32:32] is the sub-list for extension extendee
-	0,  // [0:32] is the sub-list for field type_name
+	29, // 23: fractal.v1.ExtendLeaseRequest.progress:type_name -> fractal.v1.Progress
+	30, // 24: fractal.v1.CompleteLeaseRequest.rendition_output:type_name -> fractal.v1.VideoRendition
+	31, // 25: fractal.v1.CompleteLeaseRequest.audio_rendition_output:type_name -> fractal.v1.AudioRendition
+	32, // 26: fractal.v1.CompleteLeaseRequest.transcript_output:type_name -> fractal.v1.TranscriptSummary
+	33, // 27: fractal.v1.CompleteLeaseRequest.trickplay_output:type_name -> fractal.v1.TrickplaySet
+	34, // 28: fractal.v1.CompleteLeaseRequest.marker_output:type_name -> fractal.v1.MarkerDetectionSummary
+	23, // 29: fractal.v1.CompleteLeaseRequest.segment_durations:type_name -> google.protobuf.Duration
+	35, // 30: fractal.v1.CompleteLeaseRequest.markers:type_name -> fractal.v1.Marker
+	36, // 31: fractal.v1.FailLeaseRequest.error:type_name -> google.rpc.Status
+	19, // 32: fractal.v1.FinalizeTaskOutputRequest.files:type_name -> fractal.v1.FinalizeTaskOutputRequest.File
+	33, // [33:33] is the sub-list for method output_type
+	33, // [33:33] is the sub-list for method input_type
+	33, // [33:33] is the sub-list for extension type_name
+	33, // [33:33] is the sub-list for extension extendee
+	0,  // [0:33] is the sub-list for field type_name
 }
 
 func init() { file_fractal_v1_worker_api_proto_init() }
@@ -1430,7 +1672,7 @@ func file_fractal_v1_worker_api_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fractal_v1_worker_api_proto_rawDesc), len(file_fractal_v1_worker_api_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   16,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

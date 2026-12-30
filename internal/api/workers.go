@@ -254,6 +254,8 @@ func registerWorkers(rt *Router, opts Options) {
 			return svc.Release(r.Context(), r.PathValue("worker"), r.PathValue("lease"))
 		})))
 
+	registerTaskFiles(rt, opts)
+
 	rt.Handle("POST", "/v1/workers/{worker}:deregister", worker(Unary(WholeBody,
 		func(r *http.Request, _ *fractalv1.DeregisterRequest) (*emptypb.Empty, error) {
 			return &emptypb.Empty{}, svc.Deregister(r.Context(), r.PathValue("worker"))

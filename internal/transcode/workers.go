@@ -65,6 +65,8 @@ type Workers struct {
 	// stop is closed to send home the workers that are waiting for work.
 	stop     chan struct{}
 	stopOnce sync.Once
+
+	finalizing sync.Mutex // one set of files is moved into place at a time
 }
 
 // NewWorkers returns the worker store that goes with jobs.

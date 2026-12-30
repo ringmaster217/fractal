@@ -168,7 +168,7 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	})
 	cfg.OnChange(library.SettingsChanged)
 	jobs := transcode.NewJobs(db, transcode.JobOptions{
-		Settings: cfg, Locations: locations, Events: hub, ItemsChanged: library.ItemsChanged, Log: eo.log, Now: clock.Now,
+		Settings: cfg, Locations: locations, DataDir: t.TempDir(), Events: hub, ItemsChanged: library.ItemsChanged, Log: eo.log, Now: clock.Now,
 	})
 	library.OnDeleting(jobs.ItemsDeleting)
 	cfg.OnChange(jobs.SettingsChanged)

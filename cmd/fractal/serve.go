@@ -108,7 +108,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 	})
 	cfgSvc.OnChange(library.SettingsChanged)
 	jobs := transcode.NewJobs(db, transcode.JobOptions{
-		Settings: cfgSvc, Locations: locations, Events: hub, ItemsChanged: library.ItemsChanged, Log: log,
+		Settings: cfgSvc, Locations: locations, DataDir: cfg.DataDir, Events: hub, ItemsChanged: library.ItemsChanged, Log: log,
 	})
 	library.OnDeleting(jobs.ItemsDeleting)
 	cfgSvc.OnChange(jobs.SettingsChanged)

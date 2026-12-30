@@ -20,6 +20,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/catalog"
 	"github.com/ringmaster217/fractal/internal/events"
 	"github.com/ringmaster217/fractal/internal/filter"
+	"github.com/ringmaster217/fractal/internal/fsaccess"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
 	"github.com/ringmaster217/fractal/internal/settings"
 	"github.com/ringmaster217/fractal/internal/storage"
@@ -29,12 +30,16 @@ import (
 // Locations says where output can go. storage.Service is one.
 type Locations interface {
 	Candidates(ctx context.Context, q store.Querier) ([]storage.Candidate, error)
+	// Dir returns a location's directory once it is known to be the right one.
+	Dir(ctx context.Context, id string) (string, error)
+	Paths(ctx context.Context) ([]fsaccess.StoragePath, error)
 }
 
 // JobOptions configures Jobs.
 type JobOptions struct {
 	Settings  *settings.Service // required
 	Locations Locations         // required
+	DataDir   string            // where task logs are kept; required
 	Events    *events.Hub       // nil tells nobody
 	// ItemsChanged announces items whose playback information changed; nil
 	// does not.
@@ -48,6 +53,7 @@ type Jobs struct {
 	db           *store.DB
 	settings     *settings.Service
 	locations    Locations
+	dataDir      string
 	events       *events.Hub
 	itemsChanged func(context.Context, []string)
 	log          *slog.Logger
@@ -80,7 +86,7 @@ func (j *Jobs) SettingsChanged(settings.Change) { j.notify() }
 func NewJobs(db *store.DB, opts JobOptions) *Jobs {
 	j := &Jobs{
 		wake: make(chan struct{}),
-		db:   db, settings: opts.Settings, locations: opts.Locations, events: opts.Events,
+		db:   db, settings: opts.Settings, locations: opts.Locations, dataDir: opts.DataDir, events: opts.Events,
 		itemsChanged: opts.ItemsChanged, log: opts.Log, nowFn: opts.Now,
 	}
 	if j.log == nil {

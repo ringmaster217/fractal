@@ -424,6 +424,20 @@ func (w *Workers) Run(ctx context.Context) {
 	if err := w.resumeLeases(ctx); err != nil && ctx.Err() == nil {
 		w.jobs.log.Error("resuming leases", "error", err)
 	}
+	// Apart, since a disk that does not answer must not keep leases from
+	// running out.
+	go func() {
+		for {
+			if err := w.Clean(ctx); err != nil && ctx.Err() == nil {
+				w.jobs.log.Warn("clearing abandoned task files", "error", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(cleanInterval):
+			}
+		}
+	}()
 	tick := time.NewTicker(sweepInterval)
 	defer tick.Stop()
 	for {

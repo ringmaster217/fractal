@@ -3542,7 +3542,19 @@ POST /v1/transcodeJobs/{job}/tasks/{task}/output:finalize
 
 `input` streams the source file with full range support, so a worker resumes an interrupted download rather than restarting a 58 GB transfer. A worker may cache its downloaded input locally and reuse it across the tasks of one job — exactly what pinning (§9.6.2) is meant to make worthwhile — but that cache is the worker's own private concern; the server neither knows about it nor coordinates it. `POST` to `output/{path}` uploads one output file, is idempotent per path, and accepts `Content-MD5` for integrity. Uploads land in a per-attempt staging prefix; `:finalize` atomically promotes the staged set into place and is what makes a lease expiry mid-upload harmless — a requeued attempt cannot leave half-written segments where a player might find them.
 
-Both are gated on lease liveness: once a lease expires or is released, further I/O for that task returns `ABORTED`, and a worker that lost its lease cannot corrupt the output of the worker that replaced it.
+Both are gated on lease liveness: once a lease expires or is released, further I/O for that task returns `ABORTED`, and a worker that lost its lease cannot corrupt the output of the worker that replaced it. A task that does not exist is `NOT_FOUND`.
+
+An upload path is plain and relative — no `..`, no hidden or empty segments — and must be part of the output of the task's type:
+
+| Task type | Files |
+|---|---|
+| `RENDITION`, `AUDIO_RENDITION` | `init.mp4` and `seg-00001.m4s`, `seg-00002.m4s`, …; or one `media.mp4` |
+| `TRICKPLAY` | `{width}/{sheet}.jpg` or `.webp` |
+| `TRANSCRIPTION` | `transcript.json` |
+
+The response to an upload is `{ "path", "sizeBytes" }`. `:finalize` takes an optional `files` list (`path`, `sizeBytes`), which the staged set must then match exactly, and returns `{ "fileCount", "sizeBytes" }`. It refuses (`FAILED_PRECONDITION`) an incomplete set, such as a rendition with a gap in its segments. It gives the lease a fresh term, can be repeated under the same lease, and closes it to further uploads.
+
+The path `task.log` is not output: it is the task's log, served by `GET …/log`, replaced by each upload and at most 8 MiB. Every task type may upload it. A task with no log is `NOT_FOUND` there.
 
 ---
 
