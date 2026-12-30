@@ -3488,13 +3488,18 @@ The manifest is served from **inside** the same `dash/` prefix as the segments i
 
 It also assembles, on read:
 
-- **One audio `AdaptationSet` per language**, each holding the `AudioRendition`s for that language, with `@lang`, a `Role` of `main`, `alternate`, `commentary`, or `description`, and `Label` from `display_label`. Because audio is produced independently of the video ladder (§4.1), every video `Representation` plays against every audio one, and a player switching language does not switch rung.
-- **Dynamic-range signalling** on video `Representation`s: correct `@codecs` strings, plus the `EssentialProperty` and `SupplementalProperty` descriptors for HDR10, HLG, and Dolby Vision. An SDR rung tonemapped from HDR is signalled as plain SDR — it *is* SDR — with the provenance available on `VideoRendition.tonemapped` for a UI that wants to say so.
+- **Audio `AdaptationSet`s per language**, with `@lang`, a `Role` of `main`, `alternate`, `commentary`, or `description`, and `Label` from `display_label`. A set holds one source track in one codec, so a language has more than one when it has a commentary, a second track or a second codec, which are not interchangeable. The role is `commentary` or `description` when the source track's title says so; otherwise the first track of a language, the default one before the others, is `main` and the rest are `alternate`. Because audio is produced independently of the video ladder (§4.1), every video `Representation` plays against every audio one, and a player switching language does not switch rung.
+- **Video `AdaptationSet`s** by codec and dynamic range, since a player cannot switch across either: HDR before SDR, then AV1, HEVC, H.264.
+- **Dynamic-range signalling** on video sets: correct `@codecs` strings, plus the `EssentialProperty` and `SupplementalProperty` descriptors for HDR10, HLG, and Dolby Vision. An SDR rung tonemapped from HDR is signalled as plain SDR — it *is* SDR — with the provenance available on `VideoRendition.tonemapped` for a UI that wants to say so.
 - **An image `AdaptationSet` for trickplay** (§6.8) when a set exists, so players implementing DASH-IF trickplay get scrubber thumbnails with no client-side work.
 
 Chapters and markers are deliberately **not** injected into the manifest. Both are small, both are mutable without reprocessing, and both are wanted by UI code that has the item resource in hand already — putting them in the MPD would mean re-fetching a manifest to notice that someone corrected an intro boundary.
 
 **URLs carry a revision.** Re-encoding a `STALE` rung writes to the same paths, so without help a browser holding year-long `immutable` segments would play the old bytes. Each rendition and trickplay set has a revision that goes up when its files are replaced, and the manifest and trickplay `index.json` append `?v={revision}` to the URLs they emit (alongside `token` when there is one). Paths on disk and in routes do not change.
+
+Segments are listed with `SegmentTemplate` and `SegmentTimeline`. A rendition made with `single_file_segments` is one `media.mp4`, listed with `SegmentList` byte ranges, and a manifest holding one declares the `isoff-main` profile rather than `isoff-live`.
+
+`{path}` serves `{rendition}/init.mp4`, `{rendition}/media.mp4` and `{rendition}/seg-NNNNN.m4s`; anything else is `404`. A rendition on a storage location that cannot be reached is left out of the manifest, and when none can be the manifest is `503`.
 
 Manifest generation also applies the caller's ACL: a manifest never advertises a rendition or subtitle the caller cannot fetch.
 

@@ -1,8 +1,14 @@
 package api
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
 
 	"google.golang.org/protobuf/proto"
 
@@ -141,35 +147,94 @@ func (c *counter) Write(b []byte) (int, error) {
 // Unwrap lets http.ResponseController reach the connection.
 func (c *counter) Unwrap() http.ResponseWriter { return c.ResponseWriter }
 
-// mediaRequest is one delivery request (spec section 10).
+// mediaRequest is one kind of delivery request (spec section 10).
 type mediaRequest struct {
 	// item is the path value that names the item.
 	item string
-	// segment says that media is asked for: it counts towards a session and,
-	// with a bearer token, makes one.
+	// segment says that media is asked for, not a list of it: with a bearer
+	// token it makes a session.
 	segment bool
-	// profile is the video rung the media comes from, "" if it is none.
-	profile func(*http.Request) string
+}
+
+// served is what a delivery handler sent.
+type served struct {
+	// segment counts as one media segment.
+	segment bool
+	// profile is the video rung it came from, "" if it is none.
+	profile string
 }
 
 // deliver lets a delivery request in through its playback session and counts
 // what is sent. Register what it returns as a Bare route: these answer with a
 // status and no envelope.
-func deliver(svc *delivery.Service, m mediaRequest, serve func(http.ResponseWriter, *http.Request, *delivery.Grant) error) HandlerFunc {
+func deliver(svc *delivery.Service, m mediaRequest,
+	serve func(http.ResponseWriter, *http.Request, *delivery.Grant) (served, error),
+) HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		grant, err := svc.Authorize(r.Context(), r, playbackClient(r), r.PathValue(m.item), m.segment)
+		// Asking about a file is not fetching it.
+		head := r.Method == http.MethodHead
+		grant, err := svc.Authorize(r.Context(), r, playbackClient(r), r.PathValue(m.item), m.segment && !head)
 		if err != nil {
 			return err
 		}
 		c := &counter{ResponseWriter: w, status: http.StatusOK}
-		err = serve(c, r, grant)
-		if err == nil && c.status < 300 && r.Method != http.MethodHead {
-			profile := ""
-			if m.profile != nil {
-				profile = m.profile(r)
-			}
-			grant.Delivered(c.bytes, m.segment, profile)
+		sent, err := serve(c, r, grant)
+		if err == nil && c.status < 300 && !head {
+			grant.Delivered(c.bytes, sent.segment, sent.profile)
 		}
 		return err
+	}
+}
+
+// registerDelivery registers the manifest and segment methods (#185, #186,
+// #192, #193).
+func registerDelivery(rt *Router, opts Options) {
+	svc := opts.Playback
+	for _, kind := range []struct {
+		prefix, item string
+		movie        bool
+	}{{"/v1/movies/{movie}", "movie", true}, {"/v1/episodes/{episode}", "episode", false}} {
+		rt.Handle("GET", kind.prefix+"/dash/manifest.mpd", deliver(svc, mediaRequest{item: kind.item},
+			func(w http.ResponseWriter, r *http.Request, _ *delivery.Grant) (served, error) {
+				// A token in the URL is passed on to everything the manifest
+				// names.
+				query := url.Values{}
+				if token := r.URL.Query().Get("token"); token != "" {
+					query.Set("token", token)
+				}
+				body, modified, err := svc.Manifest(r.Context(), r.PathValue(kind.item), kind.movie, query)
+				if err != nil {
+					return served{}, err
+				}
+				h := w.Header()
+				h.Set("Content-Type", "application/dash+xml")
+				h.Set("Cache-Control", "private, max-age=60, must-revalidate")
+				h.Set("X-Content-Type-Options", "nosniff")
+				sum := sha256.Sum256(body)
+				h.Set("ETag", `"`+base64.RawURLEncoding.EncodeToString(sum[:18])+`"`)
+				http.ServeContent(w, r, "", modified, bytes.NewReader(body))
+				return served{}, nil
+			}), Bare())
+
+		rt.Handle("GET", kind.prefix+"/dash/{path=**}", deliver(svc, mediaRequest{item: kind.item, segment: true},
+			func(w http.ResponseWriter, r *http.Request, _ *delivery.Grant) (served, error) {
+				f, err := svc.Open(r.Context(), r.PathValue(kind.item), kind.movie, r.PathValue("path"))
+				if err != nil {
+					return served{}, err
+				}
+				defer func() { _ = f.Close() }()
+				h := w.Header()
+				h.Set("Content-Type", f.ContentType)
+				h.Set("Cache-Control", "private, max-age=31536000, immutable")
+				h.Set("X-Content-Type-Options", "nosniff")
+				h.Set("ETag", `"`+strconv.FormatInt(f.Revision, 36)+"-"+strconv.FormatInt(f.Info.Size(), 36)+`"`)
+				http.ServeContent(w, r, "", f.Info.ModTime(), f.File)
+				// A part of a single file that is not its start is a segment.
+				sent := served{profile: f.VideoProfileID, segment: strings.HasSuffix(f.Info.Name(), ".m4s")}
+				if part := r.Header.Get("Range"); f.Info.Name() == "media.mp4" && part != "" && !strings.HasPrefix(part, "bytes=0-") {
+					sent.segment = true
+				}
+				return sent, nil
+			}), Bare())
 	}
 }

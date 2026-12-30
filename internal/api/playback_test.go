@@ -34,11 +34,11 @@ func newPlayEnv(t *testing.T) *playEnv {
 	var env *authEnv
 	routes := func(rt *Router, _ *auth.Service) {
 		serve := func(segment bool) HandlerFunc {
-			m := mediaRequest{item: "item", segment: segment, profile: func(r *http.Request) string { return r.PathValue("profile") }}
+			m := mediaRequest{item: "item", segment: segment}
 			return func(w http.ResponseWriter, r *http.Request) error {
-				return deliver(env.playback, m, func(w http.ResponseWriter, _ *http.Request, _ *delivery.Grant) error {
+				return deliver(env.playback, m, func(w http.ResponseWriter, r *http.Request, _ *delivery.Grant) (served, error) {
 					_, err := io.WriteString(w, strings.Repeat("x", segmentBytes))
-					return err
+					return served{segment: segment, profile: r.PathValue("profile")}, err
 				})(w, r)
 			}
 		}
@@ -391,6 +391,14 @@ func TestImplicitSessions(t *testing.T) {
 	e.status(e.post("/v1/playbackSessions/"+id+":terminate", e.token, `{}`), 200)
 	e.refused(e.fetch(segment, token, named), 401)
 	e.refused(e.fetch(segment, token, agent), 401)
+
+	// Without the permission, or sight of the library, there is nothing.
+	body := fmt.Sprintf(`{"username":"nobody","password":%q,"role":"GUEST","permissionOverrides":["-LIBRARY_READ"]}`, password)
+	e.status(e.post("/v1/users", e.token, body), 200)
+	e.refused(e.fetch(segment, e.signInAs("nobody").AccessToken, nil), 403)
+	body = fmt.Sprintf(`{"username":"kid","password":%q,"role":"GUEST","libraryIds":["shows"]}`, password)
+	e.status(e.post("/v1/users", e.token, body), 200)
+	e.refused(e.fetch(segment, e.signInAs("kid").AccessToken, nil), 404)
 
 	// An API key streams, and is counted.
 	key := decode(e.authEnv, e.post("/v1/users/me/apiKeys", e.token, `{"displayName":"box"}`), &fractalv1.ApiKey{})

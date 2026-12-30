@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The XLink attributes that the DASH schema refers to, declared here so that
+     validating a manifest needs no network. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="http://www.w3.org/1999/xlink"
+	targetNamespace="http://www.w3.org/1999/xlink">
+	<xs:attribute name="href" type="xs:anyURI"/>
+	<xs:attribute name="type" type="xs:string"/>
+	<xs:attribute name="show" type="xs:string"/>
+	<xs:attribute name="actuate" type="xs:string"/>
+</xs:schema>

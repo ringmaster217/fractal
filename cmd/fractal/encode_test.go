@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -24,6 +26,7 @@ type probed struct {
 		Channels int    `json:"channels"`
 		Transfer string `json:"color_transfer"`
 		PixFmt   string `json:"pix_fmt"`
+		Packets  string `json:"nb_read_packets"`
 	} `json:"streams"`
 	Packets []struct {
 		Time  string `json:"pts_time"`
@@ -145,8 +148,23 @@ func TestEncoding(t *testing.T) {
 	s.profile("aac", "AUDIO", `"audio":{"codec":"AAC","bitrateBps":"96000"}`)
 	s.profile("opus", "AUDIO", `"audio":{"codec":"OPUS","bitrateBps":"64000"},"packaging":{"singleFileSegments":true}`)
 
+	// Nothing made yet: there is a session and no manifest.
+	session := s.stream(s.movies[0])
+	if res, body := s.get(session.ManifestUrl); res.StatusCode != http.StatusConflict || len(body) != 0 {
+		t.Fatalf("manifest of nothing: %d %s", res.StatusCode, body)
+	}
+	// Part of the way: what there is plays.
+	s.encode(s.movies[0], "h264")
+	got, body := s.manifest(session)
+	if want := []string{"video: h264=avc1"}; !slices.Equal(got.outline(), want) {
+		t.Fatalf("manifest: %q\n%s", got.outline(), body)
+	}
+	if codecs := s.play(session, 5); !slices.Equal(codecs, []string{"h264"}) {
+		t.Errorf("played %v", codecs)
+	}
+
 	// Two languages and three rungs.
-	movie := s.encode(s.movies[0], "h264", "hevc", "av1", "aac")
+	movie := s.encode(s.movies[0], "hevc", "av1", "aac")
 	p := movie.Playback
 	if p.State != fractalv1.PlaybackInfo_READY || p.ManifestPath != "/v1/movies/"+movie.Id+"/dash/manifest.mpd" ||
 		len(p.VideoRenditions) != 3 || len(p.AudioRenditions) != 2 || strings.Join(p.AudioLanguageCodes, ",") != "en,ja" {
@@ -209,6 +227,16 @@ func TestEncoding(t *testing.T) {
 		t.Errorf("total size %d, want %d", p.TotalSizeBytes, total)
 	}
 
+	got, body = s.manifest(session)
+	want := []string{"video: av1=av01", "video: hevc=hvc1", "video: h264=avc1", "audio en main: aac-a1=mp4a", "audio ja main: aac-a2=mp4a"}
+	if !slices.Equal(got.outline(), want) || got.Sets[3].Label != "English" || got.Sets[4].Label != "Japanese 5.1" {
+		t.Errorf("manifest: %q\n%s", got.outline(), body)
+	}
+	if codecs := s.play(session, 5); !slices.Equal(codecs, []string{"aac", "aac", "av1", "h264", "hevc"}) {
+		t.Errorf("played %v", codecs)
+	}
+	s.checkSegments(movie.Id, session, body)
+
 	// HDR10: tonemapped to BT.709 for one rung, kept by the other.
 	movie = s.encode(s.movies[1], "h264", "hevc", "opus")
 	p = movie.Playback
@@ -235,5 +263,21 @@ func TestEncoding(t *testing.T) {
 	if got := probe(t, "-show_streams", filepath.Join(dir(fmt.Sprintf("opus-a%d", p.AudioRenditions[0].SourceStreamIndex)), "media.mp4")).
 		Streams[0]; got.Codec != "opus" || got.Channels != 2 {
 		t.Errorf("opus on disk: %+v", got)
+	}
+
+	session = s.stream(movie.Id)
+	got, body = s.manifest(session)
+	want = []string{"video: hevc=hvc1", "video: h264=avc1", "audio und main: opus-a1=opus"}
+	if p.AudioRenditions[0].LanguageCode == "" {
+		want[2] = "audio: opus-a1=opus"
+	}
+	if outline := got.outline(); !slices.Equal(outline[:2], want[:2]) || len(outline) != 3 || !strings.HasSuffix(outline[2], "opus-a1=opus") {
+		t.Errorf("manifest: %q\n%s", outline, body)
+	}
+	if e := got.Sets[0].Essential; len(e) != 1 || e[0].Value != "16" || len(got.Sets[1].Essential) != 0 {
+		t.Errorf("HDR signalling:\n%s", body)
+	}
+	if codecs := s.play(session, 3); !slices.Equal(codecs, []string{"h264", "hevc", "opus"}) {
+		t.Errorf("played %v", codecs)
 	}
 }

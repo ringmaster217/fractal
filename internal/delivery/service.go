@@ -18,6 +18,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/auth"
 	"github.com/ringmaster217/fractal/internal/catalog"
 	"github.com/ringmaster217/fractal/internal/events"
+	"github.com/ringmaster217/fractal/internal/fsaccess"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
 	"github.com/ringmaster217/fractal/internal/settings"
 	"github.com/ringmaster217/fractal/internal/store"
@@ -38,8 +39,11 @@ type Options struct {
 	Settings *settings.Service // required
 	Auth     *auth.Service     // required
 	Events   *events.Hub       // nil tells nobody
-	Log      *slog.Logger      // nil discards
-	Now      func() time.Time  // nil = time.Now
+	// Locations and FS are where the renditions are and how the disk is read.
+	Locations Locations        // required to serve media
+	FS        *fsaccess.FS     // required to serve media
+	Log       *slog.Logger     // nil discards
+	Now       func() time.Time // nil = time.Now
 }
 
 // Service tracks playback sessions.
@@ -51,8 +55,13 @@ type Service struct {
 	log      *slog.Logger
 	nowFn    func() time.Time
 
+	locations Locations
+	fs        *fsaccess.FS
+	sets      []SetsFunc
+
 	mu      sync.Mutex
 	pending map[string]*delivered // by session ID, not yet written
+	cache   map[string]*media     // by rendition and revision
 }
 
 // New returns a Service on db. Register Authenticate for TokenPrefix,
@@ -60,7 +69,7 @@ type Service struct {
 func New(db *store.DB, opts Options) *Service {
 	s := &Service{
 		db: db, settings: opts.Settings, auth: opts.Auth, events: opts.Events, log: opts.Log, nowFn: opts.Now,
-		pending: map[string]*delivered{},
+		locations: opts.Locations, fs: opts.FS, pending: map[string]*delivered{}, cache: map[string]*media{},
 	}
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)

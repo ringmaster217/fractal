@@ -120,7 +120,9 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 	cfgSvc.OnChange(jobs.SettingsChanged)
 	workers := transcode.NewWorkers(jobs)
 	authSvc.RegisterVerifier(transcode.WorkerTokenPrefix, workers.Authenticate)
-	playback := delivery.New(db, delivery.Options{Settings: cfgSvc, Auth: authSvc, Events: hub, Log: log})
+	playback := delivery.New(db, delivery.Options{
+		Settings: cfgSvc, Auth: authSvc, Events: hub, Log: log, Locations: locations, FS: fsys,
+	})
 	authSvc.RegisterVerifier(delivery.TokenPrefix, playback.Authenticate)
 	authSvc.OnChange(playback.AccessChanged)
 	cfgSvc.OnChange(func(c settings.Change) {

@@ -109,6 +109,7 @@ func NewHandler(opts Options) http.Handler {
 		}
 		if opts.Playback != nil {
 			registerPlayback(rt, opts)
+			registerDelivery(rt, opts)
 		}
 		if opts.Events != nil {
 			registerEvents(rt, opts)

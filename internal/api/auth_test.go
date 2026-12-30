@@ -179,7 +179,9 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	cfg.OnChange(jobs.SettingsChanged)
 	workers := transcode.NewWorkers(jobs)
 	svc.RegisterVerifier(transcode.WorkerTokenPrefix, workers.Authenticate)
-	playback := delivery.New(db, delivery.Options{Settings: cfg, Auth: svc, Events: hub, Log: eo.log, Now: clock.Now})
+	playback := delivery.New(db, delivery.Options{
+		Settings: cfg, Auth: svc, Events: hub, Log: eo.log, Now: clock.Now, Locations: locations, FS: fsys,
+	})
 	svc.RegisterVerifier(delivery.TokenPrefix, playback.Authenticate)
 	svc.OnChange(playback.AccessChanged)
 	library.OnDeleting(playback.ItemsDeleting)
@@ -208,6 +210,7 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	registerCatalog(rt, opts)
 	registerImages(rt, opts)
 	registerPlayback(rt, opts)
+	registerDelivery(rt, opts)
 	if eo.routes != nil {
 		eo.routes(rt, svc)
 	}

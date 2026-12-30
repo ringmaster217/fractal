@@ -15,7 +15,7 @@ Nothing has been released yet. When making changes, so not consider backwards co
 
 - `make check`: lint, test and build. CI runs this; run it before finishing.
 - `make build` (or just `make`): builds the web app, embeds it and writes `bin/fractal`. Plain `go build ./cmd/fractal` also works, giving a binary with no web UI until the web app has been built once.
-- `make test`, `make lint`
+- `make test`, `make lint`. `make test` first downloads the DASH schema into `bin/tools` (`make dash-schema`), which the manifest tests validate against with `xmllint`; without it they only log that they did not.
 - `make dev`: Go server on 127.0.0.1:8080 and Angular dev server on http://localhost:4200, which proxies the API. Data goes in `./.data`. Restart to pick up Go changes.
 - `make gen`: regenerate Go (`internal/gen`) and TypeScript (`web/src/gen`) from `proto/`. Commit the output; never edit it, and keep no hand-written files in either directory (generation empties them). `make lint` fails if it is stale, and checks the `.proto` files with `buf lint` and `buf format`.
 - One Go test: `go test ./internal/config -run TestName`. Web commands run in `web/` (`npm test`, `npm run format`).
