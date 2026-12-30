@@ -24,6 +24,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/catalog"
 	"github.com/ringmaster217/fractal/internal/catalog/images"
 	"github.com/ringmaster217/fractal/internal/catalog/tmdb"
+	"github.com/ringmaster217/fractal/internal/delivery"
 	"github.com/ringmaster217/fractal/internal/events"
 	"github.com/ringmaster217/fractal/internal/fsaccess"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
@@ -56,16 +57,17 @@ func (c *testClock) Advance(d time.Duration) {
 
 // authEnv is a server with the auth routes, a database and a clock.
 type authEnv struct {
-	t       *testing.T
-	db      *store.DB
-	svc     *auth.Service
-	clock   *testClock
-	h       http.Handler
-	ops     *operation.Runner
-	cfg     *settings.Service
-	hub     *events.Hub
-	library *catalog.Service
-	workers *transcode.Workers
+	t        *testing.T
+	db       *store.DB
+	svc      *auth.Service
+	clock    *testClock
+	h        http.Handler
+	ops      *operation.Runner
+	cfg      *settings.Service
+	hub      *events.Hub
+	library  *catalog.Service
+	workers  *transcode.Workers
+	playback *delivery.Service
 }
 
 type envOptions struct {
@@ -177,11 +179,15 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	cfg.OnChange(jobs.SettingsChanged)
 	workers := transcode.NewWorkers(jobs)
 	svc.RegisterVerifier(transcode.WorkerTokenPrefix, workers.Authenticate)
+	playback := delivery.New(db, delivery.Options{Settings: cfg, Auth: svc, Events: hub, Log: eo.log, Now: clock.Now})
+	svc.RegisterVerifier(delivery.TokenPrefix, playback.Authenticate)
+	svc.OnChange(playback.AccessChanged)
+	library.OnDeleting(playback.ItemsDeleting)
 	rd := NewReadiness(db, eo.log)
 	rd.Register(locations.Checks)
 	opts := Options{
 		Log: eo.log, DB: db, Auth: svc, Version: "1.2.3", Operations: ops, Settings: cfg, Profiles: profiles, Jobs: jobs, Workers: workers,
-		Storage: locations, Filesystem: fsys, FilesystemLimiter: NewRateLimiter(filesystemBurst, filesystemPerSecond, clock.Now),
+		Storage: locations, Playback: playback, Filesystem: fsys, FilesystemLimiter: NewRateLimiter(filesystemBurst, filesystemPerSecond, clock.Now),
 		Readiness: rd, Events: hub, Catalog: library, Images: pictures,
 	}
 	rt := NewRouter()
@@ -201,10 +207,11 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	registerLibraries(rt, opts)
 	registerCatalog(rt, opts)
 	registerImages(rt, opts)
+	registerPlayback(rt, opts)
 	if eo.routes != nil {
 		eo.routes(rt, svc)
 	}
-	return &authEnv{t: t, db: db, svc: svc, clock: clock, h: Root(opts, rt), ops: ops, cfg: cfg, hub: hub, library: library, workers: workers}
+	return &authEnv{t: t, db: db, svc: svc, clock: clock, h: Root(opts, rt), ops: ops, cfg: cfg, hub: hub, library: library, workers: workers, playback: playback}
 }
 
 type response struct {
@@ -834,7 +841,7 @@ func TestBearerParsing(t *testing.T) {
 }
 
 func TestWrongPlane(t *testing.T) {
-	var worker, delivery, bad = "tst_valid", "dt_valid", "tst_bad"
+	var worker, delivery, bad = "tst_valid", "tsd_valid", "tst_bad"
 	e := newAuthEnv(t, envOptions{routes: func(rt *Router, svc *auth.Service) {
 		verify := func(valid string, plane auth.Plane) auth.Verifier {
 			return func(_ context.Context, token string) (*auth.Principal, error) {
@@ -845,7 +852,7 @@ func TestWrongPlane(t *testing.T) {
 			}
 		}
 		svc.RegisterVerifier("tst_", verify(worker, auth.PlaneWorker))
-		svc.RegisterVerifier("dt_", verify(delivery, auth.PlaneDelivery))
+		svc.RegisterVerifier("tsd_", verify(delivery, auth.PlaneDelivery))
 		rt.Handle("GET", "/v1/test/worker", RequirePlane(svc, auth.PlaneWorker)(
 			Unary(NoBody, func(r *http.Request, _ *emptypb.Empty) (*emptypb.Empty, error) {
 				if auth.FromContext(r.Context()).WorkerID != "w_1" {
@@ -875,7 +882,6 @@ func TestWrongPlane(t *testing.T) {
 func TestRegisterVerifierPanics(t *testing.T) {
 	e := newAuthEnv(t, envOptions{})
 	ok := func(context.Context, string) (*auth.Principal, error) { return nil, nil }
-	e.svc.RegisterVerifier("dt_", ok)
 	for _, prefix := range []string{"dt_", "dt_x", "d", "rt_", "wet_", "et_", "eyJ", "", "e", "frk_", "frk_abc", "f", "fr"} {
 		func() {
 			defer func() {

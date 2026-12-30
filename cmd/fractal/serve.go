@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ringmaster217/fractal/internal/api"
@@ -18,6 +19,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/catalog"
 	"github.com/ringmaster217/fractal/internal/catalog/images"
 	"github.com/ringmaster217/fractal/internal/config"
+	"github.com/ringmaster217/fractal/internal/delivery"
 	"github.com/ringmaster217/fractal/internal/events"
 	"github.com/ringmaster217/fractal/internal/fsaccess"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
@@ -118,6 +120,15 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 	cfgSvc.OnChange(jobs.SettingsChanged)
 	workers := transcode.NewWorkers(jobs)
 	authSvc.RegisterVerifier(transcode.WorkerTokenPrefix, workers.Authenticate)
+	playback := delivery.New(db, delivery.Options{Settings: cfgSvc, Auth: authSvc, Events: hub, Log: log})
+	authSvc.RegisterVerifier(delivery.TokenPrefix, playback.Authenticate)
+	authSvc.OnChange(playback.AccessChanged)
+	cfgSvc.OnChange(func(c settings.Change) {
+		if c.Touches("auth.allow_api_keys") {
+			playback.AccessChanged("")
+		}
+	})
+	library.OnDeleting(playback.ItemsDeleting)
 
 	// No read or write timeout: media uploads and downloads can take a long
 	// time.
@@ -138,6 +149,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			Profiles:       profiles,
 			Jobs:           jobs,
 			Workers:        workers,
+			Playback:       playback,
 			Storage:        locations,
 			Filesystem:     fsys,
 			Version:        version,
@@ -147,9 +159,16 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
 	// The server's own shutdown does not wait for WebSockets.
+	var tracking atomic.Bool // whether playback sessions can be
 	shutdownHub := func() {
 		ctx, stop := context.WithTimeout(context.Background(), shutdownGrace)
 		defer stop()
+		// First, so that players are told why their streams stop.
+		if tracking.Load() {
+			if err := playback.Shutdown(ctx); err != nil {
+				log.Warn("ending playback sessions", "error", err)
+			}
+		}
 		hub.Shutdown(ctx)
 	}
 	srv.RegisterOnShutdown(shutdownHub)
@@ -196,6 +215,8 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			cancel()
 		}
 		if err == nil {
+			tracking.Store(true)
+			wg.Go(func() { playback.Run(ctx) })
 			wg.Go(func() { library.RunMetadata(ctx) })
 			wg.Go(func() { workers.Run(ctx) })
 			wg.Go(func() {

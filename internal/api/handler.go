@@ -13,6 +13,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/auth"
 	"github.com/ringmaster217/fractal/internal/catalog"
 	"github.com/ringmaster217/fractal/internal/catalog/images"
+	"github.com/ringmaster217/fractal/internal/delivery"
 	"github.com/ringmaster217/fractal/internal/events"
 	"github.com/ringmaster217/fractal/internal/fsaccess"
 	"github.com/ringmaster217/fractal/internal/operation"
@@ -45,7 +46,8 @@ type Options struct {
 	// Jobs serves transcoding jobs. It needs Catalog. Nil: no such routes.
 	Jobs *transcode.Jobs
 	// Workers serves workers, pools and the worker plane. Nil: no such routes.
-	Workers *transcode.Workers
+	Workers  *transcode.Workers
+	Playback *delivery.Service
 	// Storage serves /v1/storageLocations and Filesystem /v1/filesystem:*. Nil:
 	// no such routes.
 	Storage    *storage.Service
@@ -104,6 +106,9 @@ func NewHandler(opts Options) http.Handler {
 			if opts.Workers != nil {
 				registerWorkers(rt, opts)
 			}
+		}
+		if opts.Playback != nil {
+			registerPlayback(rt, opts)
 		}
 		if opts.Events != nil {
 			registerEvents(rt, opts)

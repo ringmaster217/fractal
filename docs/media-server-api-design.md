@@ -1332,6 +1332,12 @@ message PlaybackSession {
 
 `ListPlaybackSessions` defaults to `filter=state = PLAYING OR state = PAUSED OR state = STARTING` — the "who is watching right now" question is the one being asked 99% of the time, and making an admin write that filter to get the obvious answer is a papercut. `?filter=userId = "u_k91xa2"` and `?filter=movieId = "m_7f3kq9"` are the other two shapes; a non-`SERVER_MANAGE` caller has `userId = me` forced regardless of what they pass.
 
+Episodes have the same method at `/v1/episodes/{episode}` and at the episode's path under its show. An item without renditions can have a session; its manifest answers `409`.
+
+A caller sees their own sessions. One with `SERVER_MANAGE` sees every user's, within the libraries it may see. A session the caller may not see is `NOT_FOUND`; reporting on another user's session is `PERMISSION_DENIED`. The list filters on `id`, `userId`, `movieId`, `episodeId`, `state`, `deviceId`, `origin`, `startTime` and `lastActivityTime`, and sorts by `startTime` (newest first by default), `lastActivityTime`, `state` or `id`.
+
+`:terminate` takes an optional `message` of up to 500 bytes and `reason`, one of `CLIENT_STOPPED`, `ADMIN_TERMINATED` or `USER_TERMINATED`; without one it is `USER_TERMINATED` on your own session and `ADMIN_TERMINATED` on another's. A session that is already over is returned unchanged. An `UpdatePlaybackSession` of one that is over is `FAILED_PRECONDITION`.
+
 Creation returns the resource and the token together, so nothing dangles:
 
 ```json
@@ -1369,6 +1375,12 @@ PATCH /v1/playbackSessions/ps_7a1f9c?updateMask=state,position
 
 `UpdateWatchState` (§5.3) also accepts an optional `playbackSessionId`, which is how the ten-second progress report keeps the session's `position` current without a second call. The two are separate resources on purpose: watch state is durable per-user history, a playback session is a live stream that is deleted after a day.
 
+The timers work from `last_activity_time`, which media requests and `PATCH` both set. A `PLAYING` session quiet for `session_idle_timeout` becomes `IDLE`, and `PLAYING` again at its next segment. Any unfinished session quiet for `session_end_timeout` is `ENDED` with `IDLE_TIMEOUT`, so a paused client that wants to keep its session reports its position from time to time. A `PAUSED` session stays `PAUSED` while it buffers: only the client says it resumed. A session past `expire_time` is `EXPIRED`.
+
+The server itself terminates a session when its item is deleted (`ITEM_DELETED`), when the sign-in or API key behind it goes (`SIGNED_OUT`), when its user is disabled or may no longer play the item (`PERMISSION_REVOKED`), and when it shuts down cleanly (`SERVER_SHUTDOWN`).
+
+Byte and segment counts are gathered in memory and written about once a second.
+
 **Terminated sessions are terminal.** `:terminate` invalidates the delivery token in the same transaction as the state change. The next segment request returns a bare `401` (§10 returns no JSON envelope), the session emits a `PLAYBACK_TERMINATED` event on the owner's socket carrying the reason and message so the client can show "Stopped by an administrator" rather than a generic network error, and no subsequent request can revive it. Restarting playback means calling `:createPlaybackSession` again — which is where a limit or a revoked permission gets re-evaluated.
 
 Sessions in a terminal state are retained for `Settings.playback.session_retention` (default 24h) and then deleted. Long-term playback analytics is out of scope (§15); this retention exists so "what was streaming when the network fell over an hour ago" is answerable.
@@ -1392,11 +1404,15 @@ Enforced at `:createPlaybackSession` against the count of the user's sessions in
 }
 ```
 
+Times in the descriptions are UTC, and written `19:04 UTC`. The user's own `max_concurrent_streams` comes before the server's per-user setting: `0` inherits it and `-1` is unlimited. When the server's total is reached, the error names no other user's devices.
+
 The violation detail names the devices holding the other streams, because "you're at your limit" without "on which device" is the single most infuriating error this class of software produces. With `Settings.playback.terminate_oldest_on_limit`, the server instead terminates the least recently active session with `CONCURRENT_STREAM_LIMIT` and grants the new one — the right default for a household where the previous stream is usually a TV someone walked away from, and the wrong one for a server shared with friends, so it is configurable rather than chosen.
 
 `Settings.playback.max_concurrent_streams_total` is enforced the same way against the whole server, for the upstream-bandwidth case.
 
 **The bypass is closed.** Delivery also accepts an ordinary bearer token (§10.2), so a client could otherwise skip session creation entirely and stream unmetered. A bearer-authenticated media request that carries no `X-Playback-Session` header therefore creates an `IMPLICIT` session on its first segment, counted and terminable like any other. There is no way to fetch a segment without being in this table, which is what makes the numbers in it trustworthy.
+
+One implicit session covers the segments of one item fetched with one sign-in or API key and one `User-Agent`. Manifests create none. When an implicit session has `ENDED` or `EXPIRED`, the next segment starts another; one that was `TERMINATED` keeps refusing that credential and device for as long as it is retained, or terminating it would achieve nothing.
 
 ---
 

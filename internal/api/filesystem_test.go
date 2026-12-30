@@ -42,7 +42,7 @@ func query(path string, params ...string) string {
 
 // planeTokens registers a worker and a delivery credential.
 func planeTokens(_ *Router, svc *auth.Service) {
-	for prefix, plane := range map[string]auth.Plane{"tst_": auth.PlaneWorker, "dt_": auth.PlaneDelivery} {
+	for prefix, plane := range map[string]auth.Plane{"tst_": auth.PlaneWorker, "tsd_": auth.PlaneDelivery} {
 		svc.RegisterVerifier(prefix, func(context.Context, string) (*auth.Principal, error) {
 			return &auth.Principal{Plane: plane}, nil
 		})
@@ -68,7 +68,7 @@ func TestStorageAndFilesystemPermissions(t *testing.T) {
 		e.errStatus(send(""), 401, "UNAUTHENTICATED")
 		e.errStatus(send(w.member.AccessToken), 403, "PERMISSION_DENIED")
 		e.errStatus(send("tst_x"), 403, "PERMISSION_DENIED")
-		e.errStatus(send("dt_x"), 403, "PERMISSION_DENIED")
+		e.errStatus(send("tsd_x"), 403, "PERMISSION_DENIED")
 		if r := send(w.admin.AccessToken); r.Code == http.StatusUnauthorized || r.Code == http.StatusForbidden {
 			t.Errorf("%s %s as an administrator: %d %s", route.method, route.path, r.Code, r.body())
 		}

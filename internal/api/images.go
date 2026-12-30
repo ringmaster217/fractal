@@ -13,6 +13,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	"github.com/ringmaster217/fractal/internal/auth"
 	"github.com/ringmaster217/fractal/internal/catalog/images"
+	"github.com/ringmaster217/fractal/internal/delivery"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
 	"github.com/ringmaster217/fractal/internal/operation"
 )
@@ -123,12 +124,16 @@ func getImage(opts Options) HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		anonymous := opts.Settings.Current().GetImageCache().GetAllowAnonymousImages()
 		if !anonymous {
-			// Delivery tokens are accepted here too once they exist (task 22).
-			p, err := opts.Auth.Authenticate(r.Context(), r.Header.Get("Authorization"))
+			header := r.Header.Get("Authorization")
+			// A delivery token may also come with the URL, as for media.
+			if token := r.URL.Query().Get("token"); header == "" && strings.HasPrefix(token, delivery.TokenPrefix) {
+				header = "Bearer " + token
+			}
+			p, err := opts.Auth.Authenticate(r.Context(), header)
 			if err != nil {
 				return err
 			}
-			if p.Plane != auth.PlaneUser {
+			if p.Plane != auth.PlaneUser && p.Plane != auth.PlaneDelivery {
 				return apierr.PermissionDenied("this credential cannot be used here")
 			}
 		}
