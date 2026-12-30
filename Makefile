@@ -58,6 +58,7 @@ $(DASH_SCHEMA): internal/delivery/testdata/xlink.xsd
 
 test: $(WEB_DEPS) $(DASH_SCHEMA)
 	go test -race ./...
+	go test ./internal/search -run Speed
 	cd web && npm test -- --watch=false
 
 $(GOLANGCI_LINT):

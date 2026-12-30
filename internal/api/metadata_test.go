@@ -102,7 +102,7 @@ const alienDetails = `{"id":348,"title":"Alien","original_title":"Alien","overvi
 	"release_date":"1979-05-25","runtime":117,"genres":[{"name":"Horror"}],"production_companies":[{"name":"Brandywine"}],
 	"credits":{"cast":[{"id":10205,"name":"Sigourney Weaver","character":"Ripley","order":0,"known_for_department":"Acting"}],
 		"crew":[{"id":578,"name":"Ridley Scott","job":"Director","department":"Directing"},{"id":9,"name":"Caterer","job":"Catering","department":"Crew"}]},
-	"external_ids":{"imdb_id":"tt0078748"},
+	"external_ids":{"imdb_id":"tt0078748"},"alternative_titles":{"titles":[{"iso_3166_1":"BR","title":"Alien, o Oitavo Passageiro"}]},
 	"release_dates":{"results":[{"iso_3166_1":"GB","release_dates":[{"certification":"18"}]},{"iso_3166_1":"US","release_dates":[{"certification":""},{"certification":"R"}]}]}}`
 
 type metadataEnv struct {
@@ -184,6 +184,14 @@ func TestMovieMetadata(t *testing.T) {
 	person := decode(f.authEnv, f.get("/v1/people/"+got.Cast[0].PersonId, f.token), &fractalv1.Person{})
 	if person.Name != "Sigourney Weaver" || person.Biography == "" || person.BirthDate.GetYear() != 1949 || person.CreditCount != 1 {
 		t.Errorf("person: %v", person)
+	}
+	// The provider's other titles are kept for search.
+	if err := f.search.Refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	res := decode(f.authEnv, f.get("/v1:search?query=oitavo+passageiro", f.token), &fractalv1.SearchResponse{})
+	if len(res.Results) != 1 || res.Results[0].GetMovie().GetId() != alien {
+		t.Errorf("alternate title: %v", res)
 	}
 	if state := f.movie(home).MetadataState; state != fractalv1.MetadataState_UNMATCHED {
 		t.Errorf("ambiguous: %v", state)

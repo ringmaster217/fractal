@@ -18,6 +18,7 @@ import (
 	"github.com/ringmaster217/fractal/internal/fsaccess"
 	"github.com/ringmaster217/fractal/internal/markers"
 	"github.com/ringmaster217/fractal/internal/operation"
+	"github.com/ringmaster217/fractal/internal/search"
 	"github.com/ringmaster217/fractal/internal/settings"
 	"github.com/ringmaster217/fractal/internal/storage"
 	"github.com/ringmaster217/fractal/internal/store"
@@ -71,6 +72,8 @@ type Options struct {
 	Subtitles *subtitles.Service
 	// Markers serves markers. It needs Catalog. Nil: no such routes.
 	Markers *markers.Service
+	// Search serves /v1:search and /v1:searchSuggest. Nil: no such routes.
+	Search *search.Service
 }
 
 // NewHandler returns the server's root handler.
@@ -105,6 +108,9 @@ func NewHandler(opts Options) http.Handler {
 			registerLibraries(rt, opts)
 			registerCatalog(rt, opts)
 			registerWatchStates(rt, opts)
+			if opts.Search != nil {
+				registerSearch(rt, opts)
+			}
 			if opts.Images != nil {
 				registerImages(rt, opts)
 			}

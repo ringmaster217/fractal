@@ -25,6 +25,7 @@ import (
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
 	"github.com/ringmaster217/fractal/internal/markers"
 	"github.com/ringmaster217/fractal/internal/operation"
+	"github.com/ringmaster217/fractal/internal/search"
 	"github.com/ringmaster217/fractal/internal/settings"
 	"github.com/ringmaster217/fractal/internal/storage"
 	"github.com/ringmaster217/fractal/internal/store"
@@ -149,6 +150,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 	library.OnScanned(subs.Scanned)
 	playback.AddSets(subs.ManifestSets)
 	jobs.OnTranscribed(subs.Transcribed)
+	finder := search.New(search.Options{DB: db, Catalog: library, Settings: cfgSvc, Log: log})
 
 	// No read or write timeout: media uploads and downloads can take a long
 	// time.
@@ -166,6 +168,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			Images:         pictures,
 			Subtitles:      subs,
 			Markers:        found,
+			Search:         finder,
 			Operations:     ops,
 			Settings:       cfgSvc,
 			Profiles:       profiles,
@@ -240,6 +243,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			tracking.Store(true)
 			wg.Go(func() { playback.Run(ctx) })
 			wg.Go(func() { library.RunMetadata(ctx) })
+			wg.Go(func() { finder.Run(ctx) })
 			wg.Go(func() { workers.Run(ctx) })
 			wg.Go(func() {
 				worker.RunBuiltin(ctx, worker.BuiltinOptions{

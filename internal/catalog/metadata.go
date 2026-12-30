@@ -566,6 +566,10 @@ func (s *Service) applyMovie(ctx context.Context, id, libraryID, region string, 
 		if imdb == "" {
 			imdb = row.imdbID
 		}
+		if err := exec(ctx, tx, "UPDATE movies SET alternate_titles = ? WHERE id = ?",
+			alternates(found.AlternativeTitles.Titles), id); err != nil {
+			return err
+		}
 		if err := exec(ctx, tx, `UPDATE movies SET title = ?, sort_title = ?, original_title = ?, overview = ?, tagline = ?,
 			release_date = ?, runtime = ?, genres = ?, studios = ?, content_rating = ?, tmdb_id = ?, imdb_id = ?,
 			metadata_state = ? WHERE id = ?`,
@@ -696,6 +700,10 @@ func (s *Service) applyShow(ctx context.Context, id, libraryID, region string, f
 		tvdb := ""
 		if found.External.TVDbID > 0 {
 			tvdb = strconv.FormatInt(found.External.TVDbID, 10)
+		}
+		if err := exec(ctx, tx, "UPDATE tv_shows SET alternate_titles = ? WHERE id = ?",
+			alternates(found.AlternativeTitles.Results, found.OriginalName), id); err != nil {
+			return err
 		}
 		if err := exec(ctx, tx, `UPDATE tv_shows SET title = ?, sort_title = ?, overview = ?, first_air_date = ?, last_air_date = ?,
 			status = ?, genres = ?, networks = ?, content_rating = ?, tmdb_id = ?, tvdb_id = ?, metadata_state = ?,
@@ -1055,4 +1063,15 @@ func (s *Service) refreshShow(ctx context.Context, id string) error {
 		}
 	}
 	return nil
+}
+
+// alternates is the list of other titles that search finds a title by.
+func alternates(titles []tmdb.AlternativeTitle, more ...string) string {
+	out := more
+	for _, t := range titles {
+		out = append(out, t.Title)
+	}
+	out = slices.DeleteFunc(out, func(t string) bool { return t == "" })
+	slices.Sort(out)
+	return jsonList(slices.Compact(out))
 }

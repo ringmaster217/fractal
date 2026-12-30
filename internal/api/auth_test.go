@@ -31,6 +31,7 @@ import (
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
 	"github.com/ringmaster217/fractal/internal/markers"
 	"github.com/ringmaster217/fractal/internal/operation"
+	"github.com/ringmaster217/fractal/internal/search"
 	"github.com/ringmaster217/fractal/internal/settings"
 	"github.com/ringmaster217/fractal/internal/storage"
 	"github.com/ringmaster217/fractal/internal/store"
@@ -71,6 +72,7 @@ type authEnv struct {
 	library  *catalog.Service
 	workers  *transcode.Workers
 	playback *delivery.Service
+	search   *search.Service
 }
 
 type envOptions struct {
@@ -208,12 +210,14 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	library.OnScanned(subs.Scanned)
 	playback.AddSets(subs.ManifestSets)
 	jobs.OnTranscribed(subs.Transcribed)
+	finder := search.New(search.Options{DB: db, Catalog: library, Settings: cfg, Log: eo.log, Now: clock.Now})
 	rd := NewReadiness(db, eo.log)
 	rd.Register(locations.Checks)
 	opts := Options{
 		Log: eo.log, DB: db, Auth: svc, Version: "1.2.3", Operations: ops, Settings: cfg, Profiles: profiles, Jobs: jobs, Workers: workers,
 		Storage: locations, Playback: playback, Filesystem: fsys, FilesystemLimiter: NewRateLimiter(filesystemBurst, filesystemPerSecond, clock.Now),
 		Readiness: rd, Events: hub, Catalog: library, Images: pictures, Subtitles: subs, Markers: found,
+		Search: finder,
 	}
 	rt := NewRouter()
 	registerServerInfo(rt, opts)
@@ -236,12 +240,13 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	registerImages(rt, opts)
 	registerSubtitles(rt, opts)
 	registerMarkers(rt, opts)
+	registerSearch(rt, opts)
 	registerPlayback(rt, opts)
 	registerDelivery(rt, opts)
 	if eo.routes != nil {
 		eo.routes(rt, svc)
 	}
-	return &authEnv{t: t, db: db, svc: svc, clock: clock, h: Root(opts, rt), ops: ops, cfg: cfg, hub: hub, library: library, workers: workers, playback: playback}
+	return &authEnv{t: t, db: db, svc: svc, clock: clock, h: Root(opts, rt), ops: ops, cfg: cfg, hub: hub, library: library, workers: workers, playback: playback, search: finder}
 }
 
 type response struct {
