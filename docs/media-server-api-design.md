@@ -764,7 +764,7 @@ DASH already has the right shape: video Representations live in one AdaptationSe
 
 ### 4.1.1 Metadata lookup
 
-A scanned title starts with its parsed name and `metadata_state = PENDING`. The server then looks it up at TMDB, in `Settings.metadata_language` (or the library's own) and `metadata_region`, and it becomes `MATCHED`, `UNMATCHED` or `FAILED`. A match is taken only when one result is clearly right: the title all but the same, also by its alternative titles, the year within one, and no other result nearly as good. Without an API key every title stays `UNMATCHED`, and setting a key looks the unmatched and failed ones up again.
+A scanned title starts with its parsed name and `metadata_state = PENDING`. The server then looks it up at TMDB, in `Settings.metadata_language` (or the library's own) and `metadata_region`, and it becomes `MATCHED`, `UNMATCHED` or `FAILED`. A result can only match if its title is all but the same, also by its alternative titles, and its year, when the name has one, within one. A show is matched when one such result is clearly the best. A movie takes the result whose title and year fit best; when several fit equally well, it takes the one that alone runs about as long as the file (within 3 minutes or 5%), and failing that the one far better known than the rest (at least 50 votes, and five times those of the next), counting only those of a fitting length if there are several. Otherwise it stays `UNMATCHED`, and the server log lists what TMDB offered. Without an API key every title stays `UNMATCHED`, and setting a key looks the unmatched and failed ones up again.
 
 `:refreshMetadata` returns an `Operation` whose response is the movie or show. It uses the title's `tmdb_id` when it has one, so setting `tmdbId` and refreshing is how a wrong or missing match is corrected. A show's refresh covers its seasons and episodes. It is `FAILED_PRECONDITION` without a key or on a locked title; locked seasons and episodes of a show are skipped.
 
@@ -2327,12 +2327,13 @@ message Library {
   google.protobuf.Timestamp create_time = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
   google.protobuf.Timestamp update_time = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
   string etag = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+  int32 metadata_pending_count = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 ```
 
-`content_type` is immutable; `directories` is replaced wholesale when in the `updateMask` (AIP-144). `POST /v1/libraries/{library}:scan` returns an `Operation` and also broadcasts on the `libraries/{id}` event topic. Scan metadata now includes `subtitlesImported` and `subtitlesExtracted` counters.
+`content_type` is immutable; `directories` is replaced wholesale when in the `updateMask` (AIP-144). `POST /v1/libraries/{library}:scan` returns an `Operation` and also broadcasts on the `libraries/{id}` event topic. Scan metadata now includes `subtitlesImported` and `subtitlesExtracted` counters. After the files have been read, extracting embedded subtitles can take far longer than reading them did; `extractionVideosTotal` and `extractionVideosProcessed` say how many videos that step has to read and how many are done, and are 0 before it.
 
-`item_count` is the number of movies or episodes that are not hidden.
+`item_count` is the number of movies or episodes that are not hidden. `metadata_pending_count` is how many of them are still waiting to be looked up (§4.1.1): those with `metadata_state = PENDING` that are not locked. While lookups run, the server publishes the library as this falls, at most about once a second, without holding back `SCAN_PROGRESS`; the etag does not change with it.
 
 **What a scan reads.** Video files by extension, skipping names that begin with `.` and whatever `ScanSettings.ignored_patterns` matches. In a pattern `*` and `?` match within a name and `**` across names, in either case; a pattern with a `/` is matched against the path below the library directory, any other against each file and directory name. A movie's title and year come from its file or folder name; an episode needs a marker such as `S01E05`, `1x05`, or a number inside a `Season N` or `Specials` folder, and a file without one is left out. A symbolic link is followed only within the browse roots.
 

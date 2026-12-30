@@ -104,6 +104,18 @@ describe('libraries and storage', () => {
     expect(app.text(app.page)).toContain('10 of 40 files · 3 added');
     expect(app.page.querySelector('[role=progressbar]')!.getAttribute('aria-valuenow')).toBe('25');
 
+    sockets[0].emit('libraries', 'SCAN_PROGRESS', 'Library', 'movies', {
+      libraryId: 'movies',
+      filesDiscovered: 40,
+      filesProcessed: 40,
+      itemsAdded: 3,
+      extractionVideosTotal: 8,
+      extractionVideosProcessed: 2,
+    });
+    await app.settle();
+    expect(app.text(app.page)).toContain('Extracting subtitles: 2 of 8 movies · 3 added');
+    expect(app.page.querySelector('[role=progressbar]')!.getAttribute('aria-valuenow')).toBe('25');
+
     sockets[0].emit('libraries', 'RESOURCE_UPDATED', 'Library', 'movies', {
       ...MOVIES,
       itemCount: 5,
@@ -111,6 +123,28 @@ describe('libraries and storage', () => {
     await app.settle();
     expect(app.page.querySelector('[role=progressbar]')).toBeNull();
     expect(app.text(app.page.querySelector('[data-testid=library]')!)).toContain('5');
+  });
+
+  it('shows how far the metadata lookup has got', async () => {
+    const app = await open('/admin/libraries');
+    const lookup = () => app.page.querySelector('[data-testid=lookup]');
+    expect(lookup()).toBeNull();
+
+    sockets[0].emit('libraries', 'RESOURCE_UPDATED', 'Library', 'movies', {
+      ...MOVIES,
+      itemCount: 8,
+      metadataPendingCount: 6,
+    });
+    await app.settle();
+    expect(app.text(lookup()!)).toContain('Looking up metadata: 2 of 8 movies');
+    expect(app.page.querySelector('[role=progressbar]')!.getAttribute('aria-valuenow')).toBe('25');
+
+    sockets[0].emit('libraries', 'RESOURCE_UPDATED', 'Library', 'movies', {
+      ...MOVIES,
+      itemCount: 8,
+    });
+    await app.settle();
+    expect(lookup()).toBeNull();
   });
 
   it('starts a scan', async () => {

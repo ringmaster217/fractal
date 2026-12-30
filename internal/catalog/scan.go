@@ -151,7 +151,9 @@ func (s *Service) runScan(ctx context.Context, id string, op *scanOp, settle tim
 			r.again, r.defers = false, false
 			s.mu.Unlock()
 			settle, settled = 0, nil
-			op.Update(func(m *fractalv1.ScanLibraryMetadata) { m.FilesProcessed = 0 })
+			op.Update(func(m *fractalv1.ScanLibraryMetadata) {
+				m.FilesProcessed, m.ExtractionVideosTotal, m.ExtractionVideosProcessed = 0, 0, 0
+			})
 			continue
 		}
 		r.ending, r.defers = true, deferred > 0 || (err != nil && r.defers)
@@ -332,7 +334,13 @@ func (s *Service) scan(ctx context.Context, id string, op *scanOp, settle time.D
 			m.SubtitlesImported += int32(imported)
 			m.SubtitlesExtracted += int32(extracted)
 		})
+	}, Extracting: func(done, total int) {
+		st.progress(func(m *fractalv1.ScanLibraryMetadata) {
+			m.ExtractionVideosProcessed, m.ExtractionVideosTotal = int32(done), int32(total)
+		})
 	}}
+	// The titles are in the catalog, and what the hooks do can take hours.
+	s.KickMetadata()
 	for _, hook := range s.scanned {
 		if err := hook(ctx, scanned); err != nil {
 			return 0, err
@@ -357,6 +365,9 @@ type Scanned struct {
 	Items []string
 	// Count adds to the scan's counters of subtitles.
 	Count func(imported, extracted int)
+	// Extracting reports how many of the videos to be read for their embedded
+	// subtitles are done.
+	Extracting func(done, total int)
 }
 
 // ScannedFunc is told of a scan whose items are in the catalog.

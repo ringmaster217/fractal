@@ -124,13 +124,36 @@ export class Libraries {
     return library.scanState === ScanState.SCANNING;
   }
 
+  /** Of the step the scan is in: reading the files, then extracting subtitles. */
   protected percent(scan: ScanLibraryMetadata | undefined): number | null {
+    if (scan?.extractionVideosTotal) {
+      return (scan.extractionVideosProcessed / scan.extractionVideosTotal) * 100;
+    }
     return scan?.filesDiscovered ? (scan.filesProcessed / scan.filesDiscovered) * 100 : null;
   }
 
-  protected described(scan: ScanLibraryMetadata): string {
+  private units(library: Library, total: number): string {
+    const kind = library.contentType === ContentType.MOVIES ? 'movie' : 'episode';
+    return `${total} ${kind}${total === 1 ? '' : 's'}`;
+  }
+
+  protected lookedUpPercent(library: Library): number {
+    return library.itemCount
+      ? ((library.itemCount - library.metadataPendingCount) / library.itemCount) * 100
+      : 0;
+  }
+
+  protected lookup(library: Library): string {
+    const done = library.itemCount - library.metadataPendingCount;
+    return `Looking up metadata: ${done} of ${this.units(library, library.itemCount)}`;
+  }
+
+  protected described(library: Library, scan: ScanLibraryMetadata): string {
+    const total = scan.extractionVideosTotal;
     return [
-      `${scan.filesProcessed} of ${scan.filesDiscovered} files`,
+      total
+        ? `Extracting subtitles: ${scan.extractionVideosProcessed} of ${this.units(library, total)}`
+        : `${scan.filesProcessed} of ${scan.filesDiscovered} files`,
       scan.itemsAdded && `${scan.itemsAdded} added`,
       scan.itemsUpdated && `${scan.itemsUpdated} updated`,
       scan.itemsRemoved && `${scan.itemsRemoved} removed`,

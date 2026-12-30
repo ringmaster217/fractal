@@ -188,6 +188,12 @@ func (s *Service) Scanned(ctx context.Context, scan catalog.Scanned) error {
 	if !o.GetExtractEmbeddedOnScan() {
 		return nil
 	}
+	// What there is to do is found first, to say how far along it is.
+	type extraction struct {
+		video   video
+		streams []*fractalv1.SubtitleStream
+	}
+	var work []extraction
 	for _, v := range videos {
 		var streams []*fractalv1.SubtitleStream
 		for _, stream := range v.streams {
@@ -203,10 +209,14 @@ func (s *Service) Scanned(ctx context.Context, scan catalog.Scanned) error {
 				streams = append(streams, stream)
 			}
 		}
-		if len(streams) == 0 {
-			continue
+		if len(streams) > 0 {
+			work = append(work, extraction{v, streams})
 		}
-		made, err := s.extract(ctx, v, streams, have)
+	}
+	for i, w := range work {
+		v := w.video
+		scan.Extracting(i, len(work))
+		made, err := s.extract(ctx, v, w.streams, have)
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -219,6 +229,9 @@ func (s *Service) Scanned(ctx context.Context, scan catalog.Scanned) error {
 			read[v.id] = append(read[v.id], made...)
 			scan.Count(0, len(made))
 		}
+	}
+	if len(work) > 0 {
+		scan.Extracting(len(work), len(work))
 	}
 	return nil
 }

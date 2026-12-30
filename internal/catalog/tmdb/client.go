@@ -241,6 +241,7 @@ type Candidate struct {
 	OriginalName  string `json:"original_name"`
 	ReleaseDate   string `json:"release_date"`
 	FirstAirDate  string `json:"first_air_date"`
+	VoteCount     int    `json:"vote_count"`
 }
 
 type searchResults struct {

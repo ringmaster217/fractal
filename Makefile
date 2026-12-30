@@ -111,7 +111,7 @@ load: build $(E2E_DEPS)
 # 127.0.0.1:8080. Restart to pick up Go changes.
 dev: $(WEB_DEPS)
 	go build -o bin/fractal-dev ./cmd/fractal
-	@FRACTAL_LISTEN=127.0.0.1:8080 FRACTAL_DATA_DIR="$${FRACTAL_DATA_DIR:-$(CURDIR)/.data}" ./bin/fractal-dev serve & pid=$$!; \
+	@FRACTAL_LISTEN=127.0.0.1:8080 FRACTAL_DATA_DIR="$${FRACTAL_DATA_DIR:-$(CURDIR)/.data}" ./bin/fractal-dev serve -browse-roots / & pid=$$!; \
 	trap 'kill $$pid 2>/dev/null; wait $$pid' EXIT; \
 	trap 'exit 130' INT TERM; \
 	cd web && npm start

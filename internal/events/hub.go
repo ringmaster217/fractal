@@ -68,6 +68,9 @@ type Event struct {
 	Payload proto.Message
 	// LibraryID restricts the event to those who may see the library.
 	LibraryID string
+	// KeepsProgress is for an update that leaves any progress waiting to be
+	// sent for the resource still true. Other reliable events discard it.
+	KeepsProgress bool
 }
 
 func lossy(t fractalv1.Event_Type) bool {
@@ -179,6 +182,10 @@ func (h *Hub) Publish(e Event) {
 	}
 	// A state change makes the progress that waits to be sent out of date.
 	if !lossy(e.Type) {
+		if e.KeepsProgress {
+			h.sendLocked(e)
+			return
+		}
 		for _, t := range []fractalv1.Event_Type{fractalv1.Event_PROGRESS, fractalv1.Event_SCAN_PROGRESS, fractalv1.Event_PLAYBACK_PROGRESS} {
 			if c := h.lossy[coalesceKey{t, e.ResourceID}]; c != nil {
 				c.pending = nil

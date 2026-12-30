@@ -8,9 +8,11 @@ package catalog
 // of pending episodes, then movies, then the people they brought.
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,6 +40,7 @@ const (
 	maxFailures = 3
 	// How many alternative titles' candidates are looked at.
 	maxAlternatives = 3
+	maxLogged       = 5
 )
 
 var crewJobs = []string{
@@ -141,6 +144,10 @@ func (s *Service) ProcessMetadata(ctx context.Context) error {
 	if !s.hasKey() {
 		return s.finishPending(ctx, stateUnmatched)
 	}
+	news, err := s.startLookupNews(ctx)
+	if err != nil {
+		return err
+	}
 
 	failures := 0
 	// step records how a lookup went and says whether to carry on.
@@ -181,8 +188,10 @@ func (s *Service) ProcessMetadata(ctx context.Context) error {
 			if err != nil || !more {
 				return err
 			}
+			news.lookedUp(ctx, p.libraryID)
 		}
 	}
+	news.send(ctx) // what follows is not counted, and may take a while
 	if err := s.lookupPeople(ctx); err != nil {
 		return err
 	}
@@ -231,10 +240,61 @@ func (s *Service) finishPending(ctx context.Context, state int32) error {
 	if err != nil {
 		return err
 	}
+	libraries := map[string]bool{}
 	for _, p := range items {
 		s.publishItem(ctx, fractalv1.Event_RESOURCE_UPDATED, p.libraryID, p.id)
+		libraries[p.libraryID] = true
+	}
+	for id := range libraries {
+		s.announceLookups(ctx, id)
 	}
 	return nil
+}
+
+// lookupNewsEvery is the least time between two announcements of how many
+// titles are waiting.
+const lookupNewsEvery = time.Second
+
+// lookupNews tells of the libraries whose titles are being looked up, so that
+// their counts are seen to fall.
+type lookupNews struct {
+	s     *Service
+	stale map[string]bool
+	sent  time.Time
+}
+
+// startLookupNews announces the libraries that have titles waiting.
+func (s *Service) startLookupNews(ctx context.Context) (*lookupNews, error) {
+	ids, err := collect(ctx, s.db.Reader(), "SELECT id FROM libraries", nil, func(sc store.Scanner) (string, error) {
+		var id string
+		return id, sc.Scan(&id)
+	})
+	if err != nil {
+		return nil, err
+	}
+	n := &lookupNews{s: s, stale: map[string]bool{}}
+	for _, id := range ids {
+		if r, err := readLibrary(ctx, s.db.Reader(), id); err == nil && r.out.MetadataPendingCount > 0 {
+			n.stale[id] = true
+		}
+	}
+	n.send(ctx)
+	return n, nil
+}
+
+func (n *lookupNews) lookedUp(ctx context.Context, libraryID string) {
+	n.stale[libraryID] = true
+	if time.Since(n.sent) >= lookupNewsEvery {
+		n.send(ctx)
+	}
+}
+
+func (n *lookupNews) send(ctx context.Context) {
+	for id := range n.stale {
+		n.s.announceLookups(ctx, id)
+	}
+	clear(n.stale)
+	n.sent = time.Now()
 }
 
 // titleRow is what a lookup of a movie or show starts from.
@@ -244,50 +304,68 @@ type titleRow struct {
 	tmdbID           int64
 	imdbID           string
 	locked           bool
+	length           time.Duration // of a movie's file
 }
 
-// search returns the TMDB ID that a name clearly means, or 0.
-func (s *Service) search(ctx context.Context, title string, year int,
+// search returns what the provider offers for a name.
+func search(title string, year int,
 	find func(year int) ([]tmdb.Candidate, error), alternatives func(id int64) ([]tmdb.AlternativeTitle, error),
-) (int64, error) {
+) ([]candidate, error) {
 	results, err := find(year)
 	if err == nil && len(results) == 0 && year != 0 {
 		// The year may be a year out, which the provider's filter does not allow.
 		results, err = find(0)
 	}
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	candidates := make([]candidate, len(results))
 	for i, r := range results {
 		candidates[i] = toCandidate(r)
 	}
-	if id := pick(candidates, title, year); id != 0 {
-		return id, nil
+	if slices.ContainsFunc(candidates, func(c candidate) bool { return score(c, title, year) >= matchThreshold }) {
+		return candidates, nil
 	}
 	// The name may be what a title is called elsewhere.
-	if slices.ContainsFunc(candidates, func(c candidate) bool { return score(c, title, year) >= matchThreshold }) {
-		return 0, nil // ambiguous, which more titles would not settle
-	}
 	for i := range candidates[:min(len(candidates), maxAlternatives)] {
 		titles, err := alternatives(candidates[i].id)
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		for _, a := range titles {
 			candidates[i].titles = append(candidates[i].titles, a.Title)
 		}
 	}
-	return pick(candidates, title, year), nil
+	return candidates, nil
+}
+
+// logNoMatch says why a title stays unmatched: what the provider offered for it.
+func (s *Service) logNoMatch(title string, year int, candidates []candidate) {
+	offered := slices.Clone(candidates)
+	slices.SortStableFunc(offered, func(a, b candidate) int {
+		return cmp.Compare(score(b, title, year), score(a, title, year))
+	})
+	list := []string{}
+	for _, c := range offered[:min(len(offered), maxLogged)] {
+		list = append(list, fmt.Sprintf("%s (%d) tmdb %d, %d votes", cmp.Or(c.titles[0], c.titles[2]), c.year, c.id, c.votes))
+	}
+	s.log.Info("no clear metadata match", "title", title, "year", year, "results", len(candidates), "closest", strings.Join(list, "; "))
 }
 
 // findMovie returns the movie that TMDB has for a row, or nil if it has no
 // clear one.
 func (s *Service) findMovie(ctx context.Context, client *tmdb.Client, language string, row titleRow) (*tmdb.Movie, error) {
+	fetched := map[int64]*tmdb.Movie{}
 	get := func(id int64) (*tmdb.Movie, error) {
+		if m, ok := fetched[id]; ok {
+			return m, nil
+		}
 		m, err := client.Movie(ctx, language, id)
 		if errors.Is(err, tmdb.ErrNotFound) {
-			return nil, nil
+			m, err = nil, nil
+		}
+		if err == nil {
+			fetched[id] = m
 		}
 		return m, err
 	}
@@ -303,22 +381,31 @@ func (s *Service) findMovie(ctx context.Context, client *tmdb.Client, language s
 			return get(found[0].ID)
 		}
 	}
-	var fetched *tmdb.Movie
-	id, err := s.search(ctx, row.title, row.year,
+	candidates, err := search(row.title, row.year,
 		func(year int) ([]tmdb.Candidate, error) { return client.SearchMovies(ctx, language, row.title, year) },
 		func(id int64) ([]tmdb.AlternativeTitle, error) {
 			m, err := get(id)
 			if err != nil || m == nil {
 				return nil, err
 			}
-			fetched = m
 			return m.AlternativeTitles.Titles, nil
 		})
-	if err != nil || id == 0 {
+	if err != nil {
 		return nil, err
 	}
-	if fetched != nil && fetched.ID == id {
-		return fetched, nil
+	id, err := chooseMovie(candidates, row.title, row.year, row.length, func(id int64) (time.Duration, error) {
+		m, err := get(id)
+		if err != nil || m == nil {
+			return 0, err
+		}
+		return time.Duration(m.Runtime) * time.Minute, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if id == 0 {
+		s.logNoMatch(row.title, row.year, candidates)
+		return nil, nil
 	}
 	return get(id)
 }
@@ -326,8 +413,11 @@ func (s *Service) findMovie(ctx context.Context, client *tmdb.Client, language s
 func readMovieRow(ctx context.Context, q store.Querier, id string) (titleRow, error) {
 	var r titleRow
 	var released sql.NullString
-	err := q.QueryRowContext(ctx, `SELECT title, scan_title, scan_year, release_date, tmdb_id, imdb_id, metadata_locked
-		FROM movies WHERE id = ?`, id).Scan(&r.title, &r.scanTitle, &r.scanYear, &released, &r.tmdbID, &r.imdbID, &r.locked)
+	var micros int64
+	err := q.QueryRowContext(ctx, `SELECT m.title, m.scan_title, m.scan_year, m.release_date, m.tmdb_id, m.imdb_id, m.metadata_locked,
+		i.duration FROM movies m JOIN items i ON i.id = m.id WHERE m.id = ?`, id).
+		Scan(&r.title, &r.scanTitle, &r.scanYear, &released, &r.tmdbID, &r.imdbID, &r.locked, &micros)
+	r.length = time.Duration(micros) * time.Microsecond
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, errMovieNotFound(id)
 	}
@@ -610,7 +700,7 @@ func (s *Service) findShowDetails(ctx context.Context, client *tmdb.Client, lang
 		return get(row.tmdbID)
 	}
 	var fetched *tmdb.Show
-	id, err := s.search(ctx, row.title, row.year,
+	candidates, err := search(row.title, row.year,
 		func(year int) ([]tmdb.Candidate, error) { return client.SearchShows(ctx, language, row.title, year) },
 		func(id int64) ([]tmdb.AlternativeTitle, error) {
 			t, err := get(id)
@@ -620,8 +710,13 @@ func (s *Service) findShowDetails(ctx context.Context, client *tmdb.Client, lang
 			fetched = t
 			return t.AlternativeTitles.Results, nil
 		})
-	if err != nil || id == 0 {
+	if err != nil {
 		return nil, err
+	}
+	id := pick(candidates, row.title, row.year)
+	if id == 0 {
+		s.logNoMatch(row.title, row.year, candidates)
+		return nil, nil
 	}
 	if fetched != nil && fetched.ID == id {
 		return fetched, nil

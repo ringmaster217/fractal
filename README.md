@@ -74,7 +74,7 @@ tv/
   Doctor Who (2005)/Season 00/Doctor Who - S00E01.mkv    # specials are season 0
 ```
 
-A library holds films or shows, not both, and may have several folders. If a title is matched to the wrong one on TMDB, open it, choose *More actions > Edit metadata*, put in the right TMDB ID and save, then choose *Refresh metadata*.
+A library holds films or shows, not both, and may have several folders. When several films share a name, Fractal goes by how long your file runs and how well known each film is, so a year in the filename is still the surest way. If it cannot tell, the film stays unmatched and the server log lists the candidates with their TMDB IDs. If a title is matched to the wrong one on TMDB, open it, choose *More actions > Edit metadata*, put in the right TMDB ID and save, then choose *Refresh metadata*.
 
 ## Install without Docker
 

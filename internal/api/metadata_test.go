@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -12,7 +13,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/ringmaster217/fractal/internal/catalog"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
 )
 
@@ -149,11 +152,21 @@ func TestMovieMetadata(t *testing.T) {
 	f.file("films/Alien (1979).mkv", "a")
 	f.file("films/Home (2015).mkv", "h")
 	f.file("films/Nobody Knows This (2001).mkv", "n")
+	f.file("films/Twins (2012).mkv", "t")
+	f.tmdb.set("/search/movie?Twins", `{"results":[{"id":3,"title":"Twins","release_date":"2012-01-01","vote_count":900},
+		{"id":4,"title":"Twins","release_date":"2012-02-02"}]}`)
+	f.tmdb.set("/movie/3", `{"id":3,"title":"Twins","release_date":"2012-01-01","runtime":100}`)
+	f.tmdb.set("/movie/4", `{"id":4,"title":"Twins","release_date":"2012-02-02","runtime":60}`)
 	f.scan("films")
 	ids := f.items("films")
 	alien, home, nobody := ids["Alien (1979).mkv"], ids["Home (2015).mkv"], ids["Nobody Knows This (2001).mkv"]
 	if got := f.movie(alien); got.MetadataState != fractalv1.MetadataState_PENDING {
 		t.Fatalf("after the scan: %v", got.MetadataState)
+	}
+
+	waiting := func() int32 { return f.getLibrary("films").MetadataPendingCount }
+	if got := waiting(); got != 4 {
+		t.Errorf("waiting after the scan: %d", got)
 	}
 
 	// Without a key the parsed names stay, unmatched.
@@ -167,6 +180,10 @@ func TestMovieMetadata(t *testing.T) {
 		t.Errorf("requests without a key: %v", f.tmdb.requests)
 	}
 	f.errStatus(f.post("/v1/movies/"+alien+":refreshMetadata", f.token, ""), 400, "FAILED_PRECONDITION")
+
+	if got := waiting(); got != 0 {
+		t.Errorf("waiting without a key: %d", got)
+	}
 
 	// A key has them looked up again, through a busy provider.
 	f.setKey(testKey)
@@ -195,6 +212,9 @@ func TestMovieMetadata(t *testing.T) {
 	}
 	if state := f.movie(home).MetadataState; state != fractalv1.MetadataState_UNMATCHED {
 		t.Errorf("ambiguous: %v", state)
+	}
+	if got := f.movie(ids["Twins (2012).mkv"]); got.TmdbId != 4 {
+		t.Errorf("told apart by running time: %v", got)
 	}
 	if got := f.movie(nobody); got.MetadataState != fractalv1.MetadataState_UNMATCHED || got.Title != "Nobody Knows This" {
 		t.Errorf("no match: %v", got)
@@ -311,4 +331,50 @@ func TestShowMetadata(t *testing.T) {
 	if n := f.count("SELECT count(*) FROM people"); n != 0 {
 		t.Errorf("%d people left", n)
 	}
+}
+
+// What follows the reading of the files in a scan, such as extracting their
+// subtitles, can take hours. Titles are not to wait for it.
+func TestMetadataDoesNotWaitForTheScanToEnd(t *testing.T) {
+	f := newMetadataEnv(t)
+	f.setKey(testKey)
+	release := make(chan struct{})
+	finish := sync.OnceFunc(func() { close(release) })
+	f.authEnv.library.OnScanned(func(context.Context, catalog.Scanned) error { <-release; return nil })
+	ctx, cancel := context.WithCancel(t.Context())
+	var worker sync.WaitGroup
+	worker.Go(func() { f.authEnv.library.RunMetadata(ctx) })
+	t.Cleanup(func() { finish(); cancel(); worker.Wait() })
+
+	f.library("films", "MOVIES", "films")
+	f.file("films/Alien (1979).mkv", "a")
+	srv := httptest.NewServer(f.h)
+	defer srv.Close()
+	events, _ := subscribe(t, srv, "topics=libraries", f.token)
+	events.expect("ACK", "")
+	op := decode(f.authEnv, f.post("/v1/libraries/films:scan", f.token, ""), &fractalv1.Operation{})
+	matched := func() bool {
+		id, ok := f.items("films")["Alien (1979).mkv"]
+		return ok && f.movie(id).MetadataState == fractalv1.MetadataState_MATCHED
+	}
+	for deadline := time.Now().Add(5 * time.Second); !matched(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("not looked up while the scan was still going")
+		}
+	}
+	// The library is announced with one title to look up, then with none.
+	for waited := false; ; {
+		frame := events.next()
+		if frame.Type != "RESOURCE_UPDATED" || frame.ResourceType != "Library" {
+			continue
+		}
+		count := frame.Payload["metadataPendingCount"]
+		if count == float64(1) {
+			waited = true
+		} else if waited && count == float64(0) {
+			break
+		}
+	}
+	finish()
+	f.wait(op.Id)
 }

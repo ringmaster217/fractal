@@ -408,7 +408,8 @@ func TestSubtitleIngest(t *testing.T) {
 	e.token = e.setup().AccessToken
 	e.library("films", "MOVIES", "films")
 	_, meta := e.scan("films")
-	if meta.SubtitlesImported != 3 || meta.SubtitlesExtracted != 2 {
+	if meta.SubtitlesImported != 3 || meta.SubtitlesExtracted != 2 ||
+		meta.ExtractionVideosTotal != 2 || meta.ExtractionVideosProcessed != 2 {
 		t.Fatalf("scanned: %v", meta)
 	}
 	items := e.items("films")
@@ -448,7 +449,7 @@ func TestSubtitleIngest(t *testing.T) {
 	}
 
 	// Again, with nothing new.
-	if _, meta := e.scan("films"); meta.SubtitlesImported != 0 || meta.SubtitlesExtracted != 0 {
+	if _, meta := e.scan("films"); meta.SubtitlesImported != 0 || meta.SubtitlesExtracted != 0 || meta.ExtractionVideosTotal != 0 {
 		t.Errorf("rescanned: %v", meta)
 	}
 	// A changed file is read again into the same track, which keeps its timing.

@@ -52,7 +52,11 @@ var LibraryListSchema = &filter.Schema{
 
 const libraryColumns = "l.id, l.display_name, l.content_type, l.directories, l.enabled, l.metadata_language, " +
 	"l.scan_state, l.last_scan_time, l.last_scan_operation_id, l.last_scan_error, l.revision, l.create_time, l.update_time, " +
-	"(SELECT count(*) FROM items i WHERE i.library_id = l.id AND i.missing_since IS NULL)"
+	"(SELECT count(*) FROM items i WHERE i.library_id = l.id AND i.missing_since IS NULL), " +
+	// The items the metadata lookup has yet to reach; 1 is PENDING.
+	"(SELECT count(*) FROM items i LEFT JOIN movies m ON m.id = i.id LEFT JOIN episodes e ON e.id = i.id " +
+	"WHERE i.library_id = l.id AND i.missing_since IS NULL " +
+	"AND ((m.metadata_state = 1 AND m.metadata_locked = 0) OR (e.metadata_state = 1 AND e.metadata_locked = 0)))"
 
 type libraryRow struct {
 	out       *fractalv1.Library
@@ -70,7 +74,8 @@ func scanLibrary(sc store.Scanner) (libraryRow, error) {
 		revision, created, update int64
 	)
 	if err := sc.Scan(&out.Id, &out.DisplayName, &kind, &directories, &out.Enabled, &out.MetadataLanguage,
-		&state, &lastScan, &out.LastScanOperationId, &scanError, &revision, &created, &update, &out.ItemCount); err != nil {
+		&state, &lastScan, &out.LastScanOperationId, &scanError, &revision, &created, &update, &out.ItemCount,
+		&out.MetadataPendingCount); err != nil {
 		return libraryRow{}, err
 	}
 	if err := json.Unmarshal([]byte(directories), &out.Directories); err != nil {
@@ -431,10 +436,27 @@ func (s *Service) DeleteLibrary(ctx context.Context, id, etag string, validateOn
 
 func (s *Service) announceLibrary(typ fractalv1.Event_Type, l *fractalv1.Library) {
 	s.wakeAutomation()
-	s.events.Publish(events.Event{
+	s.events.Publish(libraryEvent(typ, l))
+}
+
+func libraryEvent(typ fractalv1.Event_Type, l *fractalv1.Library) events.Event {
+	return events.Event{
 		Topics: []string{events.LibraryTopic(l.Id), events.TopicLibraries}, Type: typ,
 		ResourceType: "Library", ResourceID: l.Id, LibraryID: l.Id, Payload: l,
-	})
+	}
+}
+
+// announceLookups publishes a library for its count of titles waiting to be
+// looked up. Nothing about the library has changed, so the automation is left
+// asleep and the progress of a scan still goes out.
+func (s *Service) announceLookups(ctx context.Context, id string) {
+	r, err := readLibrary(context.WithoutCancel(ctx), s.db.Reader(), id)
+	if err != nil {
+		return // deleted meanwhile
+	}
+	e := libraryEvent(fractalv1.Event_RESOURCE_UPDATED, r.out)
+	e.KeepsProgress = true
+	s.events.Publish(e)
 }
 
 // refreshLibrary announces a library as it is now.

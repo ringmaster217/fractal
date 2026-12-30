@@ -50,12 +50,22 @@
                       [label]="'Scan of ' + library.displayName"
                     />
                     @if (scans().get(library.id); as scan) {
-                      <p class="text-[11px] text-muted" data-testid="scan">{{ described(scan) }}</p>
+                      <p class="text-[11px] text-muted" data-testid="scan">
+                        {{ described(library, scan) }}
+                      </p>
                     }
                   } @else if (library.lastScanError) {
                     <p class="max-w-xs text-[11px] text-danger">
                       {{ library.lastScanError.message }}
                     </p>
+                  }
+                  @if (library.metadataPendingCount) {
+                    <app-progress
+                      class="mt-1.5 w-40"
+                      [value]="lookedUpPercent(library)"
+                      [label]="'Metadata lookup for ' + library.displayName"
+                    />
+                    <p class="text-[11px] text-muted" data-testid="lookup">{{ lookup(library) }}</p>
                   }
                 </td>
                 <td class="whitespace-nowrap text-muted">

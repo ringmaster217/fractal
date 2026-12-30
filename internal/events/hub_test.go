@@ -100,6 +100,18 @@ func TestCoalescing(t *testing.T) {
 		if len(got) != 1 || got[0].rec.typ != fractalv1.Event_RESOURCE_UPDATED || got[0].topic != TranscodeJobTopic("j_1") {
 			t.Fatalf("after a state change: %v", got)
 		}
+		// An update that leaves it true does not.
+		h.Publish(progress("t_c"))
+		h.Publish(progress("t_c"))
+		keeping := state("t_c")
+		keeping.KeepsProgress = true
+		h.Publish(keeping)
+		time.Sleep(3 * time.Second)
+		synctest.Wait()
+		if got := queued(h, c); len(got) != 3 {
+			t.Fatalf("after an update that keeps progress: %d frames", len(got))
+		}
+
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		if len(h.lossy) != 0 {

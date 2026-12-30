@@ -36,6 +36,8 @@ message Library {
   google.protobuf.Timestamp create_time = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
   google.protobuf.Timestamp update_time = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
   string etag = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The movies or episodes still to be looked up at the metadata provider.
+  int32 metadata_pending_count = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // CreateLibrary (#28): POST /v1/libraries?id=, body: library. Returns Library.
@@ -94,4 +96,9 @@ message ScanLibraryMetadata {
   int32 items_removed = 6;
   int32 subtitles_imported = 7;
   int32 subtitles_extracted = 8;
+  // Once the files have been read, the videos whose embedded subtitles are
+  // extracted, and how many of them are done. Both are 0 until then, and when
+  // there is nothing to extract.
+  int32 extraction_videos_total = 9;
+  int32 extraction_videos_processed = 10;
 }
