@@ -44,6 +44,8 @@ type Options struct {
 	Profiles *transcode.Profiles
 	// Jobs serves transcoding jobs. It needs Catalog. Nil: no such routes.
 	Jobs *transcode.Jobs
+	// Workers serves workers, pools and the worker plane. Nil: no such routes.
+	Workers *transcode.Workers
 	// Storage serves /v1/storageLocations and Filesystem /v1/filesystem:*. Nil:
 	// no such routes.
 	Storage    *storage.Service
@@ -98,6 +100,9 @@ func NewHandler(opts Options) http.Handler {
 			}
 			if opts.Jobs != nil {
 				registerTranscodeJobs(rt, opts)
+			}
+			if opts.Workers != nil {
+				registerWorkers(rt, opts)
 			}
 		}
 		if opts.Events != nil {

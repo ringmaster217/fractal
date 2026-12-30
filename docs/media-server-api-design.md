@@ -3113,7 +3113,7 @@ A pool exists so a Kubernetes deployment has exactly one secret to mount, one pl
 | `DeleteWorkerPool` | `DELETE /v1/workerPools/{workerPool}?force=true` |
 | `RotateEnrollmentToken` | `POST /v1/workerPools/{workerPool}:rotateEnrollmentToken` |
 
-Rotation accepts `graceSeconds`, during which the previous token still enrolls, so a rolling restart does not strand replicas. Deleting a pool with live workers requires `force=true` and drains them.
+Rotation accepts `graceSeconds`, during which the previous token still enrolls, so a rolling restart does not strand replicas. Deleting a pool with live workers requires `force=true` and drains them: they finish what they hold, are given nothing more, and expire once they stop calling.
 
 ### 9.3 Worker
 
@@ -3206,7 +3206,7 @@ Capabilities are **self-reported and advisory**. The server uses them for schedu
 
 | Method | HTTP | Notes |
 |---|---|---|
-| `CreatePersistentWorker` | `POST /v1/workers?id=gpu-tower` | Returns the worker plus its `registrationToken`, once |
+| `CreatePersistentWorker` | `POST /v1/workers?id=w_gpu-tower` | Returns the worker plus its `registrationToken`, once |
 | `GetWorker` / `ListWorkers` | `GET /v1/workers[/{worker}]` | |
 | `UpdateWorker` | `PATCH /v1/workers/{worker}` | `display_name`, `labels`, `enabled`, `max_concurrent_tasks` |
 | `DeleteWorker` | `DELETE /v1/workers/{worker}?force=true` | Requires drain or `force` |
@@ -3214,6 +3214,8 @@ Capabilities are **self-reported and advisory**. The server uses them for schedu
 | `DrainWorker` | `POST /v1/workers/{worker}:drain` | Admin or the worker itself |
 | `ResumeWorker` | `POST /v1/workers/{worker}:resume` | Leaves `DRAINING`/`DISABLED` |
 | `ListWorkerLeases` | `GET /v1/workers/{worker}/leases` | |
+
+The worker's ID is exactly what `?id=` gives. A connected worker that has not drained can only be deleted with `force=true`. The built-in worker cannot be deleted; it is turned off in the settings.
 
 `POST /v1/workers` accepts only `worker_class: PERSISTENT`. Ephemeral workers cannot be created administratively — they come into existence only by enrolling against a pool, which is the point of the class.
 
@@ -3265,11 +3267,13 @@ POST /v1/workers:register
 }
 ```
 
-**Single instance per persistent token.** Registering with a persistent worker's registration token while a live session exists returns `ALREADY_EXISTS`. If the incumbent's heartbeat has already lapsed, the new registration takes over silently, its leases are requeued, and the old worker token is invalidated. `"takeover": true` forces takeover even against a live incumbent — necessary because a hard-killed process leaves a session the server still believes is healthy, and an operator restarting a worker should not have to wait out the heartbeat timeout. Takeover is logged.
+**Single instance per persistent token.** Registering with a persistent worker's registration token while a live session exists returns `ALREADY_EXISTS`. If the incumbent's heartbeat has already lapsed, the new registration takes over silently, its leases are requeued (each counting as an attempt), and the old worker token is invalidated. `"takeover": true` forces takeover even against a live incumbent — necessary because a hard-killed process leaves a session the server still believes is healthy, and an operator restarting a worker should not have to wait out the heartbeat timeout. Takeover is logged.
 
-For ephemeral enrollment, the pool's `max_workers` is enforced at registration with `RESOURCE_EXHAUSTED`, which a Kubernetes deployment surfaces as a crash-looping pod rather than silent over-provisioning.
+For ephemeral enrollment, the pool's `max_workers` is enforced at registration with `RESOURCE_EXHAUSTED`, which a Kubernetes deployment surfaces as a crash-looping pod rather than silent over-provisioning. Replicas past their `registration_ttl` do not count. Enrolling in a disabled pool is `FAILED_PRECONDITION`, and an unknown or expired token `UNAUTHENTICATED`. A registration clears any drain left from the session before.
 
 **Heartbeat** carries liveness, current state, held lease IDs, and any capability changes; it returns a possibly-rotated worker token, updated intervals, and server-side directives such as `drainRequested`. Piggybacking control on the heartbeat means a worker needs no inbound connectivity — important for workers behind NAT and for pods with no ingress.
+
+A session lapses after three heartbeat intervals of silence: a persistent worker then shows `OFFLINE`, and an ephemeral one is deleted once `registration_ttl` has passed, its leases counting as attempts. The server does not hold the time it was itself down against a worker. A worker token lasts `auth.workerTokenLifetime`; a heartbeat hands out a new one when less than half of that remains, and the old one stays valid until it would have expired, so a lost response does not cut the worker off. `:deregister` returns anything still held to the queue without consuming an attempt.
 
 **Leasing** is pull-based with long-polling, and fills each request by walking the three dispatch tiers defined in §9.6.2 — the worker's own pinned backlog, then unpinned work, then unclaimed tasks on jobs pinned to someone else:
 
@@ -3889,7 +3893,7 @@ POST  /v1/libraries?id=tv-main
 **2. Bring up capacity**
 
 ```
-POST /v1/workers?id=gpu-tower            → registrationToken (persistent, one instance)
+POST /v1/workers?id=w_gpu-tower          → registrationToken (persistent, one instance)
 POST /v1/workerPools?id=k8s-pool         → enrollmentToken (mount as a k8s Secret)
 GET  /v1/transcodeCapabilities           → what codecs, accelerators, whisper models exist
 PATCH /v1/settings?updateMask=transcoding.hardwareAcceleration.mode,transcoding.hardwareAcceleration.allowedBackends,

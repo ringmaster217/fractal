@@ -133,6 +133,7 @@ var TaskListSchema = &filter.Schema{
 
 const jobColumns = `j.id, j.item_id, j.item_kind, j.profile_ids, j.include_transcription, j.include_trickplay,
 	j.include_marker_detection, j.storage_location_id, j.estimated_output_bytes, j.priority, j.state, j.pinned_worker_id,
+	coalesce((SELECT w.enabled AND w.state IN (2, 3) FROM workers w WHERE w.id = j.pinned_worker_id), 0),
 	j.progress_percent, j.task_count, j.succeeded_count, j.failed_count, j.skipped_count, j.error, j.batch_id, j.creator_id,
 	j.create_time, j.start_time, j.end_time, j.update_time`
 
@@ -172,7 +173,7 @@ func scanJob(sc store.Scanner) (jobRow, error) {
 	)
 	if err := sc.Scan(&out.Id, &itemID, &kind, &profiles, &out.IncludeTranscription, &out.IncludeTrickplay,
 		&out.IncludeMarkerDetection, &out.StorageLocationId, &out.EstimatedOutputBytes, &out.Priority, &state, &out.PinnedWorkerId,
-		&out.ProgressPercent, &out.TaskCount, &out.SucceededTaskCount, &out.FailedTaskCount, &out.SkippedTaskCount, &failure,
+		&out.PinnedWorkerOnline, &out.ProgressPercent, &out.TaskCount, &out.SucceededTaskCount, &out.FailedTaskCount, &out.SkippedTaskCount, &failure,
 		&out.BatchId, &out.CreatorId, &created, &started, &ended, &upd); err != nil {
 		return jobRow{}, err
 	}

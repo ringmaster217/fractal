@@ -111,6 +111,8 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 		Settings: cfgSvc, Locations: locations, Events: hub, ItemsChanged: library.ItemsChanged, Log: log,
 	})
 	library.OnDeleting(jobs.ItemsDeleting)
+	workers := transcode.NewWorkers(jobs)
+	authSvc.RegisterVerifier(transcode.WorkerTokenPrefix, workers.Authenticate)
 
 	// No read or write timeout: media uploads and downloads can take a long
 	// time.
@@ -130,6 +132,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			Settings:       cfgSvc,
 			Profiles:       profiles,
 			Jobs:           jobs,
+			Workers:        workers,
 			Storage:        locations,
 			Filesystem:     fsys,
 			Version:        version,
@@ -188,6 +191,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 		}
 		if err == nil {
 			wg.Go(func() { library.RunMetadata(ctx) })
+			wg.Go(func() { workers.Run(ctx) })
 		}
 	})
 	err = serveUntil(ctx, srv, ln, shutdownGrace, log)

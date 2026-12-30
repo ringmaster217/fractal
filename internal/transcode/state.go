@@ -19,7 +19,22 @@ type changes struct {
 	tasks   []string
 	deleted []deletedJob
 	items   []string // whose playback information changed
+
+	workers map[string]fractalv1.Event_Type
+	pools   map[string]fractalv1.Event_Type
 }
+
+func note(m *map[string]fractalv1.Event_Type, id string, typ fractalv1.Event_Type) {
+	if *m == nil {
+		*m = map[string]fractalv1.Event_Type{}
+	}
+	if (*m)[id] != fractalv1.Event_RESOURCE_CREATED || typ == fractalv1.Event_RESOURCE_DELETED {
+		(*m)[id] = typ
+	}
+}
+
+func (c *changes) worker(id string, typ fractalv1.Event_Type) { note(&c.workers, id, typ) }
+func (c *changes) pool(id string, typ fractalv1.Event_Type)   { note(&c.pools, id, typ) }
 
 type deletedJob struct{ id, libraryID string }
 

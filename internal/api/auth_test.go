@@ -65,6 +65,7 @@ type authEnv struct {
 	cfg     *settings.Service
 	hub     *events.Hub
 	library *catalog.Service
+	workers *transcode.Workers
 }
 
 type envOptions struct {
@@ -170,10 +171,12 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 		Settings: cfg, Locations: locations, Events: hub, ItemsChanged: library.ItemsChanged, Log: eo.log, Now: clock.Now,
 	})
 	library.OnDeleting(jobs.ItemsDeleting)
+	workers := transcode.NewWorkers(jobs)
+	svc.RegisterVerifier(transcode.WorkerTokenPrefix, workers.Authenticate)
 	rd := NewReadiness(db, eo.log)
 	rd.Register(locations.Checks)
 	opts := Options{
-		Log: eo.log, DB: db, Auth: svc, Version: "1.2.3", Operations: ops, Settings: cfg, Profiles: profiles, Jobs: jobs,
+		Log: eo.log, DB: db, Auth: svc, Version: "1.2.3", Operations: ops, Settings: cfg, Profiles: profiles, Jobs: jobs, Workers: workers,
 		Storage: locations, Filesystem: fsys, FilesystemLimiter: NewRateLimiter(filesystemBurst, filesystemPerSecond, clock.Now),
 		Readiness: rd, Events: hub, Catalog: library, Images: pictures,
 	}
@@ -188,6 +191,7 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	registerTranscodeProfiles(rt, opts)
 	registerStorageLocations(rt, opts)
 	registerTranscodeJobs(rt, opts)
+	registerWorkers(rt, opts)
 	registerFilesystem(rt, opts)
 	registerEvents(rt, opts)
 	registerLibraries(rt, opts)
@@ -196,7 +200,7 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	if eo.routes != nil {
 		eo.routes(rt, svc)
 	}
-	return &authEnv{t: t, db: db, svc: svc, clock: clock, h: Root(opts, rt), ops: ops, cfg: cfg, hub: hub, library: library}
+	return &authEnv{t: t, db: db, svc: svc, clock: clock, h: Root(opts, rt), ops: ops, cfg: cfg, hub: hub, library: library, workers: workers}
 }
 
 type response struct {
@@ -826,7 +830,7 @@ func TestBearerParsing(t *testing.T) {
 }
 
 func TestWrongPlane(t *testing.T) {
-	var worker, delivery, bad = "wtk_valid", "dt_valid", "wtk_bad"
+	var worker, delivery, bad = "tst_valid", "dt_valid", "tst_bad"
 	e := newAuthEnv(t, envOptions{routes: func(rt *Router, svc *auth.Service) {
 		verify := func(valid string, plane auth.Plane) auth.Verifier {
 			return func(_ context.Context, token string) (*auth.Principal, error) {
@@ -836,7 +840,7 @@ func TestWrongPlane(t *testing.T) {
 				return &auth.Principal{Plane: plane, WorkerID: "w_1"}, nil
 			}
 		}
-		svc.RegisterVerifier("wtk_", verify(worker, auth.PlaneWorker))
+		svc.RegisterVerifier("tst_", verify(worker, auth.PlaneWorker))
 		svc.RegisterVerifier("dt_", verify(delivery, auth.PlaneDelivery))
 		rt.Handle("GET", "/v1/test/worker", RequirePlane(svc, auth.PlaneWorker)(
 			Unary(NoBody, func(r *http.Request, _ *emptypb.Empty) (*emptypb.Empty, error) {
