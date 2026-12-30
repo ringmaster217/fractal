@@ -221,6 +221,7 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	})
 	rd := NewReadiness(db, eo.log)
 	rd.Register(locations.Checks)
+	rd.Register(pictures.Checks)
 	opts := Options{
 		Log: eo.log, DB: db, Auth: svc, Version: "1.2.3", Operations: ops, Settings: cfg, Profiles: profiles, Jobs: jobs, Workers: workers,
 		Storage: locations, Playback: playback, Filesystem: fsys, FilesystemLimiter: NewRateLimiter(filesystemBurst, filesystemPerSecond, clock.Now),
@@ -250,6 +251,7 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	registerMarkers(rt, opts)
 	registerSearch(rt, opts)
 	registerTransfer(rt, opts)
+	registerHealth(rt, opts)
 	registerPlayback(rt, opts)
 	registerDelivery(rt, opts)
 	if eo.routes != nil {

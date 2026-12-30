@@ -107,6 +107,9 @@ func NewHandler(opts Options) http.Handler {
 		if opts.Filesystem != nil {
 			registerFilesystem(rt, opts)
 		}
+		if opts.Readiness != nil {
+			registerHealth(rt, opts)
+		}
 		if opts.Transfer != nil {
 			registerTransfer(rt, opts)
 		}

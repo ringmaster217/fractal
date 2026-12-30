@@ -2810,6 +2810,8 @@ message Health {
 
 `GET /v1/health` is the operator-facing view and requires `SERVER_MANAGE`: per-component status, database latency, per-storage-location free space, online and offline worker counts, queue depth by task type and `scheduling_reason`, active playback session count, and event-socket connection count. It is authenticated because that set is a detailed map of the deployment; the two unauthenticated probes deliberately expose no more than a boolean and a component name.
 
+The `imageCache` check writes a file in the cache directory, or above it if it has yet to be made. `status` is the worst of the checks, in the order `OK`, `DEGRADED`, `RUNNING`, `FAILED`. Online workers are those connected, draining ones included; offline are the enabled ones that are not. Sessions count until they end. A figure that cannot be read is left at zero.
+
 `GET /v1/serverInfo` remains the *client*-facing probe — a client checking whether the server is reachable and what it supports should read `serverInfo`, not `/healthz`.
 
 ---

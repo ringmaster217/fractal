@@ -45,8 +45,9 @@ func newPlayEnv(t *testing.T) *playEnv {
 		rt.Handle("GET", "/v1/test/{item}/manifest", serve(false), Bare())
 		rt.Handle("GET", "/v1/test/{item}/segment/{profile}", serve(true), Bare())
 	}
-	env = newAuthEnv(t, envOptions{browseRoots: []string{root}, probe: probe, routes: routes})
-	e := &playEnv{jobEnv: &jobEnv{authEnv: env, root: root}}
+	disks := &fakeDisks{free: map[string]int64{}, state: map[string]fractalv1.StorageLocation_State{}}
+	env = newAuthEnv(t, envOptions{browseRoots: []string{root}, probe: probe, routes: routes, diskProbe: disks.probe})
+	e := &playEnv{jobEnv: &jobEnv{authEnv: env, root: root, disks: disks}}
 	e.token = e.setup().AccessToken
 	films := e.library("films", "MOVIES", "Arrival (2016).mkv", "Heat (1995).mkv")
 	e.arrival, e.heat = films["Arrival (2016).mkv"], films["Heat (1995).mkv"]

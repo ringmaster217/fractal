@@ -86,6 +86,9 @@ type Store struct {
 	fetching map[string]chan struct{} // source ID to what closes when done
 	slots    chan struct{}
 	wg       sync.WaitGroup
+
+	checkMu  sync.Mutex
+	checking *cacheProbe // the probe of the cache that has not ended
 }
 
 // New returns a Store. Close it to stop its downloads.

@@ -484,3 +484,10 @@ func (s *Service) Report(ctx context.Context, id string, in *fractalv1.WatchStat
 		return s.report(ctx, tx, c, id, next, false)
 	})
 }
+
+// ActiveCount is how many playback sessions have not ended.
+func (s *Service) ActiveCount(ctx context.Context) (int, error) {
+	var n int
+	err := s.db.Reader().QueryRowContext(ctx, "SELECT count(*) FROM playback_sessions WHERE state IN "+activeStates).Scan(&n)
+	return n, err
+}

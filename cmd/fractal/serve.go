@@ -109,6 +109,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 	locations = storage.New(db, storage.Options{Settings: cfgSvc, FS: fsys, Log: log, Events: hub, Usage: transcode.Usage})
 	rd.Register(locations.Checks)
 	pictures := images.New(db, images.Options{DataDir: cfg.DataDir, Settings: cfgSvc, Events: hub, Log: log})
+	rd.Register(pictures.Checks)
 	library = catalog.New(db, catalog.Options{
 		Images: pictures,
 		FS:     fsys, Settings: cfgSvc, Operations: ops, Events: hub, FFprobe: cfg.FFprobePath, Log: log,
