@@ -1,0 +1,217 @@
+@if (data.error()) {
+  <div class="p-5" role="alert">
+    <p class="field-error">{{ data.error() }}</p>
+    <a class="btn mt-2" routerLink="/admin/users">Back to users</a>
+  </div>
+} @else if (data.value(); as u) {
+  <div class="flex max-w-3xl flex-col gap-5 p-5">
+    <div class="flex flex-wrap items-center gap-3">
+      <app-avatar [name]="name(u)" [image]="u.avatar" [size]="40" />
+      <div class="min-w-0 flex-1">
+        <h1 class="truncate text-base font-semibold">{{ name(u) }}</h1>
+        <p class="text-[11px] text-muted">{{ u.username }} · {{ names[u.role] }}</p>
+      </div>
+      @if (!u.enabled) {
+        <app-state-tag state="DISABLED" />
+      }
+      <a class="btn" routerLink="/admin/api-keys" [queryParams]="{ user: u.id }">API keys</a>
+      @if (!mayNotSetPassword()) {
+        <button type="button" class="btn" (click)="setPassword()">Set password</button>
+      }
+      @if (!owner()) {
+        <button type="button" class="btn" (click)="toggle()">
+          {{ u.enabled ? 'Disable' : 'Enable' }}
+        </button>
+        <button type="button" class="btn btn-danger" (click)="remove()">Delete</button>
+      }
+    </div>
+
+    @if (draft(); as d) {
+      <form class="flex flex-col gap-5" (submit)="save($event)">
+        <section class="card flex flex-col gap-4 p-4">
+          <h2 class="text-[13px] font-semibold">Account</h2>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label class="field">
+              <span class="field-label">Username</span>
+              <input
+                class="input"
+                name="username"
+                required
+                autocomplete="off"
+                [value]="d.username"
+                (input)="set({ username: $any($event.target).value })"
+              />
+              @if (problem('username'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+            <label class="field">
+              <span class="field-label">Display name</span>
+              <input
+                class="input"
+                name="displayName"
+                autocomplete="off"
+                [value]="d.displayName"
+                (input)="set({ displayName: $any($event.target).value })"
+              />
+              @if (problem('displayName'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+            <label class="field">
+              <span class="field-label">Email</span>
+              <input
+                class="input"
+                name="email"
+                type="email"
+                autocomplete="off"
+                [value]="d.email"
+                (input)="set({ email: $any($event.target).value })"
+              />
+              @if (problem('email'); as p) {
+                <span class="field-error">{{ p }}</span>
+              }
+            </label>
+            @if (!owner()) {
+              <label class="field">
+                <span class="field-label">Role</span>
+                <select
+                  class="input"
+                  name="role"
+                  (change)="set({ role: +$any($event.target).value })"
+                >
+                  @for (role of roles; track role) {
+                    <option [value]="role" [selected]="role === d.role">{{ names[role] }}</option>
+                  }
+                </select>
+                @if (problem('role'); as p) {
+                  <span class="field-error">{{ p }}</span>
+                }
+              </label>
+            }
+          </div>
+        </section>
+
+        @if (owner()) {
+          <p class="text-xs text-muted">
+            The owner holds every permission and sees every library. That cannot be changed.
+          </p>
+        } @else {
+          <section class="card flex flex-col gap-3 p-4">
+            <h2 class="text-[13px] font-semibold">Permissions</h2>
+            @for (p of permissions; track p.value) {
+              <label class="flex flex-wrap items-center gap-3">
+                <span class="min-w-0 flex-1">
+                  <span class="block text-xs font-medium">{{ p.label }}</span>
+                  <span class="block text-[11px] text-muted">{{ p.grants }}</span>
+                </span>
+                <select
+                  class="input w-56"
+                  [name]="'permission-' + p.value"
+                  [attr.aria-label]="p.label"
+                  (change)="override(p.value, $any($event.target).value)"
+                >
+                  <option value="" [selected]="d.overrides.get(p.value) === ''">
+                    As the role: {{ holds(d.role, p.value) ? 'allowed' : 'not allowed' }}
+                  </option>
+                  <option value="+" [selected]="d.overrides.get(p.value) === '+'">Allow</option>
+                  <option value="-" [selected]="d.overrides.get(p.value) === '-'">Deny</option>
+                </select>
+              </label>
+            }
+            @if (problem('permissionOverrides'); as p) {
+              <p class="field-error">{{ p }}</p>
+            }
+          </section>
+
+          <section class="card flex flex-col gap-3 p-4">
+            <h2 class="text-[13px] font-semibold">Libraries</h2>
+            <app-toggle [checked]="d.limited" (checkedChange)="set({ limited: $event })">
+              Only some libraries
+            </app-toggle>
+            @if (d.limited) {
+              <fieldset class="flex flex-col gap-1.5">
+                <legend class="sr-only">Libraries they may see</legend>
+                @for (library of libraries(); track library.id) {
+                  <label class="flex items-center gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      class="accent-accent"
+                      [value]="library.id"
+                      [checked]="d.libraries.has(library.id)"
+                      (change)="see(library.id, $any($event.target).checked)"
+                    />
+                    {{ library.displayName }}
+                  </label>
+                }
+              </fieldset>
+              @if (noLibrary()) {
+                <p class="field-error">Choose at least one library.</p>
+              }
+            } @else {
+              <p class="text-[11px] text-muted">Every library, including ones added later.</p>
+            }
+            @if (problem('libraryIds'); as p) {
+              <p class="field-error">{{ p }}</p>
+            }
+          </section>
+        }
+
+        <section class="card flex flex-col gap-3 p-4">
+          <h2 class="text-[13px] font-semibold">Streams at once</h2>
+          <div class="flex flex-wrap items-center gap-3">
+            <select
+              class="input w-48"
+              name="streams"
+              aria-label="Stream limit"
+              (change)="set({ streams: $any($event.target).value })"
+            >
+              <option value="default" [selected]="d.streams === 'default'">Server default</option>
+              <option value="most" [selected]="d.streams === 'most'">At most…</option>
+              <option value="unlimited" [selected]="d.streams === 'unlimited'">Unlimited</option>
+            </select>
+            @if (d.streams === 'most') {
+              <input
+                class="input w-24"
+                type="number"
+                name="most"
+                min="1"
+                required
+                aria-label="Most streams at once"
+                [value]="d.most"
+                (input)="set({ most: +$any($event.target).value })"
+              />
+            }
+          </div>
+          @if (problem('maxConcurrentStreams'); as p) {
+            <p class="field-error">{{ p }}</p>
+          }
+        </section>
+
+        @if (stale()) {
+          <div class="flex items-center gap-3" role="alert">
+            <p class="field-error">This user was changed meanwhile.</p>
+            <button type="button" class="btn" (click)="load()">Reload</button>
+          </div>
+        }
+        @if (error()) {
+          <p class="field-error" role="alert">{{ error() }}</p>
+        }
+        <div class="flex gap-2">
+          <button
+            type="submit"
+            class="btn btn-primary"
+            [disabled]="busy() || unchanged() || noLibrary()"
+          >
+            Save
+          </button>
+          <button type="button" class="btn" [disabled]="unchanged()" (click)="load()">
+            Undo changes
+          </button>
+        </div>
+      </form>
+    }
+  </div>
+} @else {
+  <p class="p-5 text-muted" role="status">Loading…</p>
+}

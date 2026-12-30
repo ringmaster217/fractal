@@ -83,10 +83,17 @@ export class ConfirmDialog {
 export class Dialogs {
   private readonly dialog = inject(Dialog);
 
-  open<R, D = unknown, C = unknown>(component: ComponentType<C>, data?: D, width = '28rem') {
+  open<R, D = unknown, C = unknown>(
+    component: ComponentType<C>,
+    data?: D,
+    width = '28rem',
+    /** Keeps Escape and the backdrop from closing what must not be lost. */
+    disableClose = false,
+  ) {
     return this.dialog.open<R, D, C>(component, {
       data,
       width,
+      disableClose,
       maxWidth: 'calc(100vw - 2rem)',
       ariaModal: true,
       autoFocus: 'first-tabbable',
