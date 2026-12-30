@@ -276,7 +276,9 @@ func (e *Engine) keep(ctx context.Context, job *Job, term time.Duration, lose co
 func (e *Engine) run(ctx context.Context, cancel context.CancelCauseFunc, lease *fractalv1.TaskLease, term time.Duration) {
 	log := e.log.With("job_id", lease.JobId, "task_id", lease.TaskId)
 	log.Info("task started", "type", lease.Task.GetType())
-	job := &Job{Lease: lease, Tools: e.tools, transport: e.transport}
+	job := &Job{
+		Lease: lease, Tools: e.tools, Accelerators: e.registration.GetCapabilities().GetAccelerators(), transport: e.transport,
+	}
 	defer job.close()
 
 	keeping, stopKeeping := context.WithCancel(ctx)

@@ -42,10 +42,13 @@ func DefaultHandlers() Handlers {
 	}
 }
 
-// encoders remembers what each ffmpeg can encode with.
+// encoders remembers what each ffmpeg can encode with, and counts the sessions
+// open on each accelerator.
 type encoders struct {
-	mu   sync.Mutex
-	have map[string][]string // by program
+	mu       sync.Mutex
+	have     map[string][]string // by program
+	sessions map[backend]int
+	freed    chan struct{} // closed when a session ends
 }
 
 // pick returns the encoder a profile names, or the first of the choices that
@@ -164,6 +167,7 @@ type videoPlan struct {
 	dolby, tonemapped        bool
 	pixelFormat              string
 	frameRate                float64
+	step                     int // every nth frame is kept; 0 or 1 keeps all
 }
 
 // planVideo decides what to do with the picture: its size, rate and range.
@@ -176,9 +180,9 @@ func planVideo(spec *fractalv1.ProfileSpec, src *fractalv1.VideoStream, picture 
 	}
 	// Every nth frame, so that what is left stays evenly spaced.
 	if limit := v.GetMaxFrameRate(); limit > 0 && picture.FrameRate > limit+0.01 {
-		step := int(math.Ceil(picture.FrameRate/limit - 0.001))
-		p.filters = append(p.filters, "framestep="+strconv.Itoa(step))
-		p.frameRate = picture.FrameRate / float64(step)
+		p.step = int(math.Ceil(picture.FrameRate/limit - 0.001))
+		p.filters = append(p.filters, "framestep="+strconv.Itoa(p.step))
+		p.frameRate = picture.FrameRate / float64(p.step)
 	}
 	// Square pixels, then into the box without enlarging.
 	width, height := "iw", "ih"
@@ -376,13 +380,18 @@ func (e *encoders) video(ctx context.Context, job *Job) (*fractalv1.CompleteLeas
 	if !ok {
 		return nil, Permanent(errors.New("the profile names no video codec this worker knows"))
 	}
-	// Task 36 of plan.md adds the accelerators.
-	if spec.GetHardwareAcceleration().GetMode() == fractalv1.HardwareAccelerationSettings_REQUIRED {
-		return nil, errors.New("this worker cannot encode in hardware yet")
-	}
-	encoder, err := e.pick(ctx, job, spec.Video.Encoder, codec.choices...)
-	if err != nil {
-		return nil, err
+	use := chooseAccelerator(job, spec)
+	// The software encoder, for the attempts that use it.
+	software := ""
+	if use.software {
+		named := spec.Video.Encoder
+		if _, _, hardware := hardwareEncoder(named); hardware {
+			named = ""
+		}
+		var err error
+		if software, err = e.pick(ctx, job, named, codec.choices...); err != nil {
+			return nil, err
+		}
 	}
 	file, src, err := source(ctx, job)
 	if err != nil {
@@ -393,14 +402,14 @@ func (e *encoders) video(ctx context.Context, job *Job) (*fractalv1.CompleteLeas
 		return nil, err
 	}
 	dolby := false
-	if picture.DolbyProfile > 0 && (encoder == "libx265" || encoder == "libsvtav1") {
-		help, err := job.Command(ctx, job.Tools.FFmpeg, "-hide_banner", "-h", "encoder="+encoder).Output()
+	if picture.DolbyProfile > 0 && (software == "libx265" || software == "libsvtav1") {
+		help, err := job.Command(ctx, job.Tools.FFmpeg, "-hide_banner", "-h", "encoder="+software).Output()
 		if err != nil {
-			return nil, fmt.Errorf("asking ffmpeg about %s: %w", encoder, err)
+			return nil, fmt.Errorf("asking ffmpeg about %s: %w", software, err)
 		}
 		dolby = strings.Contains(string(help), "-dolbyvision")
 	}
-	plan, err := planVideo(spec, src.Video, picture, encoder, dolby)
+	attempts, err := pipelines(spec, src.Video, picture, use, software, dolby, job.Tools.Device)
 	if err != nil {
 		return nil, err
 	}
@@ -408,15 +417,14 @@ func (e *encoders) video(ctx context.Context, job *Job) (*fractalv1.CompleteLeas
 	if err != nil {
 		return nil, err
 	}
-
-	args := []string{"-y", "-i", media.FileArg(file), "-map", "0:V:0", "-an", "-sn", "-dn", "-vf", strings.Join(plan.filters, ",")}
-	args = append(args, videoArgs(spec, encoder, plan)...)
-	if err := job.RunFFmpeg(ctx, dir, src.GetDuration().AsDuration(), append(args, hls(spec)...)...); err != nil {
-		if plan.dolby && spec.DynamicRangeHandling == fractalv1.TranscodeProfile_PRESERVE && ctx.Err() == nil {
+	used, err := e.encode(ctx, job, dir, file, src.GetDuration().AsDuration(), attempts)
+	if err != nil {
+		if used != nil && used.plan.dolby && spec.DynamicRangeHandling == fractalv1.TranscodeProfile_PRESERVE && ctx.Err() == nil {
 			return nil, Permanent(fmt.Errorf("the Dolby Vision signal cannot be preserved: %w", err))
 		}
 		return nil, err
 	}
+	plan := used.plan
 	durations, err := segments(dir)
 	if err != nil {
 		return nil, err
@@ -440,6 +448,61 @@ func (e *encoders) video(ctx context.Context, job *Job) (*fractalv1.CompleteLeas
 	return &fractalv1.CompleteLeaseRequest{
 		Output: &fractalv1.CompleteLeaseRequest_RenditionOutput{RenditionOutput: out}, SegmentDurations: durations,
 	}, nil
+}
+
+// encode tries each way of making a rendition until one works, and returns the
+// one that did, or the last tried.
+func (e *encoders) encode(ctx context.Context, job *Job, dir, file string, total time.Duration, attempts []*pipeline,
+) (*pipeline, error) {
+	spec := job.Lease.GetTask().GetProfileSpec()
+	limit := int(spec.GetHardwareAcceleration().GetMaxConcurrentSessions())
+	var (
+		last    *pipeline
+		failure = errors.New("this worker has no accelerator that can make this rendition")
+	)
+	for i, p := range attempts {
+		release := func() {}
+		if p.session != 0 {
+			// With another way to go, a full accelerator is not waited for.
+			wait := !slices.ContainsFunc(attempts[i+1:], func(q *pipeline) bool { return q.session == 0 })
+			var err error
+			if release, err = e.session(ctx, p.session, sessionLimit(job, p.session, limit), wait); err != nil {
+				return last, err
+			}
+			if release == nil {
+				job.Logf("%s has all its sessions in use", p.session.String())
+				continue
+			}
+		}
+		args := slices.Concat([]string{"-y"}, p.input, []string{"-i", media.FileArg(file), "-map", "0:V:0", "-an", "-sn", "-dn"})
+		args = append(args, "-vf", strings.Join(p.filters, ","))
+		args = append(args, p.output...)
+		job.Logf("encoding with %s", p.name)
+		last, failure = p, job.RunFFmpeg(ctx, dir, total, append(args, hls(spec)...)...)
+		release()
+		if failure == nil || ctx.Err() != nil {
+			return last, failure
+		}
+		job.Logf("%s failed", p.name)
+		if err := empty(dir); err != nil {
+			return last, err
+		}
+	}
+	return last, failure
+}
+
+// empty removes what a failed attempt left.
+func empty(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if err := os.RemoveAll(filepath.Join(dir, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // layouts are the channel layouts encoded as they are; others are mixed down to

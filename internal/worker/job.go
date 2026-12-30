@@ -16,6 +16,9 @@ import (
 type Tools struct {
 	FFmpeg, FFprobe, WhisperCLI, Fpcalc string
 	ModelsDir                           string // holds whisper.cpp models, ggml-{name}.bin
+	// Device selects the hardware: a render node such as /dev/dri/renderD128 for
+	// VAAPI and QSV, or the number of a CUDA device. "" is the first.
+	Device string
 }
 
 // Handler runs the task of a lease. It returns what the completion should
@@ -42,6 +45,8 @@ func isPermanent(err error) bool {
 type Job struct {
 	Lease *fractalv1.TaskLease
 	Tools Tools
+	// Accelerators are those the worker reported.
+	Accelerators []*fractalv1.Accelerator
 
 	transport Transport
 	log       logBuffer

@@ -35,43 +35,57 @@ func RunBuiltin(ctx context.Context, opts BuiltinOptions) {
 		}
 	})()
 
-	capabilities := sync.OnceValue(func() *fractalv1.WorkerCapabilities {
-		return Supports(Detect(ctx, opts.Detect), opts.Handlers)
-	})
+	// What the machine can do, for each device it was asked about.
+	found := map[string]*fractalv1.WorkerCapabilities{}
+	capabilities := func(device string) *fractalv1.WorkerCapabilities {
+		if found[device] == nil {
+			detect := opts.Detect
+			detect.Tools.Device = device
+			found[device] = Supports(Detect(ctx, detect), opts.Handlers)
+		}
+		return found[device]
+	}
 	var (
 		stop    context.CancelFunc
 		running sync.WaitGroup
+		using   string // the device of the running worker
 	)
+	halt := func() {
+		stop()
+		running.Wait()
+		stop = nil
+	}
 	defer func() {
 		if stop != nil {
-			stop()
+			halt()
 		}
-		running.Wait()
 	}()
 	for {
-		config := opts.Settings.Current().GetWorkers()
-		switch {
-		case config.GetEnableBuiltinWorker() && stop == nil:
+		current := opts.Settings.Current()
+		config, device := current.GetWorkers(), current.GetTranscoding().GetHardwareAcceleration().GetDevice()
+		// Another device is another machine to the worker.
+		if stop != nil && (!config.GetEnableBuiltinWorker() || device != using) {
+			halt()
+		}
+		if config.GetEnableBuiltinWorker() && stop == nil {
 			run, cancel := context.WithCancel(ctx)
-			stop = cancel
+			stop, using = cancel, device
 			maxTasks := config.GetBuiltinWorkerMaxTasks()
 			running.Go(func() {
 				host, _ := os.Hostname()
+				tools := opts.Detect.Tools
+				tools.Device = device
 				engine := New(Options{
 					Transport: &Local{Workers: opts.Workers},
 					Registration: &fractalv1.RegisterWorkerRequest{
-						Hostname: host, MaxConcurrentTasks: maxTasks, Capabilities: capabilities(),
+						Hostname: host, MaxConcurrentTasks: maxTasks, Capabilities: capabilities(device),
 					},
-					Handlers: opts.Handlers, Tools: opts.Detect.Tools, Log: log,
+					Handlers: opts.Handlers, Tools: tools, Log: log,
 				})
 				if err := engine.Run(run); err != nil {
 					log.Error("the built-in worker stopped", "error", err)
 				}
 			})
-		case !config.GetEnableBuiltinWorker() && stop != nil:
-			stop()
-			running.Wait()
-			stop = nil
 		}
 		select {
 		case <-ctx.Done():

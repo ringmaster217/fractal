@@ -46,6 +46,8 @@ type ffStream struct {
 	Index          int               `json:"index"`
 	CodecType      string            `json:"codec_type"`
 	CodecName      string            `json:"codec_name"`
+	SampleAspect   string            `json:"sample_aspect_ratio"`
+	FieldOrder     string            `json:"field_order"`
 	Width          int32             `json:"width"`
 	Height         int32             `json:"height"`
 	PixFmt         string            `json:"pix_fmt"`
@@ -64,6 +66,7 @@ type ffStream struct {
 		// Of a "DOVI configuration record".
 		DolbyProfile       int `json:"dv_profile"`
 		DolbyCompatibility int `json:"dv_bl_signal_compatibility_id"`
+		Rotation           int `json:"rotation"`
 	} `json:"side_data_list"`
 }
 
@@ -178,6 +181,10 @@ type Picture struct {
 	// DolbyProfile is 0 without Dolby Vision. DolbyCompatibility says what the
 	// base layer is by itself: 1 and 6 HDR10, 2 SDR, 4 HLG, 0 nothing.
 	DolbyProfile, DolbyCompatibility int
+	// SampleAspect is the width of a pixel to its height, 1 if not said.
+	SampleAspect float64
+	Interlaced   bool
+	Rotated      bool // to be shown turned
 }
 
 // ProbePicture describes the first video stream of a file.
@@ -193,6 +200,13 @@ func ProbePicture(ctx context.Context, program, path string) (*Picture, error) {
 	p := &Picture{
 		Width: s.Width, Height: s.Height, FrameRate: rate(s.AvgFrameRate),
 		ColorPrimaries: s.ColorPrimaries, ColorTransfer: s.ColorTransfer,
+		SampleAspect: 1,
+		Interlaced:   s.FieldOrder != "" && s.FieldOrder != "progressive" && s.FieldOrder != "unknown",
+	}
+	if a, b, ok := strings.Cut(s.SampleAspect, ":"); ok {
+		if x, y := integer(a), integer(b); x > 0 && y > 0 {
+			p.SampleAspect = float64(x) / float64(y)
+		}
 	}
 	if p.FrameRate == 0 {
 		p.FrameRate = rate(s.RFrameRate)
@@ -201,6 +215,7 @@ func ProbePicture(ctx context.Context, program, path string) (*Picture, error) {
 		if strings.Contains(d.Type, "DOVI") {
 			p.DolbyProfile, p.DolbyCompatibility = d.DolbyProfile, d.DolbyCompatibility
 		}
+		p.Rotated = p.Rotated || d.Rotation != 0
 	}
 	return p, nil
 }

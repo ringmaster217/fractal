@@ -50,10 +50,10 @@ func runWorker(ctx context.Context, args []string, lookupEnv func(string) (strin
 		return exitError
 	}
 	tools := worker.Tools{FFmpeg: cfg.FFmpegPath, FFprobe: cfg.FFprobePath, WhisperCLI: cfg.WhisperCLIPath, Fpcalc: cfg.FpcalcPath,
-		ModelsDir: cfg.ModelsDir}
+		ModelsDir: cfg.ModelsDir, Device: cfg.VAAPIDevice}
 	h := handlers()
 	capabilities := worker.Supports(worker.Detect(ctx, worker.DetectOptions{
-		Tools: tools, Version: version, VAAPIDevice: cfg.VAAPIDevice,
+		Tools: tools, Version: version,
 	}), h)
 	hostname, _ := os.Hostname()
 	log.Info("worker started", "version", version, "server", cfg.Server, "work_dir", cfg.WorkDir,

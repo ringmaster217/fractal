@@ -2162,6 +2162,8 @@ The same message appears on `TranscodeProfile.hardware_acceleration_override`, w
 
 **Mode semantics are scheduling semantics, not just encoder flags.** With `REQUIRED`, the scheduler filters candidate workers to those reporting a matching accelerator; if none exist the task stays `QUEUED` with `scheduling_reason: NO_MATCHING_WORKER` rather than failing or silently running in software. With `PREFERRED` and `allow_software_fallback`, any worker may take it and chooses hardware if it has it. Making this explicit avoids the classic surprise of a "hardware transcode" quietly consuming a CPU for six hours.
 
+**What a worker does.** NVENC, VAAPI and QSV decode, scale, tonemap (`tonemapOnGpu`) and encode; an attempt that fails is retried with less on the device, and in software where the mode allows. `maxConcurrentSessions` is counted by each worker for each backend: a full accelerator is passed over for software where allowed, and waited for otherwise. A profile that names a software `encoder` is encoded with it, using hardware only to decode. `VIDEOTOOLBOX`, `AMF`, `V4L2M2M` and `RKMPP` are **untested**: their commands are built but have never been run on such hardware. Of the other three, only VAAPI (on an AMD GPU) has been run.
+
 **Capability discovery.** Operators need to know what is actually available before configuring any of this:
 
 ```
@@ -2517,7 +2519,7 @@ A profile is required to carry exactly one of `video` or `audio` — submitting 
 | `480p-h264` | 480p H.264 | 854×480, 1.2 Mb/s, at most 1.8 Mb/s | false: every source gets a rendition |
 | `aac-stereo` | AAC stereo | AAC (`aac`), 160 kb/s, 2 channels, 48 kHz; `audio_tracks: { mode: ALL }`, commentary excluded | false |
 
-The video profiles use `libx264`, preset `medium`, profile `high`, pixel format `yuv420p`, no CRF, per-segment files, and `dynamic_range_handling: TONEMAP`: an SDR H.264 ladder.
+The video profiles name no encoder (`libx264` in software, the GPU's under hardware acceleration) and have preset `medium`, profile `high`, pixel format `yuv420p`, no CRF, per-segment files, and `dynamic_range_handling: TONEMAP`: an SDR H.264 ladder.
 
 ### 7.9 Filesystem inspection
 
