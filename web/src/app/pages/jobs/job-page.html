@@ -80,7 +80,15 @@
         <div>
           <dt class="text-muted">Worker</dt>
           <dd>
-            {{ workers.of(job.pinnedWorkerId) }}
+            @if (managesWorkers) {
+              <a
+                class="rounded hover:text-accent-fg"
+                [routerLink]="['/jobs/workers', job.pinnedWorkerId]"
+                >{{ workers.of(job.pinnedWorkerId) }}</a
+              >
+            } @else {
+              {{ workers.of(job.pinnedWorkerId) }}
+            }
             @if (!job.pinnedWorkerOnline && unfinished()) {
               <span class="text-warn">(offline: the job waits for it)</span>
             }

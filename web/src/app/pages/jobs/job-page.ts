@@ -7,8 +7,10 @@ import {
   TranscodeJob_State as State,
   TranscodeJobSchema,
 } from '@gen/fractal/v1/transcode_job_pb';
+import { Permission } from '@gen/fractal/v1/user_pb';
 
 import { ApiClient, url } from '../../core/api/client';
+import { Auth } from '../../core/auth/auth';
 import { formatBytes, formatDuration, seconds } from '../../shared/format';
 import { Progress } from '../../shared/progress';
 import { StateTag } from '../../shared/state-tag';
@@ -40,6 +42,7 @@ const PRIORITIES = [
 export class JobPage {
   private readonly api = inject(ApiClient);
   private readonly router = inject(Router);
+  protected readonly managesWorkers = inject(Auth).can(Permission.SERVER_MANAGE);
   protected readonly actions = new JobActions();
   protected readonly workers = new WorkerNames();
   protected readonly tasks = new Tasks();

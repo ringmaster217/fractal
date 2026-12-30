@@ -11,11 +11,17 @@ const library = () => import('./pages/library/library').then((m) => m.Library);
 
 const search = () => import('./pages/search/search').then((m) => m.Search);
 const jobs = () => import('./pages/jobs/jobs').then((m) => m.Jobs);
+const workers = () => import('./pages/workers/workers').then((m) => m.Workers);
+const pools = () => import('./pages/workers/pools').then((m) => m.Pools);
+const capabilities = () => import('./pages/workers/capabilities').then((m) => m.Capabilities);
 
 /** The pages that exist, by the path the panel lists them at. */
 const BUILT: Record<string, Pick<Route, 'loadComponent' | 'data'>> = {
   '': { loadComponent: home },
   search: { loadComponent: search },
+  'jobs/workers': { loadComponent: workers },
+  'jobs/pools': { loadComponent: pools },
+  'jobs/capabilities': { loadComponent: capabilities },
   ...Object.fromEntries(
     (['active', 'queued', 'history', 'failed'] as const).map((view) => [
       view === 'active' ? 'jobs' : `jobs/${view}`,
@@ -85,6 +91,13 @@ const job: Route = {
   loadComponent: () => import('./pages/jobs/job-page').then((m) => m.JobPage),
 };
 
+const worker: Route = {
+  path: 'jobs/workers/:worker',
+  title: 'Worker',
+  canActivate: [permitted(Permission.SERVER_MANAGE)],
+  loadComponent: () => import('./pages/workers/worker-page').then((m) => m.WorkerPage),
+};
+
 /** Set by the build: false in production, where the page is left out. */
 declare const ngDevMode: unknown;
 
@@ -120,6 +133,7 @@ export const routes: Routes = [
       ...pages,
       ...titles,
       job,
+      worker,
       ...development,
       { path: 'admin', redirectTo: 'admin/libraries', pathMatch: 'full' },
       { path: '**', redirectTo: '' },

@@ -1,0 +1,71 @@
+<div class="flex flex-col">
+  <div class="flex items-center gap-3 border-b border-line bg-card px-5 py-3">
+    <div class="min-w-0 flex-1">
+      <h1 class="text-sm font-semibold">Workers</h1>
+      @if (data.value(); as d) {
+        <p class="text-[11px] text-muted">{{ summary(d.workers) }}</p>
+      }
+    </div>
+    <button type="button" class="btn btn-primary" (click)="add()">Add worker</button>
+  </div>
+
+  @if (data.error()) {
+    <div class="p-5" role="alert">
+      <p class="field-error">{{ data.error() }}</p>
+      <button type="button" class="btn mt-2" (click)="load()">Try again</button>
+    </div>
+  } @else if (data.value(); as d) {
+    @if (d.workers.length) {
+      <div class="overflow-x-auto">
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">Worker</th>
+              <th scope="col">Pool</th>
+              <th scope="col">State</th>
+              <th scope="col">Tasks</th>
+              <th scope="col">Accelerator</th>
+              <th scope="col">Last seen</th>
+              <th scope="col"><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (worker of d.workers; track worker.id) {
+              <tr data-testid="worker">
+                <td>
+                  <a
+                    class="rounded font-medium hover:text-accent-fg"
+                    [routerLink]="['/jobs/workers', worker.id]"
+                    >{{ name(worker) }}</a
+                  >
+                  <p class="font-mono text-[11px] text-muted">{{ worker.id }}</p>
+                </td>
+                <td class="text-muted">{{ worker.poolId || '—' }}</td>
+                <td><app-state-tag [state]="state(worker)" /></td>
+                <td class="tabular-nums">
+                  {{ worker.activeTaskCount }} / {{ worker.maxConcurrentTasks }}
+                </td>
+                <td class="text-muted">{{ accelerators(worker.capabilities) || 'None' }}</td>
+                <td class="text-muted">{{ seen(worker) }}</td>
+                <td class="text-right">
+                  <app-actions
+                    [actions]="menu(worker)"
+                    [label]="'Actions for ' + name(worker)"
+                    (chosen)="act(worker, $event)"
+                  />
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (d.more) {
+        <p class="p-4 text-center text-muted">Only the first 500 are listed.</p>
+      }
+    } @else {
+      <p class="p-10 text-center text-muted">No worker yet. Add one to transcode.</p>
+    }
+  } @else {
+    <p class="p-5 text-muted" role="status">Loading…</p>
+  }
+</div>

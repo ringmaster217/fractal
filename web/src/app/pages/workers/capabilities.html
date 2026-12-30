@@ -1,0 +1,127 @@
+<div class="flex flex-col">
+  <div class="border-b border-line bg-card px-5 py-3">
+    <h1 class="text-sm font-semibold">Capabilities</h1>
+    <p class="text-[11px] text-muted">
+      What the workers can do. STALE was reported by a worker that is not connected, and nothing is
+      run on it.
+    </p>
+  </div>
+
+  @if (data.error()) {
+    <div class="p-5" role="alert">
+      <p class="field-error">{{ data.error() }}</p>
+      <button type="button" class="btn mt-2" (click)="load()">Try again</button>
+    </div>
+  } @else if (data.value(); as c) {
+    <div class="flex max-w-4xl flex-col gap-5 p-5">
+      <dl class="flex flex-wrap gap-x-8 gap-y-3 text-xs">
+        <div>
+          <dt class="text-muted">Workers online</dt>
+          <dd class="tabular-nums">{{ c.onlineWorkerCount }}</dd>
+        </div>
+        <div>
+          <dt class="text-muted">Workers offline</dt>
+          <dd class="tabular-nums">{{ c.offlineWorkerCount }}</dd>
+        </div>
+        <div>
+          <dt class="text-muted">Tasks at once, now</dt>
+          <dd class="tabular-nums">{{ c.onlineTaskCapacity }} of {{ c.totalTaskCapacity }}</dd>
+        </div>
+        <div>
+          <dt class="text-muted">Seek previews</dt>
+          <dd>{{ c.supportsTrickplay ? 'Yes' : 'No' }}</dd>
+        </div>
+        <div>
+          <dt class="text-muted">Intro and credits markers</dt>
+          <dd>{{ c.supportsMarkerDetection ? 'Yes' : 'No' }}</dd>
+        </div>
+      </dl>
+
+      <section class="card">
+        <h2 class="border-b border-line px-4 py-2 text-xs font-semibold">Accelerators</h2>
+        @if (c.accelerators.length) {
+          <div class="overflow-x-auto">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th scope="col">Accelerator</th>
+                  <th scope="col">Availability</th>
+                  <th scope="col">Encodes</th>
+                  <th scope="col">Decodes</th>
+                  <th scope="col">Where</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (a of c.accelerators; track $index) {
+                  <tr data-testid="accelerator">
+                    <td>
+                      {{ a.name || backend(a.backend) }}
+                      <p class="text-[11px] text-muted">{{ backend(a.backend) }}</p>
+                    </td>
+                    <td>
+                      <app-state-tag [state]="availability(a)" />
+                      @if (seen(a); as at) {
+                        <p class="text-[11px] text-muted">last seen {{ at | date: 'medium' }}</p>
+                      }
+                    </td>
+                    <td>{{ a.encodeCodecs.join(', ') }}</td>
+                    <td>{{ a.decodeCodecs.join(', ') }}</td>
+                    <td class="font-mono text-[11px]">
+                      @for (id of a.onlineWorkerIds; track id) {
+                        <p>
+                          @if (manages) {
+                            <a
+                              class="rounded hover:text-accent-fg"
+                              [routerLink]="['/jobs/workers', id]"
+                              >{{ id }}</a
+                            >
+                          } @else {
+                            {{ id }}
+                          }
+                        </p>
+                      }
+                      @for (id of a.offlineWorkerIds; track id) {
+                        <p class="text-muted">{{ id }} (offline)</p>
+                      }
+                      @for (id of a.sourcePoolIds; track id) {
+                        <p class="text-muted">pool {{ id }}</p>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <p class="p-4 text-muted">No worker has reported a hardware accelerator.</p>
+        }
+      </section>
+
+      @for (group of groups(); track group.title) {
+        <section class="card p-4">
+          <h2 class="mb-3 text-xs font-semibold">{{ group.title }}</h2>
+          <ul class="flex flex-wrap gap-2">
+            @for (item of group.list; track item.name) {
+              <li
+                class="flex items-center gap-2 rounded border border-line px-2 py-1"
+                data-testid="capability"
+              >
+                <span class="font-mono text-xs">{{ item.name }}</span>
+                @if (availability(item) === 'STALE') {
+                  <app-state-tag state="STALE" />
+                  @if (seen(item); as at) {
+                    <span class="text-[11px] text-muted">last seen {{ at | date: 'medium' }}</span>
+                  }
+                }
+              </li>
+            } @empty {
+              <li class="text-muted">{{ group.none }}</li>
+            }
+          </ul>
+        </section>
+      }
+    </div>
+  } @else {
+    <p class="p-5 text-muted" role="status">Loading…</p>
+  }
+</div>
