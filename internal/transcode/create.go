@@ -364,7 +364,16 @@ func covered(ctx context.Context, tx *sql.Tx, itemID string, t plannedTask) (boo
 		return exists(ctx, tx, `SELECT 1 FROM transcode_tasks t JOIN transcode_jobs j ON j.id = t.job_id
 			WHERE j.item_id = ? AND t.type = ? AND t.state IN (1, 2, 3)`, itemID, int32(t.typ))
 	}
-	// Tasks 32 and 34 of plan.md look at what these leave behind.
+	if t.typ == fractalv1.TranscodeTask_TRANSCRIPTION {
+		current, err := exists(ctx, tx, `SELECT 1 FROM transcripts s JOIN items i ON i.id = s.item_id
+			WHERE s.item_id = ? AND s.source_size = i.file_size AND s.source_mtime = i.file_mtime`, itemID)
+		if err != nil || current {
+			return current, err
+		}
+		return exists(ctx, tx, `SELECT 1 FROM transcode_tasks t JOIN transcode_jobs j ON j.id = t.job_id
+			WHERE j.item_id = ? AND t.type = ? AND t.state IN (1, 2, 3)`, itemID, int32(t.typ))
+	}
+	// Task 34 of plan.md looks at what marker detection leaves behind.
 	return exists(ctx, tx, `SELECT 1 FROM transcode_tasks t JOIN transcode_jobs j ON j.id = t.job_id
 		WHERE j.item_id = ? AND t.type = ? AND t.profile_id = ? AND t.stream_index = ? AND t.state IN (1, 2, 3, 4)`,
 		itemID, int32(t.typ), t.profileID, t.stream)

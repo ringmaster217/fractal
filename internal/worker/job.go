@@ -15,6 +15,7 @@ import (
 // Tools are the programs a worker runs.
 type Tools struct {
 	FFmpeg, FFprobe, WhisperCLI, Fpcalc string
+	ModelsDir                           string // holds whisper.cpp models, ggml-{name}.bin
 }
 
 // Handler runs the task of a lease. It returns what the completion should

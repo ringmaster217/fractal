@@ -581,11 +581,18 @@ func (w *Workers) Complete(ctx context.Context, workerID, leaseID string, req *f
 	result, typ, field := outputOf(req)
 	var replaced []outputDir
 	// Read before the transaction, which holds up every other write.
-	var sheets *trickplayOutput
-	if typ == fractalv1.TranscodeTask_TRICKPLAY {
-		if sheets, err = w.readTrickplay(ctx, workerID, leaseID); err != nil {
-			return nil, err
-		}
+	var (
+		sheets *trickplayOutput
+		text   *transcriptOutput
+	)
+	switch typ {
+	case fractalv1.TranscodeTask_TRICKPLAY:
+		sheets, err = w.readTrickplay(ctx, workerID, leaseID)
+	case fractalv1.TranscodeTask_TRANSCRIPTION:
+		text, err = w.readTranscript(ctx, workerID, leaseID, req.GetTranscriptOutput())
+	}
+	if err != nil {
+		return nil, err
 	}
 	err = w.withLease(ctx, workerID, leaseID, func(tx *sql.Tx, h held, c *changes) error {
 		var (
@@ -636,6 +643,18 @@ func (w *Workers) Complete(ctx context.Context, workerID, leaseID string, req *f
 			}
 			// The first width stands for them all.
 			replaced, result.TrickplayOutput = old, sheets.sets[0]
+			var itemID string
+			if err := tx.QueryRowContext(ctx, "SELECT item_id FROM transcode_jobs WHERE id = ?", h.job).Scan(&itemID); err != nil {
+				return err
+			}
+			c.item(itemID)
+		}
+		if typ == fractalv1.TranscodeTask_TRANSCRIPTION {
+			old, err := w.storeTranscript(ctx, tx, h, text)
+			if err != nil {
+				return err
+			}
+			replaced, result.TranscriptOutput = old, text.summary
 			var itemID string
 			if err := tx.QueryRowContext(ctx, "SELECT item_id FROM transcode_jobs WHERE id = ?", h.job).Scan(&itemID); err != nil {
 				return err

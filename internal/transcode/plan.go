@@ -78,6 +78,7 @@ func outputPath(itemID string, t plannedTask) string {
 const (
 	skipSmaller = "SOURCE_SMALLER_THAN_PROFILE"
 	skipNoVideo = "NO_VIDEO_STREAM"
+	skipTooLong = "SOURCE_TOO_LONG"
 )
 
 // Roughly what trickplay sheets and a transcript take.
@@ -190,9 +191,13 @@ func plan(ctx context.Context, tx *sql.Tx, st *fractalv1.Settings, v catalog.Vie
 		if err != nil {
 			return nil, err
 		}
-		out.tasks = append(out.tasks, plannedTask{
+		task := plannedTask{
 			typ: fractalv1.TranscodeTask_TRANSCRIPTION, spec: &fractalv1.TranscodeTask{TranscriptionSpec: spec}, bytes: transcriptBytes,
-		})
+		}
+		if limit := st.GetTranscription().GetMaxSourceDuration().AsDuration(); limit > 0 && source.GetDuration().AsDuration() > limit {
+			task.skip = skipTooLong
+		}
+		out.tasks = append(out.tasks, task)
 	}
 	if out.trickplay && source.GetVideo() != nil {
 		tp := st.GetTrickplay()
@@ -246,6 +251,7 @@ func transcriptionSpec(t *fractalv1.TranscriptionSettings, o *fractalv1.Transcri
 	out := &fractalv1.TranscriptionSpec{
 		Model: t.GetModel(), CustomModelId: t.GetCustomModelId(), LanguageCode: t.GetLanguageCode(),
 		WordTimestamps: t.GetWordTimestamps(), ComputeType: t.GetComputeType(), VadFilter: t.GetVadFilter(), BeamSize: t.GetBeamSize(),
+		Device: t.GetDevice(),
 	}
 	if o == nil {
 		return out, nil
@@ -289,6 +295,10 @@ func transcriptionSpec(t *fractalv1.TranscriptionSettings, o *fractalv1.Transcri
 	}
 	if out.Model == fractalv1.TranscriptionSettings_CUSTOM && out.CustomModelId == "" {
 		return nil, apierr.InvalidField(field("customModelId"), "is required for a custom model")
+	}
+	// A model is a file in the worker's models directory, and nowhere else.
+	if strings.ContainsAny(out.CustomModelId, `/\`) {
+		return nil, apierr.InvalidField(field("customModelId"), "is the name of a model, not a path")
 	}
 	return out, nil
 }

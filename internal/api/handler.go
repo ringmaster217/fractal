@@ -107,6 +107,7 @@ func NewHandler(opts Options) http.Handler {
 			}
 			if opts.Jobs != nil {
 				registerTranscodeJobs(rt, opts)
+				registerTranscripts(rt, opts)
 			}
 			if opts.Workers != nil {
 				registerWorkers(rt, opts)

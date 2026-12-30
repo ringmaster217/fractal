@@ -236,8 +236,9 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 					Detect: worker.DetectOptions{
 						Tools: worker.Tools{
 							FFmpeg: cfg.FFmpegPath, FFprobe: cfg.FFprobePath, WhisperCLI: cfg.WhisperCLIPath, Fpcalc: cfg.FpcalcPath,
+							ModelsDir: cfg.ModelsDir,
 						},
-						ModelsDir: cfg.ModelsDir, Version: version,
+						Version: version,
 					},
 				})
 			})

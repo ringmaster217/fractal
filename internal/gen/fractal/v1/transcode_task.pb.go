@@ -512,6 +512,7 @@ type TranscriptionSpec struct {
 	ComputeType    TranscriptionSettings_ComputeType  `protobuf:"varint,5,opt,name=compute_type,json=computeType,proto3,enum=fractal.v1.TranscriptionSettings_ComputeType" json:"compute_type,omitempty"`
 	VadFilter      bool                               `protobuf:"varint,6,opt,name=vad_filter,json=vadFilter,proto3" json:"vad_filter,omitempty"`
 	BeamSize       int32                              `protobuf:"varint,7,opt,name=beam_size,json=beamSize,proto3" json:"beam_size,omitempty"`
+	Device         TranscriptionSettings_Device       `protobuf:"varint,8,opt,name=device,proto3,enum=fractal.v1.TranscriptionSettings_Device" json:"device,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -593,6 +594,13 @@ func (x *TranscriptionSpec) GetBeamSize() int32 {
 		return x.BeamSize
 	}
 	return 0
+}
+
+func (x *TranscriptionSpec) GetDevice() TranscriptionSettings_Device {
+	if x != nil {
+		return x.Device
+	}
+	return TranscriptionSettings_DEVICE_UNSPECIFIED
 }
 
 type TrickplaySpec struct {
@@ -1508,7 +1516,7 @@ const file_fractal_v1_transcode_task_proto_rawDesc = "" +
 	"\n" +
 	"PINNED_OWN\x10\x01\x12\f\n" +
 	"\bUNPINNED\x10\x02\x12\f\n" +
-	"\bASSISTED\x10\x03\"\xdd\x02\n" +
+	"\bASSISTED\x10\x03\"\x9f\x03\n" +
 	"\x11TranscriptionSpec\x12D\n" +
 	"\x05model\x18\x01 \x01(\x0e2..fractal.v1.TranscriptionSettings.WhisperModelR\x05model\x12&\n" +
 	"\x0fcustom_model_id\x18\x02 \x01(\tR\rcustomModelId\x12#\n" +
@@ -1517,7 +1525,8 @@ const file_fractal_v1_transcode_task_proto_rawDesc = "" +
 	"\fcompute_type\x18\x05 \x01(\x0e2-.fractal.v1.TranscriptionSettings.ComputeTypeR\vcomputeType\x12\x1d\n" +
 	"\n" +
 	"vad_filter\x18\x06 \x01(\bR\tvadFilter\x12\x1b\n" +
-	"\tbeam_size\x18\a \x01(\x05R\bbeamSize\"\xe4\x01\n" +
+	"\tbeam_size\x18\a \x01(\x05R\bbeamSize\x12@\n" +
+	"\x06device\x18\b \x01(\x0e2(.fractal.v1.TranscriptionSettings.DeviceR\x06device\"\xe4\x01\n" +
 	"\rTrickplaySpec\x125\n" +
 	"\binterval\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\binterval\x12\x16\n" +
 	"\x06widths\x18\x02 \x03(\x05R\x06widths\x12!\n" +
@@ -1636,15 +1645,16 @@ var file_fractal_v1_transcode_task_proto_goTypes = []any{
 	(*status.Status)(nil),                      // 21: google.rpc.Status
 	(TranscriptionSettings_WhisperModel)(0),    // 22: fractal.v1.TranscriptionSettings.WhisperModel
 	(TranscriptionSettings_ComputeType)(0),     // 23: fractal.v1.TranscriptionSettings.ComputeType
-	(*durationpb.Duration)(nil),                // 24: google.protobuf.Duration
-	(Marker_Type)(0),                           // 25: fractal.v1.Marker.Type
-	(TranscodeProfile_Kind)(0),                 // 26: fractal.v1.TranscodeProfile.Kind
-	(*VideoEncodeSpec)(nil),                    // 27: fractal.v1.VideoEncodeSpec
-	(*AudioEncodeSpec)(nil),                    // 28: fractal.v1.AudioEncodeSpec
-	(*AudioTrackSelection)(nil),                // 29: fractal.v1.AudioTrackSelection
-	(*PackagingSpec)(nil),                      // 30: fractal.v1.PackagingSpec
-	(TranscodeProfile_DynamicRangeHandling)(0), // 31: fractal.v1.TranscodeProfile.DynamicRangeHandling
-	(*HardwareAccelerationSettings)(nil),       // 32: fractal.v1.HardwareAccelerationSettings
+	(TranscriptionSettings_Device)(0),          // 24: fractal.v1.TranscriptionSettings.Device
+	(*durationpb.Duration)(nil),                // 25: google.protobuf.Duration
+	(Marker_Type)(0),                           // 26: fractal.v1.Marker.Type
+	(TranscodeProfile_Kind)(0),                 // 27: fractal.v1.TranscodeProfile.Kind
+	(*VideoEncodeSpec)(nil),                    // 28: fractal.v1.VideoEncodeSpec
+	(*AudioEncodeSpec)(nil),                    // 29: fractal.v1.AudioEncodeSpec
+	(*AudioTrackSelection)(nil),                // 30: fractal.v1.AudioTrackSelection
+	(*PackagingSpec)(nil),                      // 31: fractal.v1.PackagingSpec
+	(TranscodeProfile_DynamicRangeHandling)(0), // 32: fractal.v1.TranscodeProfile.DynamicRangeHandling
+	(*HardwareAccelerationSettings)(nil),       // 33: fractal.v1.HardwareAccelerationSettings
 }
 var file_fractal_v1_transcode_task_proto_depIdxs = []int32{
 	0,  // 0: fractal.v1.TranscodeTask.type:type_name -> fractal.v1.TranscodeTask.Type
@@ -1668,29 +1678,30 @@ var file_fractal_v1_transcode_task_proto_depIdxs = []int32{
 	20, // 18: fractal.v1.TranscodeTask.update_time:type_name -> google.protobuf.Timestamp
 	22, // 19: fractal.v1.TranscriptionSpec.model:type_name -> fractal.v1.TranscriptionSettings.WhisperModel
 	23, // 20: fractal.v1.TranscriptionSpec.compute_type:type_name -> fractal.v1.TranscriptionSettings.ComputeType
-	24, // 21: fractal.v1.TrickplaySpec.interval:type_name -> google.protobuf.Duration
-	25, // 22: fractal.v1.MarkerDetectionSpec.detect_types:type_name -> fractal.v1.Marker.Type
-	24, // 23: fractal.v1.MarkerDetectionSpec.min_intro_duration:type_name -> google.protobuf.Duration
-	24, // 24: fractal.v1.MarkerDetectionSpec.max_intro_duration:type_name -> google.protobuf.Duration
-	24, // 25: fractal.v1.Progress.processed_duration:type_name -> google.protobuf.Duration
-	24, // 26: fractal.v1.Progress.total_duration:type_name -> google.protobuf.Duration
-	20, // 27: fractal.v1.Progress.estimated_end_time:type_name -> google.protobuf.Timestamp
-	26, // 28: fractal.v1.ProfileSpec.kind:type_name -> fractal.v1.TranscodeProfile.Kind
-	27, // 29: fractal.v1.ProfileSpec.video:type_name -> fractal.v1.VideoEncodeSpec
-	28, // 30: fractal.v1.ProfileSpec.audio:type_name -> fractal.v1.AudioEncodeSpec
-	29, // 31: fractal.v1.ProfileSpec.audio_tracks:type_name -> fractal.v1.AudioTrackSelection
-	30, // 32: fractal.v1.ProfileSpec.packaging:type_name -> fractal.v1.PackagingSpec
-	31, // 33: fractal.v1.ProfileSpec.dynamic_range_handling:type_name -> fractal.v1.TranscodeProfile.DynamicRangeHandling
-	32, // 34: fractal.v1.ProfileSpec.hardware_acceleration:type_name -> fractal.v1.HardwareAccelerationSettings
-	16, // 35: fractal.v1.ProfileSpec.worker_selector:type_name -> fractal.v1.ProfileSpec.WorkerSelectorEntry
-	24, // 36: fractal.v1.ProfileSpec.segment_duration:type_name -> google.protobuf.Duration
-	24, // 37: fractal.v1.TranscriptSummary.duration:type_name -> google.protobuf.Duration
-	3,  // 38: fractal.v1.ListTranscodeTasksResponse.tasks:type_name -> fractal.v1.TranscodeTask
-	39, // [39:39] is the sub-list for method output_type
-	39, // [39:39] is the sub-list for method input_type
-	39, // [39:39] is the sub-list for extension type_name
-	39, // [39:39] is the sub-list for extension extendee
-	0,  // [0:39] is the sub-list for field type_name
+	24, // 21: fractal.v1.TranscriptionSpec.device:type_name -> fractal.v1.TranscriptionSettings.Device
+	25, // 22: fractal.v1.TrickplaySpec.interval:type_name -> google.protobuf.Duration
+	26, // 23: fractal.v1.MarkerDetectionSpec.detect_types:type_name -> fractal.v1.Marker.Type
+	25, // 24: fractal.v1.MarkerDetectionSpec.min_intro_duration:type_name -> google.protobuf.Duration
+	25, // 25: fractal.v1.MarkerDetectionSpec.max_intro_duration:type_name -> google.protobuf.Duration
+	25, // 26: fractal.v1.Progress.processed_duration:type_name -> google.protobuf.Duration
+	25, // 27: fractal.v1.Progress.total_duration:type_name -> google.protobuf.Duration
+	20, // 28: fractal.v1.Progress.estimated_end_time:type_name -> google.protobuf.Timestamp
+	27, // 29: fractal.v1.ProfileSpec.kind:type_name -> fractal.v1.TranscodeProfile.Kind
+	28, // 30: fractal.v1.ProfileSpec.video:type_name -> fractal.v1.VideoEncodeSpec
+	29, // 31: fractal.v1.ProfileSpec.audio:type_name -> fractal.v1.AudioEncodeSpec
+	30, // 32: fractal.v1.ProfileSpec.audio_tracks:type_name -> fractal.v1.AudioTrackSelection
+	31, // 33: fractal.v1.ProfileSpec.packaging:type_name -> fractal.v1.PackagingSpec
+	32, // 34: fractal.v1.ProfileSpec.dynamic_range_handling:type_name -> fractal.v1.TranscodeProfile.DynamicRangeHandling
+	33, // 35: fractal.v1.ProfileSpec.hardware_acceleration:type_name -> fractal.v1.HardwareAccelerationSettings
+	16, // 36: fractal.v1.ProfileSpec.worker_selector:type_name -> fractal.v1.ProfileSpec.WorkerSelectorEntry
+	25, // 37: fractal.v1.ProfileSpec.segment_duration:type_name -> google.protobuf.Duration
+	25, // 38: fractal.v1.TranscriptSummary.duration:type_name -> google.protobuf.Duration
+	3,  // 39: fractal.v1.ListTranscodeTasksResponse.tasks:type_name -> fractal.v1.TranscodeTask
+	40, // [40:40] is the sub-list for method output_type
+	40, // [40:40] is the sub-list for method input_type
+	40, // [40:40] is the sub-list for extension type_name
+	40, // [40:40] is the sub-list for extension extendee
+	0,  // [0:40] is the sub-list for field type_name
 }
 
 func init() { file_fractal_v1_transcode_task_proto_init() }

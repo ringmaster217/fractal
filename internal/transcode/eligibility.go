@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 
 	"google.golang.org/protobuf/encoding/protojson"
 
@@ -74,10 +75,11 @@ var (
 	}
 )
 
-// modelName is the name a worker advertises for the model of a task.
-func modelName(s *fractalv1.TranscriptionSpec) string {
+// ModelName is the name a worker advertises for the model of a task: what its
+// file ggml-{name}.bin is named for.
+func ModelName(s *fractalv1.TranscriptionSpec) string {
 	if s.GetModel() == fractalv1.TranscriptionSettings_CUSTOM {
-		return s.GetCustomModelId()
+		return strings.TrimSuffix(strings.TrimPrefix(s.GetCustomModelId(), "ggml-"), ".bin")
 	}
 	return whisperNames[s.GetModel()]
 }
@@ -152,7 +154,7 @@ func capable(a *agent, n *need) bool {
 			return slices.Contains(audioEncoders[audio.GetCodec()], e)
 		})
 	case fractalv1.TranscodeTask_TRANSCRIPTION:
-		return c.GetSupportsTranscription() && slices.Contains(c.GetWhisperModels(), modelName(n.spec.GetTranscriptionSpec()))
+		return c.GetSupportsTranscription() && slices.Contains(c.GetWhisperModels(), ModelName(n.spec.GetTranscriptionSpec()))
 	case fractalv1.TranscodeTask_TRICKPLAY:
 		return c.GetSupportsTrickplay()
 	case fractalv1.TranscodeTask_MARKER_DETECTION:

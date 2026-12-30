@@ -216,6 +216,7 @@ func newAuthEnv(t *testing.T, eo envOptions) *authEnv {
 	registerTranscodeProfiles(rt, opts)
 	registerStorageLocations(rt, opts)
 	registerTranscodeJobs(rt, opts)
+	registerTranscripts(rt, opts)
 	registerWorkers(rt, opts)
 	registerFilesystem(rt, opts)
 	registerEvents(rt, opts)

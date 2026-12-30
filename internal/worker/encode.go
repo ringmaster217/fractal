@@ -37,6 +37,7 @@ func DefaultHandlers() Handlers {
 		fractalv1.TranscodeTask_RENDITION:       e.video,
 		fractalv1.TranscodeTask_AUDIO_RENDITION: e.audio,
 		fractalv1.TranscodeTask_TRICKPLAY:       trickplay,
+		fractalv1.TranscodeTask_TRANSCRIPTION:   transcribe,
 	}
 }
 

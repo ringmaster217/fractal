@@ -442,6 +442,13 @@ func (j *Jobs) ItemsDeleting(ctx context.Context, tx *sql.Tx, itemIDs []string) 
 		return nil, err
 	}
 	dirs = append(dirs, sheets...)
+	for _, id := range itemIDs {
+		text, err := dropTranscript(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		dirs = append(dirs, text...)
+	}
 	c.items = nil // the items are going: nothing to announce about them
 	return func(ctx context.Context) {
 		j.publish(ctx, c)

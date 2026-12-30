@@ -1656,6 +1656,12 @@ message TranscriptContent {
 
 Transcripts are produced by transcription tasks (§8.3). `POST /v1/movies/{movie}:transcribe` is a convenience that creates a job containing only a transcription task.
 
+**State.** An item that has a transcript is `SUCCEEDED`, also while another is being made or after that failed: the one there is stays in use until a new one replaces it. Without one, `state` follows the newest transcription task that is queued, leased or running (`QUEUED`, `RUNNING`), else the newest that failed (`FAILED`, with its `error`), else is `ABSENT`. `DeleteTranscript` of an item with no transcript is `NOT_FOUND`; it does not cancel a task. A transcript goes when its item does. It is kept when the file goes or changes; a fan-out with `skip_existing` then makes it again after a change. `language_confidence` is 1 when the language was set rather than detected.
+
+**Content** is served by §10 rules (bare status errors, bearer or delivery token), cached `private, max-age=60`; `format` defaults to `JSON`. `VTT` and `SRT` have one cue for each segment and `TEXT` one line.
+
+**What is transcribed** is one audio stream: one in the language set, if one is, else the default one, and no commentary or description while there is another.
+
 ### 6.4 Automatic alignment
 
 ```
@@ -2067,6 +2073,12 @@ Model selection is a server-wide setting, but a job may override it per-task (§
 
 Workers advertise which models they hold locally (§9.3). A transcription task requiring a model no worker has stays `QUEUED` with a scheduling reason rather than failing, so bringing up a suitable worker drains the backlog automatically.
 
+**Model files.** Workers run whisper.cpp's `whisper-cli` and hold models in one directory (`models-dir`), as `ggml-{name}.bin`; nothing is downloaded for them. The name of a `WhisperModel` is its lower-case form with `_EN` as `.en` and the other underscores as hyphens (`base.en`, `large-v3-turbo`, `distil-large-v3`). `custom_model_id` is such a name, with or without `ggml-` and `.bin`; it is not a path. A quantized file (`ggml-base-q8_0.bin`) also counts as its model (`base`).
+
+whisper.cpp has no compute types: its files are 16-bit floating point or quantized. `FLOAT16` uses the plain file; `FLOAT32` uses it too; `INT8` and `INT8_FLOAT16` use a quantized file if there is one. Where the model used differs from what was asked for, the task log says so. `vad_filter` needs a voice activity model (`ggml-silero-*.bin`) in the same directory; without one the task runs unfiltered and says so in its log. Word times are much better with it. `device: CPU` runs without a GPU; `AUTO` and `CUDA` use whatever the worker's whisper.cpp was built with.
+
+A source longer than `max_source_duration` is not transcribed: the task is `SKIPPED` with `SOURCE_TOO_LONG`.
+
 ### 7.4 SubtitleSettings
 
 ```proto
@@ -2309,7 +2321,7 @@ Two more output-only fields exist to support automatic placement (§7.2.2): `pen
 
 `state` is `OK`, `DEGRADED` (reachable but reporting errors — repeated write failures, for instance), or `UNREACHABLE`. Only `OK` locations are placement-eligible (§7.2.2); `DEGRADED` and `UNREACHABLE` remain visible and their existing renditions remain servable, but the scheduler stops sending them new work.
 
-`used_bytes` is the total size of the renditions and trickplay sheets stored in the location and `rendition_count` how many renditions there are; how full the disk is follows from `capacity_bytes` and `available_bytes`. The storage location methods need `SERVER_MANAGE`. `ListStorageLocations` filters and sorts by `id` (the default), `displayName`, `path`, `enabled`, `isDefault`, `reservedBytes`, `createTime` and `updateTime`. `reserved_bytes` is not negative, and a blank `display_name` becomes the ID.
+`used_bytes` is the total size of the renditions, trickplay sheets and transcripts stored in the location and `rendition_count` how many renditions there are; how full the disk is follows from `capacity_bytes` and `available_bytes`. The storage location methods need `SERVER_MANAGE`. `ListStorageLocations` filters and sorts by `id` (the default), `displayName`, `path`, `enabled`, `isDefault`, `reservedBytes`, `createTime` and `updateTime`. `reserved_bytes` is not negative, and a blank `display_name` becomes the ID.
 
 **The path.** It must be an existing directory inside the browse roots (§7.9.1) that the server can read and write, so with no browse roots no location can be created. The server stores and returns its canonical form, with symlinks resolved. Creating a location, or changing its path, is refused as follows; `validateOnly` applies the same rules and writes nothing.
 
@@ -2328,7 +2340,7 @@ Two more output-only fields exist to support automatic placement (§7.2.2): `pen
 
 **The default.** At most one location has `is_default`. Setting it clears it on the previous one, which changes that one's `etag`. The server never picks one itself.
 
-**Delete.** A location that holds renditions or trickplay sheets, or that the settings name as the default under the `FIXED` placement policy, is `FAILED_PRECONDITION` (violation `STORAGE_LOCATION_IN_USE` or `DEFAULT_STORAGE_LOCATION`). Under another policy the settings' `defaultStorageLocationId` is cleared. The server removes its marker file and nothing else in the directory.
+**Delete.** A location that holds renditions, trickplay sheets or transcripts, or that the settings name as the default under the `FIXED` placement policy, is `FAILED_PRECONDITION` (violation `STORAGE_LOCATION_IN_USE` or `DEFAULT_STORAGE_LOCATION`). Under another policy the settings' `defaultStorageLocationId` is cleared. The server removes its marker file and nothing else in the directory.
 
 ```proto
 message StorageLocation {
@@ -2960,6 +2972,7 @@ message TranscriptionSpec {
   TranscriptionSettings.ComputeType compute_type = 5;
   bool   vad_filter = 6;
   int32  beam_size = 7;
+  TranscriptionSettings.Device device = 8;
 }
 
 message TrickplaySpec {
@@ -3608,7 +3621,7 @@ An upload path is plain and relative — no `..`, no hidden or empty segments �
 | Task type | Files |
 |---|---|
 | `RENDITION`, `AUDIO_RENDITION` | `init.mp4` and `seg-00001.m4s`, `seg-00002.m4s`, …; or one `media.mp4` |
-| `TRICKPLAY` | `{width}/{sheet}.jpg` or `.webp` |
+| `TRICKPLAY` | `{width}/sheet-{n}.jpg` or `.webp` |
 | `TRANSCRIPTION` | `transcript.json` |
 
 The response to an upload is `{ "path", "sizeBytes" }`. `:finalize` takes an optional `files` list (`path`, `sizeBytes`), which the staged set must then match exactly, and returns `{ "fileCount", "sizeBytes" }`. It refuses (`FAILED_PRECONDITION`) an incomplete set, such as a rendition with a gap in its segments. It gives the lease a fresh term, can be repeated under the same lease, and closes it to further uploads.

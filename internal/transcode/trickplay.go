@@ -86,9 +86,19 @@ func readSheets(dir string, spec *fractalv1.TrickplaySpec, duration time.Duratio
 	return out, nil
 }
 
-// readTrickplay reads the files of the trickplay task a lease holds; nil for
-// any other lease.
-func (w *Workers) readTrickplay(ctx context.Context, workerID, leaseID string) (*trickplayOutput, error) {
+// finalized is the task a lease holds, whose files are in place, if it is of a
+// type.
+type finalized struct {
+	task     *fractalv1.TranscodeTask // its spec
+	location string
+	path     string // below the location
+	dir      string // that on disk
+	duration time.Duration
+}
+
+// finalizedOf is nil for any other lease: completing says what is wrong with
+// it, if anything is.
+func (w *Workers) finalizedOf(ctx context.Context, workerID, leaseID string, typ fractalv1.TranscodeTask_Type) (*finalized, error) {
 	var (
 		kind                   int32
 		spec, output, location string
@@ -97,26 +107,38 @@ func (w *Workers) readTrickplay(ctx context.Context, workerID, leaseID string) (
 	err := w.db.Reader().QueryRowContext(ctx, `SELECT t.type, t.spec, t.output_path, j.storage_location_id, i.duration
 		FROM `+needTables+" WHERE t.lease_id = ? AND t.assigned_worker_id = ? AND t.finalized_lease = t.lease_id", leaseID, workerID).
 		Scan(&kind, &spec, &output, &location, &duration)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && fractalv1.TranscodeTask_Type(kind) != fractalv1.TranscodeTask_TRICKPLAY) {
-		return nil, nil // completing says what is wrong, if anything is
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && fractalv1.TranscodeTask_Type(kind) != typ) {
+		return nil, nil
 	}
 	if err != nil {
 		return nil, apierr.Internal(err)
 	}
-	task := &fractalv1.TranscodeTask{}
-	if err := protoParse(spec, task); err != nil {
+	out := &finalized{
+		task: &fractalv1.TranscodeTask{}, location: location, path: output, duration: time.Duration(duration) * time.Microsecond,
+	}
+	if err := protoParse(spec, out.task); err != nil {
 		return nil, apierr.Internal(err)
 	}
 	root, err := w.jobs.locations.Dir(ctx, location)
 	if err != nil {
 		return nil, err
 	}
-	sets, err := readSheets(filepath.Join(root, filepath.FromSlash(path.Clean(output))), task.TrickplaySpec,
-		time.Duration(duration)*time.Microsecond)
+	out.dir = filepath.Join(root, filepath.FromSlash(path.Clean(output)))
+	return out, nil
+}
+
+// readTrickplay reads the files of the trickplay task a lease holds; nil for
+// any other lease.
+func (w *Workers) readTrickplay(ctx context.Context, workerID, leaseID string) (*trickplayOutput, error) {
+	f, err := w.finalizedOf(ctx, workerID, leaseID, fractalv1.TranscodeTask_TRICKPLAY)
+	if f == nil || err != nil {
+		return nil, err
+	}
+	sets, err := readSheets(f.dir, f.task.TrickplaySpec, f.duration)
 	if err != nil {
 		return nil, apierr.From(err)
 	}
-	return &trickplayOutput{sets: sets, dir: output}, nil
+	return &trickplayOutput{sets: sets, dir: f.path}, nil
 }
 
 // storeTrickplay records the sets the trickplay task of a lease made, and

@@ -115,7 +115,7 @@ func eventually(t *testing.T, within time.Duration, what string, done func() boo
 
 // startWorkerServer runs a server with a storage location and the movies that
 // makeMedia puts in a directory.
-func startWorkerServer(t *testing.T, count int, makeMedia func(dir string)) *workerServer {
+func startWorkerServer(t *testing.T, count int, makeMedia func(dir string), configure ...func(*config.Config)) *workerServer {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -130,6 +130,9 @@ func startWorkerServer(t *testing.T, count int, makeMedia func(dir string)) *wor
 	cfg := config.Config{
 		Listen: "127.0.0.1:0", DataDir: filepath.Join(t.TempDir(), "data"), BrowseRoots: []string{root},
 		FFmpegPath: "ffmpeg", FFprobePath: "ffprobe",
+	}
+	for _, f := range configure {
+		f(&cfg)
 	}
 	url, stop := startServer(t, cfg)
 	t.Cleanup(func() {

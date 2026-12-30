@@ -441,7 +441,7 @@ func (s *Service) Delete(ctx context.Context, id, etag string, validateOnly bool
 					return err
 				}
 				if usage[id].Renditions > 0 || usage[id].UsedBytes > 0 {
-					return violation("STORAGE_LOCATION_IN_USE", id, "the storage location still holds renditions or trickplay")
+					return violation("STORAGE_LOCATION_IN_USE", id, "the storage location still holds renditions or other output")
 				}
 				if usage[id].PendingJobs > 0 {
 					return violation("STORAGE_LOCATION_IN_USE", id, "unfinished transcode jobs are placed on the storage location")

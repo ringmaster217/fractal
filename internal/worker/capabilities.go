@@ -61,9 +61,8 @@ func output(ctx context.Context, program string, args ...string) (string, error)
 
 // DetectOptions says what Detect looks at.
 type DetectOptions struct {
-	Tools     Tools
-	ModelsDir string // holds whisper.cpp models, ggml-{name}.bin
-	Version   string
+	Tools   Tools
+	Version string
 	// VAAPIDevice is the render node tried for VAAPI; "" tries the first.
 	VAAPIDevice string
 }
@@ -88,7 +87,11 @@ func listEncoders(ctx context.Context, ffmpeg string) ([]string, error) {
 func Detect(ctx context.Context, opts DetectOptions) *fractalv1.WorkerCapabilities {
 	c := &fractalv1.WorkerCapabilities{
 		CpuCount: int32(runtime.NumCPU()), MemoryBytes: totalMemory(), Platform: runtime.GOOS + "/" + runtime.GOARCH,
-		WorkerVersion: opts.Version, WhisperModels: models(opts.ModelsDir),
+		WorkerVersion: opts.Version,
+	}
+	// Without the program there is no transcribing, whatever models are there.
+	if _, err := output(ctx, opts.Tools.WhisperCLI, "--help"); err == nil {
+		c.SupportsTranscription, c.WhisperModels = true, models(opts.Tools.ModelsDir)
 	}
 	if out, err := output(ctx, opts.Tools.FFmpeg, "-hide_banner", "-version"); err == nil {
 		if fields := strings.Fields(out); len(fields) > 2 {
@@ -152,7 +155,8 @@ func tryEncode(ctx context.Context, ffmpeg string, hw hardware, encoder string) 
 	return err == nil
 }
 
-// models lists the whisper.cpp models in dir.
+// models lists the whisper.cpp models in dir, a quantized one also under the
+// name of the model it is a smaller copy of.
 func models(dir string) []string {
 	if dir == "" {
 		return nil
@@ -163,10 +167,14 @@ func models(dir string) []string {
 	}
 	var out []string
 	for _, f := range found {
-		out = append(out, strings.TrimSuffix(strings.TrimPrefix(filepath.Base(f), "ggml-"), ".bin"))
+		name := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(f), "ggml-"), ".bin")
+		if strings.HasPrefix(name, "silero-") {
+			continue // voice activity, not speech to text
+		}
+		out = append(out, name, quantized.ReplaceAllString(name, ""))
 	}
 	slices.Sort(out)
-	return out
+	return slices.Compact(out)
 }
 
 // totalMemory reads how much memory the machine has, or 0.
@@ -195,7 +203,7 @@ func Supports(caps *fractalv1.WorkerCapabilities, handlers Handlers) *fractalv1.
 	has := func(t fractalv1.TranscodeTask_Type) bool { return handlers[t] != nil }
 	caps.SupportsRendition = has(fractalv1.TranscodeTask_RENDITION)
 	caps.SupportsAudioRendition = has(fractalv1.TranscodeTask_AUDIO_RENDITION)
-	caps.SupportsTranscription = has(fractalv1.TranscodeTask_TRANSCRIPTION)
+	caps.SupportsTranscription = caps.SupportsTranscription && has(fractalv1.TranscodeTask_TRANSCRIPTION)
 	caps.SupportsTrickplay = has(fractalv1.TranscodeTask_TRICKPLAY)
 	caps.SupportsMarkerDetection = has(fractalv1.TranscodeTask_MARKER_DETECTION)
 	return caps

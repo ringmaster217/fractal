@@ -49,6 +49,14 @@ func fillPlayback(ctx context.Context, q store.Querier, path string, playback ma
 	for id, info := range sets {
 		playback[id].Trickplay = info
 	}
+	transcribed, err := collect(ctx, q, "SELECT item_id FROM transcripts WHERE item_id IN (SELECT value FROM json_each(?))",
+		[]any{jsonList(ids)}, func(sc store.Scanner) (id string, err error) { return id, sc.Scan(&id) })
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range transcribed {
+		playback[id].HasTranscript = true
+	}
 	newest := map[string]int64{}
 	for _, r := range rows {
 		p := playback[r.item]

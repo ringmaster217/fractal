@@ -108,6 +108,7 @@ func Usage(ctx context.Context, q store.Querier) (map[string]storage.Usage, erro
 			FROM transcode_jobs WHERE state IN (1, 2)
 		UNION ALL SELECT storage_location_id, 1, size_bytes, 0, 0 FROM renditions
 		UNION ALL SELECT storage_location_id, 0, size_bytes, 0, 0 FROM trickplay_sets
+		UNION ALL SELECT storage_location_id, 0, size_bytes, 0, 0 FROM transcripts
 		) GROUP BY storage_location_id`)
 	if err != nil {
 		return nil, err
