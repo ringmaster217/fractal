@@ -498,7 +498,9 @@ func (w *Workers) Extend(ctx context.Context, workerID, leaseID string, req *fra
 	var spent bool
 	err = w.withLease(ctx, workerID, leaseID, func(tx *sql.Tx, h held, c *changes) error {
 		var extensions int32
-		if err := tx.QueryRowContext(ctx, "SELECT lease_extensions FROM transcode_tasks WHERE id = ?", h.id).Scan(&extensions); err != nil {
+		var state fractalv1.TranscodeTask_State
+		if err := tx.QueryRowContext(ctx, "SELECT lease_extensions, state FROM transcode_tasks WHERE id = ?", h.id).
+			Scan(&extensions, &state); err != nil {
 			return err
 		}
 		if limit := settings.GetMaxLeaseExtensions(); limit > 0 && extensions >= limit {
@@ -526,9 +528,18 @@ func (w *Workers) Extend(ctx context.Context, workerID, leaseID string, req *fra
 		}
 		if req.Progress != nil {
 			c.quiet = true
-			c.tasks = append(c.tasks, h.id)
-			if err := w.jobs.recompute(ctx, tx, h.job, c); err != nil {
+			// A first report starts the task, which is a change like any
+			// other. Later ones leave the states as they were.
+			derived := &changes{}
+			if err := w.jobs.recompute(ctx, tx, h.job, derived); err != nil {
 				return err
+			}
+			c.items = append(c.items, derived.items...)
+			if state == fractalv1.TranscodeTask_RUNNING {
+				c.progress = append(c.progress, h.id)
+			} else {
+				c.tasks = append(c.tasks, h.id)
+				c.job(h.job, fractalv1.Event_RESOURCE_UPDATED)
 			}
 		}
 		out, err = w.lease(ctx, tx, leaseID)

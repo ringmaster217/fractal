@@ -1,0 +1,113 @@
+<app-dialog-frame title="New transcode job">
+  <form id="new-job-form" class="flex flex-col gap-4" (submit)="queue($event)">
+    @if (error()) {
+      <p class="field-error" role="alert">{{ error() }}</p>
+    }
+    <fieldset class="flex gap-4">
+      <legend class="field-label mb-1.5">What to transcode</legend>
+      @for (option of kinds; track option.id) {
+        <label class="flex items-center gap-2 text-xs">
+          <input
+            type="radio"
+            name="kind"
+            [value]="option.id"
+            [checked]="kind() === option.id"
+            (change)="choose(option.id)"
+          />
+          {{ option.label }}
+        </label>
+      }
+    </fieldset>
+
+    @if (kind() === 'movies') {
+      <label class="field w-60">
+        <span class="field-label">In</span>
+        <select class="input" name="library" (change)="within($any($event.target).value)">
+          <option value="">Every movie library</option>
+          @for (library of libraries(); track library.id) {
+            <option [value]="library.id">{{ library.displayName }}</option>
+          }
+        </select>
+      </label>
+    } @else if (picked(); as item) {
+      <div class="flex items-center gap-2" data-testid="picked">
+        <span class="font-medium">{{ item.title }}</span>
+        <span class="text-muted">{{ item.detail }}</span>
+        <button type="button" class="btn btn-ghost" (click)="unpick()">Change</button>
+      </div>
+    } @else {
+      <div class="flex flex-col gap-1">
+        <label class="field">
+          <span class="field-label">{{ kind() === 'show' ? 'Show' : 'Movie' }}</span>
+          <input
+            class="input"
+            type="search"
+            name="search"
+            autocomplete="off"
+            placeholder="Search by title"
+            (input)="search($any($event.target).value)"
+            (keydown.enter)="$event.preventDefault()"
+          />
+        </label>
+        @if (matches(); as found) {
+          <ul class="max-h-48 overflow-y-auto rounded border border-line" aria-label="Matches">
+            @for (item of found; track item.id) {
+              <li>
+                <button
+                  type="button"
+                  class="flex w-full gap-2 px-3 py-1.5 text-left hover:bg-surface"
+                  (click)="pick(item)"
+                >
+                  <span class="truncate">{{ item.title }}</span>
+                  <span class="text-muted">{{ item.detail }}</span>
+                </button>
+              </li>
+            } @empty {
+              <li class="px-3 py-1.5 text-muted">Nothing found.</li>
+            }
+          </ul>
+        }
+      </div>
+    }
+
+    @if (kind() === 'show' && seasons().length > 1) {
+      <fieldset class="flex flex-wrap gap-x-4 gap-y-1.5">
+        <legend class="field-label mb-1.5">Seasons (none ticked means all)</legend>
+        @for (s of seasons(); track s.id) {
+          <label class="flex items-center gap-2 text-xs">
+            <input
+              type="checkbox"
+              name="season"
+              [checked]="chosenSeasons().includes(s.seasonNumber)"
+              (change)="season(s.seasonNumber, $any($event.target).checked)"
+            />
+            {{ s.seasonNumber ? 'Season ' + s.seasonNumber : 'Specials' }}
+          </label>
+        }
+      </fieldset>
+    }
+
+    <app-transcode-options [many]="kind() !== 'movie'" (changed)="review()" />
+
+    <p class="rounded border border-line bg-surface px-3 py-2" role="status" data-testid="preview">
+      @if (!ready()) {
+        Choose a title to see what would be queued.
+      } @else if (preview(); as p) {
+        {{ p.text }}
+      } @else {
+        Checking what would be queued…
+      }
+    </p>
+  </form>
+  <ng-container actions>
+    <button type="button" class="btn" (click)="ref.close()">Cancel</button>
+    <button
+      type="submit"
+      form="new-job-form"
+      class="btn btn-primary"
+      [disabled]="busy() || !preview() || preview()!.empty"
+    >
+      Queue
+    </button>
+  </ng-container>
+</app-dialog-frame>

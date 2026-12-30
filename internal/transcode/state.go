@@ -18,6 +18,9 @@ type changes struct {
 	tasks   []string
 	deleted []deletedJob
 	items   []string // whose playback information changed
+	// progress lists the tasks that are further along and nothing else, which
+	// is told as a sample and not as a change.
+	progress []string
 
 	workers map[string]fractalv1.Event_Type
 	pools   map[string]fractalv1.Event_Type
@@ -172,6 +175,9 @@ func (j *Jobs) publish(ctx context.Context, c *changes) {
 			ResourceType: "TranscodeTask", ResourceID: id, LibraryID: libraryID, Payload: task,
 		})
 	}
+	for _, id := range c.progress {
+		j.publishProgress(ctx, id)
+	}
 	for id, typ := range c.jobs {
 		var libraryID string
 		if err := j.db.Reader().QueryRowContext(ctx, "SELECT library_id FROM transcode_jobs WHERE id = ?", id).Scan(&libraryID); err != nil {
@@ -186,4 +192,29 @@ func (j *Jobs) publish(ctx context.Context, c *changes) {
 			ResourceType: "TranscodeJob", ResourceID: id, LibraryID: libraryID, Payload: job,
 		})
 	}
+}
+
+// publishProgress tells a job's topic how far one of its tasks has got (spec
+// sections 11.4 and 11.5). The events are coalesced, and lost ones are not
+// sent again.
+func (j *Jobs) publishProgress(ctx context.Context, taskID string) {
+	var jobID, libraryID string
+	var percent int32
+	if err := j.db.Reader().QueryRowContext(ctx,
+		"SELECT t.job_id, j.library_id, j.progress_percent FROM "+taskTables+" WHERE t.id = ?", taskID).
+		Scan(&jobID, &libraryID, &percent); err != nil {
+		return // deleted meanwhile
+	}
+	task, err := readTask(ctx, j.db.Reader(), catalog.Viewer{}, jobID, taskID)
+	if err != nil {
+		return
+	}
+	j.events.Publish(events.Event{
+		Topics: []string{events.TranscodeJobTopic(jobID)}, Type: fractalv1.Event_PROGRESS,
+		ResourceType: "TranscodeTask", ResourceID: taskID, LibraryID: libraryID,
+		Payload: &fractalv1.TaskProgressPayload{
+			JobId: jobID, TaskId: taskID, TaskType: task.Type, State: task.State, WorkerId: task.AssignedWorkerId,
+			Progress: task.Progress, JobProgressPercent: percent,
+		},
+	})
 }

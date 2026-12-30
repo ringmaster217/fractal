@@ -1,5 +1,9 @@
 import { inject, Injectable, signal } from '@angular/core';
 import {
+  ListTranscodeJobsResponseSchema,
+  TranscodeJob_State,
+} from '@gen/fractal/v1/transcode_job_pb';
+import {
   ContinueWatchingItem_Reason,
   ListContinueWatchingResponseSchema,
 } from '@gen/fractal/v1/watch_state_pb';
@@ -30,7 +34,8 @@ export class Counts {
 
   /** Reads those of a section of the panel; failures leave what was there. */
   async load(section: string): Promise<void> {
-    if (!this.auth.can(Permission.LIBRARY_READ)) {
+    const needed = section === 'jobs' ? Permission.TRANSCODE_MANAGE : Permission.LIBRARY_READ;
+    if (!this.auth.can(needed)) {
       return;
     }
     const one = { pageSize: 1 };
@@ -40,7 +45,22 @@ export class Counts {
       total(path, this.catalog.watchStates(filter, '', undefined, 1));
     const added = () => new Date(Date.now() - RECENT_MS).toISOString();
 
+    const jobs = (path: string, state: TranscodeJob_State) =>
+      total(
+        path,
+        this.api.get(ListTranscodeJobsResponseSchema, '/v1/transcodeJobs', {
+          query: { ...one, filter: `state = ${TranscodeJob_State[state]}` },
+        }),
+      );
+
     switch (section) {
+      case 'jobs':
+        await Promise.allSettled([
+          jobs('jobs', TranscodeJob_State.RUNNING),
+          jobs('jobs/queued', TranscodeJob_State.QUEUED),
+          jobs('jobs/failed', TranscodeJob_State.FAILED),
+        ]);
+        break;
       case 'movies':
         await Promise.allSettled([
           total('movies', this.catalog.movies(one)),

@@ -107,6 +107,13 @@ export class Shell {
       untracked(() => void counts.load(section ?? ''));
     });
     effect((onCleanup) => {
+      if (shown() === 'jobs' && this.auth.can(Permission.TRANSCODE_MANAGE)) {
+        onCleanup(
+          untracked(() => events.watch(['transcodeJobs'], { resync: again, event: again })),
+        );
+      }
+    });
+    effect((onCleanup) => {
       const user = this.user();
       if (user && this.auth.can(Permission.LIBRARY_READ)) {
         // A change to a title alters no count; an arrival, a removal or

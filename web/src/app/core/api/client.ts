@@ -24,6 +24,8 @@ export interface RequestOptions {
   token?: string;
   /** Let the request finish though the page is going away. */
   keepalive?: boolean;
+  /** Further headers, such as Range. */
+  headers?: Record<string, string>;
 }
 
 /** A request body and the message type it is encoded as. */
@@ -102,7 +104,7 @@ export class ApiClient {
   ): Promise<Response> {
     const url = withQuery(path, options.query);
     const attempt = async (token: string | null): Promise<Response> => {
-      const headers = new Headers();
+      const headers = new Headers(options.headers);
       if (token) {
         headers.set('Authorization', `Bearer ${token}`);
       }

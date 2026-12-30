@@ -14,7 +14,10 @@ export class Loaded<T> {
   private asked = 0;
 
   /** Reads it. What was there before stays until the answer comes. */
-  async load(read: () => Promise<T>): Promise<void> {
+  async load(
+    read: () => Promise<T>,
+    missing = 'This is no longer in your library.',
+  ): Promise<void> {
     const asked = ++this.asked;
     try {
       const value = await read();
@@ -30,7 +33,7 @@ export class Loaded<T> {
       // A passing failure leaves what was read on screen.
       if (gone || this.value() === null) {
         this.value.set(null);
-        this.error.set(gone ? 'This is no longer in your library.' : errorMessage(error));
+        this.error.set(gone ? missing : errorMessage(error));
       }
     }
   }

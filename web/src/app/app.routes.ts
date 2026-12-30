@@ -10,11 +10,18 @@ const homeList = () => import('./pages/library/home-list').then((m) => m.HomeLis
 const library = () => import('./pages/library/library').then((m) => m.Library);
 
 const search = () => import('./pages/search/search').then((m) => m.Search);
+const jobs = () => import('./pages/jobs/jobs').then((m) => m.Jobs);
 
 /** The pages that exist, by the path the panel lists them at. */
 const BUILT: Record<string, Pick<Route, 'loadComponent' | 'data'>> = {
   '': { loadComponent: home },
   search: { loadComponent: search },
+  ...Object.fromEntries(
+    (['active', 'queued', 'history', 'failed'] as const).map((view) => [
+      view === 'active' ? 'jobs' : `jobs/${view}`,
+      { loadComponent: jobs, data: { view } },
+    ]),
+  ),
   ...Object.fromEntries(
     (['continue', 'next-up', 'recent', 'favorites'] as const).map((view) => [
       `home/${view}`,
@@ -70,6 +77,14 @@ const titles: Route[] = [
   },
 ].map((route) => ({ ...route, canActivate: [permitted(Permission.LIBRARY_READ)] }));
 
+/** The page of one transcode job: after the panel's pages, which share its prefix. */
+const job: Route = {
+  path: 'jobs/:job',
+  title: 'Job',
+  canActivate: [permitted(Permission.TRANSCODE_MANAGE)],
+  loadComponent: () => import('./pages/jobs/job-page').then((m) => m.JobPage),
+};
+
 /** Set by the build: false in production, where the page is left out. */
 declare const ngDevMode: unknown;
 
@@ -104,6 +119,7 @@ export const routes: Routes = [
     children: [
       ...pages,
       ...titles,
+      job,
       ...development,
       { path: 'admin', redirectTo: 'admin/libraries', pathMatch: 'full' },
       { path: '**', redirectTo: '' },

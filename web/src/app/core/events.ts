@@ -211,8 +211,11 @@ export class Events {
         this.resync();
         return;
     }
+    // An event comes once, under the most particular of the topics subscribed
+    // to that it belongs to: a watcher of "transcodeJobs" also gets what came
+    // as "transcodeJobs/{id}" because someone else watches that job.
     for (const watcher of this.watchers) {
-      if (watcher.topics.includes(event.topic)) {
+      if (watcher.topics.some((t) => event.topic === t || event.topic.startsWith(`${t}/`))) {
         watcher.sink.event(event);
       }
     }

@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -394,5 +395,45 @@ func TestLeaseLongPoll(t *testing.T) {
 		}
 	case <-time.After(4 * time.Second):
 		t.Fatal("the request was not woken")
+	}
+}
+
+// Progress is a sample on the job's own topic: it starts the task once, as a
+// change, and is not one after that.
+func TestTaskProgressEvents(t *testing.T) {
+	e := newLeaseEnv(t)
+	job := e.queue("Arrival (2016).mkv", "")
+	w := e.agent("box", software)
+	srv := httptest.NewServer(e.h)
+	defer srv.Close()
+	states, _ := subscribe(t, srv, "topics=transcodeTasks", e.token)
+	states.expect("ACK", "")
+	one, _ := subscribe(t, srv, "topics=transcodeJobs/"+job.Id, e.token)
+	one.expect("ACK", "")
+
+	l := e.leaseTask(w, `{}`)[0]
+	states.expect("RESOURCE_UPDATED", "transcodeTasks")
+	one.expect("RESOURCE_UPDATED", "") // the task
+	one.expect("RESOURCE_UPDATED", "") // the job
+	e.status(e.post(leasePath(l, "extend"), w.WorkerToken, `{"progress":{"percent":10}}`), 200)
+	if f := states.expect("RESOURCE_UPDATED", "transcodeTasks"); f.Payload["state"] != "RUNNING" {
+		t.Errorf("started: %v", f.Payload)
+	}
+	one.expect("RESOURCE_UPDATED", "")
+	one.expect("RESOURCE_UPDATED", "")
+
+	e.status(e.post(leasePath(l, "extend"), w.WorkerToken, `{"progress":{"percent":60,"speedFactor":2}}`), 200)
+	f := one.expect("PROGRESS", "transcodeJobs/"+job.Id)
+	progress, _ := f.Payload["progress"].(map[string]any)
+	if f.ResourceType != "TranscodeTask" || f.ResourceID != l.TaskId || f.Payload["jobId"] != job.Id ||
+		f.Payload["state"] != "RUNNING" || f.Payload["workerId"] != w.Worker.Id || progress["percent"] != float64(60) ||
+		f.Payload["jobProgressPercent"] == float64(0) {
+		t.Errorf("progress: %+v", f)
+	}
+	// Nothing of it reached the topic for changes of state: the next thing
+	// there is the cancellation.
+	e.status(e.post("/v1/transcodeJobs/"+job.Id+":cancel", e.token, ""), 200)
+	if f := states.expect("RESOURCE_UPDATED", "transcodeTasks"); f.Payload["state"] != "CANCELLED" {
+		t.Errorf("after progress: %v", f.Payload)
 	}
 }

@@ -1,0 +1,107 @@
+@if (data.error()) {
+  <div class="p-5" role="alert">
+    <p class="field-error">{{ data.error() }}</p>
+    <a class="btn mt-2" routerLink="/jobs">Back to jobs</a>
+  </div>
+} @else if (data.value(); as job) {
+  <div class="flex flex-col gap-5 p-5">
+    <div class="flex flex-wrap items-center gap-3">
+      <div class="min-w-0 flex-1">
+        <h1 class="truncate text-base font-semibold">
+          <a class="rounded hover:text-accent-fg" [routerLink]="link(job)">{{ title(job) }}</a>
+        </h1>
+        <p class="text-[11px] text-muted">
+          Transcode job
+          @if (job.sourceSummary; as source) {
+            · source {{ bytes(source.sourceSizeBytes) }}
+          }
+          @if (job.estimatedOutputBytes) {
+            · estimated output {{ bytes(job.estimatedOutputBytes) }}
+          }
+        </p>
+      </div>
+      <app-state-tag [state]="state(job)" />
+      @if (job.state === State.QUEUED) {
+        <label class="flex items-center gap-2 text-xs">
+          Priority
+          <select
+            class="input w-28"
+            name="priority"
+            (change)="prioritise(job, +$any($event.target).value)"
+          >
+            @for (p of priorities(); track p.value) {
+              <option [value]="p.value" [selected]="p.value === job.priority">{{ p.label }}</option>
+            }
+          </select>
+        </label>
+      }
+      @if (unfinished()) {
+        <button type="button" class="btn" (click)="act(job, 'cancel')">Cancel job</button>
+      }
+      @if (job.state === State.FAILED || job.state === State.CANCELLED) {
+        <button type="button" class="btn btn-primary" (click)="act(job, 'retry')">Retry</button>
+      }
+      <button type="button" class="btn btn-danger" (click)="act(job, 'remove')">Delete</button>
+    </div>
+
+    <div class="flex items-center gap-3">
+      <app-progress
+        class="max-w-md flex-1"
+        [value]="job.progressPercent"
+        [label]="'Progress of ' + title(job)"
+      />
+      <span class="text-xs tabular-nums">{{ job.progressPercent }}%</span>
+    </div>
+
+    @if (job.error) {
+      <p class="field-error" role="alert">{{ job.error.message }}</p>
+    }
+
+    <dl class="flex flex-wrap gap-x-8 gap-y-2 text-xs">
+      @for (time of times(); track time.label) {
+        <div>
+          <dt class="text-muted">{{ time.label }}</dt>
+          <dd>{{ time.at | date: 'medium' }}</dd>
+        </div>
+      }
+      @if (ran(job)) {
+        <div>
+          <dt class="text-muted">Took</dt>
+          <dd>{{ ran(job) }}</dd>
+        </div>
+      }
+      @if (job.state !== State.QUEUED) {
+        <div>
+          <dt class="text-muted">Priority</dt>
+          <dd>{{ job.priority }}</dd>
+        </div>
+      }
+      @if (job.pinnedWorkerId) {
+        <div>
+          <dt class="text-muted">Worker</dt>
+          <dd>
+            {{ workers.of(job.pinnedWorkerId) }}
+            @if (!job.pinnedWorkerOnline && unfinished()) {
+              <span class="text-warn">(offline: the job waits for it)</span>
+            }
+          </dd>
+        </div>
+      }
+    </dl>
+
+    <section class="card">
+      <h2 class="border-b border-line px-4 py-2 text-xs font-semibold">Tasks</h2>
+      @if (tasks.error()) {
+        <p class="field-error p-4" role="alert">{{ tasks.error() }}</p>
+      } @else if (tasks.list(); as all) {
+        <div class="overflow-x-auto">
+          <app-task-table [tasks]="all" [actions]="actions" [workers]="workers" />
+        </div>
+      } @else {
+        <p class="p-4 text-muted" role="status">Loading…</p>
+      }
+    </section>
+  </div>
+} @else {
+  <p class="p-5 text-muted" role="status">Loading…</p>
+}
