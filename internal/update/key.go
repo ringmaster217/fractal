@@ -12,7 +12,7 @@ var (
 	// publicKey is the Ed25519 key that releases are signed with, in base64.
 	// "go run ./internal/update/sign -generate" makes a pair. While it is empty
 	// nothing is installed; new releases are only reported.
-	publicKey = ""
+	publicKey = "CljQSpMF6vgY/21Yo6+RfPrNR1OatcsV8gtb5nCvw44="
 	// packaging is "container" in the container image.
 	packaging = ""
 )
