@@ -44,6 +44,8 @@ export async function startServer(dir: string, env: Record<string, string>): Pro
       ...Object.fromEntries(own),
       FRACTAL_LISTEN: `127.0.0.1:${port}`,
       FRACTAL_DATA_DIR: join(dir, 'data'),
+      // A build of a tagged commit checks for updates: not against GitHub here.
+      FRACTAL_UPDATE_URL: 'http://127.0.0.1:1',
       ...env,
     },
   });

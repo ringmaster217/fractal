@@ -24,6 +24,91 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: make check
 
+  # The release has Windows binaries: check that one starts, without the web
+  # app, and the code that only Windows builds.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - run: go test ./internal/fsaccess ./internal/store -run '^(TestDiskUsage|TestURIPath)$'
+        shell: bash
+      - run: go test ./internal/update
+      - name: Start the server
+        shell: bash
+        run: |
+          go build -o fractal.exe ./cmd/fractal
+          ./fractal.exe serve --listen 127.0.0.1:8080 > server.log 2>&1 &
+          trap 'kill $!' EXIT
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/readyz ||
+            { cat server.log; exit 1; }
+          test -f "$LOCALAPPDATA/fractal/fractal.db"
+      # The runner is elevated, as installing needs.
+      - run: go test ./internal/sysservice
+      - name: Run the server and a worker as services
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $url = 'http://127.0.0.1:8090'
+          $serverLog = "$env:ProgramData\fractal\logs\fractal.log"
+          $workerLog = "$env:ProgramData\fractal-worker\logs\fractal-worker.log"
+          function Wait-Ready { curl.exe -fsS --retry 30 --retry-delay 1 --retry-all-errors "$url/readyz" }
+          function Wait-Log($path, $text) {
+            foreach ($i in 1..30) {
+              if (Select-String -Quiet -SimpleMatch $text $path) { return }
+              Start-Sleep 1
+            }
+            throw "$path never said $text"
+          }
+
+          .\fractal.exe service install serve --listen 127.0.0.1:8090
+          .\fractal.exe service start serve
+          Wait-Ready
+
+          $body = @{ username = 'ci'; password = 'correct horse battery staple'; serverName = 'CI' } | ConvertTo-Json
+          $auth = Invoke-RestMethod -Method Post -Uri "$url/v1/auth:setup" -ContentType application/json -Body $body
+          $worker = Invoke-RestMethod -Method Post -Uri "$url/v1/workers?id=w_ci" -ContentType application/json `
+            -Headers @{ Authorization = "Bearer $($auth.accessToken)" } -Body '{"workerClass":"PERSISTENT"}'
+          .\fractal.exe service install worker --server $url --token $worker.registrationToken
+          .\fractal.exe service start worker
+          Wait-Log $workerLog 'msg=registered'
+
+          # A service that dies is started again.
+          Stop-Process -Force -Id (Get-CimInstance Win32_Service -Filter "Name='fractal'").ProcessId
+          Start-Sleep 2
+          Wait-Ready
+
+          .\fractal.exe service stop worker
+          .\fractal.exe service stop serve
+          Wait-Log $workerLog 'msg="worker stopped"'
+          Wait-Log $serverLog 'msg=stopped'
+          .\fractal.exe service uninstall worker
+          .\fractal.exe service uninstall serve
+      - name: Show the service logs
+        if: failure()
+        shell: pwsh
+        run: Get-Content "$env:ProgramData\fractal*\logs\*.log" -ErrorAction SilentlyContinue
+
+  # Install the server and a worker as systemd services.
+  service:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - run: go build -o fractal ./cmd/fractal
+      - name: Run the server and a worker as services
+        run: ./.github/scripts/service-test.sh ./fractal
+      - name: Show the service logs
+        if: failure()
+        run: sudo journalctl -u fractal -u fractal-worker --no-pager
+
   e2e:
     runs-on: ubuntu-latest
     steps:

@@ -59,6 +59,7 @@ var examples = map[string][]func() proto.Message{
 	"### 7.5 Hardware acceleration":       {of[fractalv1.TranscodeCapabilities]()},
 	"### 7.10 Backup, export, and import": {of[fractalv1.Import]()},
 	"### 7.11 Health and readiness":       {of[fractalv1.Readiness]()},
+	"### 7.12 Software updates":           {of[fractalv1.SoftwareUpdate]()},
 	"### 8.5 Queueing": {
 		of[fractalv1.CreateTranscodeJobRequest](), of[fractalv1.TranscodeJob](),
 		of[fractalv1.CreateTranscodeJobRequest](),

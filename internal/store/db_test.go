@@ -287,3 +287,11 @@ func TestViolations(t *testing.T) {
 		t.Error("matched an unrelated error")
 	}
 }
+
+func TestURIPath(t *testing.T) {
+	for in, want := range map[string]string{"/data/f.db": "/data/f.db", "C:/data/f.db": "/C:/data/f.db"} {
+		if got := uriPath(in); got != want {
+			t.Errorf("uriPath(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 
 	"modernc.org/sqlite"
@@ -49,6 +50,16 @@ type Querier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
+// uriPath is the path of the file URI for an absolute path. C:\x has to be
+// written file:///C:/x, or SQLite reads the drive as a host.
+func uriPath(path string) string {
+	path = filepath.ToSlash(path)
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	return path
+}
+
 // Open opens the database file at path, creating it if there is none. It does
 // not migrate it.
 func Open(ctx context.Context, path string) (*DB, error) {
@@ -79,7 +90,7 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	migrateParams := url.Values{"_pragma": with("foreign_keys(0)"), "_txlock": {"immediate"}}
 	// The path is escaped, so that "?", "#" and "%" in it are not syntax.
 	dsn := func(params url.Values) string {
-		u := url.URL{Scheme: "file", Path: path, RawQuery: params.Encode()}
+		u := url.URL{Scheme: "file", Path: uriPath(path), RawQuery: params.Encode()}
 		return u.String()
 	}
 
@@ -113,6 +124,24 @@ func Open(ctx context.Context, path string) (*DB, error) {
 // Close closes the database.
 func (db *DB) Close() error {
 	return errors.Join(db.read.Close(), db.write.Close())
+}
+
+// Backup writes a compact copy of the database to path, which must not exist.
+// It can be taken while the database is in use. The copy holds what the
+// database holds, password hashes too, and only the owner can read it.
+func (db *DB) Backup(ctx context.Context, path string) error {
+	// SQLite fills an empty file, and keeps its mode.
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if _, err := db.write.ExecContext(ctx, "VACUUM INTO ?", path); err != nil {
+		return errors.Join(err, os.Remove(path))
+	}
+	return nil
 }
 
 // Ping checks that the database can be read.

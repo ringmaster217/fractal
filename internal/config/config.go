@@ -30,6 +30,8 @@ type Config struct {
 	ModelsDir      string // whisper.cpp models of the built-in worker; absolute
 	TMDBURL        string // "" = themoviedb.org's API
 	TMDBImageURL   string // "" = themoviedb.org's pictures
+	UpdateURL      string // of the releases; "" = Fractal's on GitHub
+	AutoUpdate     bool   // false never installs unasked, whatever the settings say
 	// The limits of the event WebSocket (spec 11.7).
 	EventConnections        int
 	EventConnectionsPerUser int
@@ -53,6 +55,7 @@ func Parse(args []string, lookupEnv func(string) (string, bool), out io.Writer) 
 		LogLevel:       slog.LevelInfo,
 		LogFormat:      "text",
 
+		AutoUpdate:              true,
 		EventConnections:        200,
 		EventConnectionsPerUser: 10,
 	}
@@ -66,7 +69,7 @@ func Parse(args []string, lookupEnv func(string) (string, bool), out io.Writer) 
 		fs.Var(value, name, fmt.Sprintf("%s (env %s)", usage, envName(name)))
 	}
 	define("listen", "`address` to listen on", &stringValue{&cfg.Listen, checkListen})
-	define("data-dir", "`directory` for the database and other server data (default $XDG_DATA_HOME/fractal or ~/.local/share/fractal)",
+	define("data-dir", "`directory` for the database and other server data (default $XDG_DATA_HOME/fractal or ~/.local/share/fractal; %LOCALAPPDATA%\\fractal on Windows)",
 		&stringValue{&cfg.DataDir, checkNotEmpty})
 	define("browse-roots", fmt.Sprintf("`directories` clients may browse, separated by %q; none if unset", filepath.ListSeparator),
 		&listValue[string]{&cfg.BrowseRoots, filepath.SplitList, parseBrowseRoot})
@@ -84,6 +87,10 @@ func Parse(args []string, lookupEnv func(string) (string, bool), out io.Writer) 
 		&stringValue{&cfg.TMDBURL, checkHTTPURL})
 	define("tmdb-image-url", "`URL` that TMDB's picture paths are under (default themoviedb.org's)",
 		&stringValue{&cfg.TMDBImageURL, checkHTTPURL})
+	fs.BoolVar(&cfg.AutoUpdate, "auto-update", cfg.AutoUpdate,
+		"install new releases as the settings say; false only reports them (env "+envName("auto-update")+")")
+	define("update-url", "`URL` of the releases to update from, for a mirror or a test (default Fractal's on GitHub)",
+		&stringValue{&cfg.UpdateURL, checkHTTPURL})
 	define("event-connections", "most `number` of event WebSockets at once", &countValue{&cfg.EventConnections})
 	define("event-connections-per-user", "most `number` of event WebSockets of one user", &countValue{&cfg.EventConnectionsPerUser})
 	define("log-level", "minimum `level` to log: debug, info, warn or error", &levelValue{&cfg.LogLevel})
@@ -153,6 +160,10 @@ func envName(flagName string) string {
 func defaultDataDir(lookupEnv func(string) (string, bool)) (string, error) {
 	// The XDG specification says to ignore relative paths.
 	if dir, _ := lookupEnv("XDG_DATA_HOME"); filepath.IsAbs(dir) {
+		return filepath.Join(dir, "fractal"), nil
+	}
+	// Set on Windows, where HOME usually is not.
+	if dir, _ := lookupEnv("LOCALAPPDATA"); filepath.IsAbs(dir) {
 		return filepath.Join(dir, "fractal"), nil
 	}
 	if home, _ := lookupEnv("HOME"); home != "" {

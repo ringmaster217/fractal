@@ -94,6 +94,23 @@ export const TABS: SettingsTab[] = [
           { path: 'tmdbApiKey', label: 'TMDB API key', kind: 'secret' },
         ],
       },
+      {
+        title: 'Updates',
+        fields: [
+          {
+            path: 'updates.installAutomatically',
+            label: 'Install new versions automatically',
+            kind: 'bool',
+            hint: 'Once nothing is being watched or scanned. Workers follow the server.',
+          },
+          {
+            path: 'updates.checkInterval',
+            label: 'Check for new versions every',
+            kind: 'duration',
+            hint: '1h to 168h. 0s never checks.',
+          },
+        ],
+      },
     ],
   },
   {

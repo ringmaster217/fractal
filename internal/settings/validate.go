@@ -106,7 +106,7 @@ func validate(s, old *fractalv1.Settings) error {
 	for _, f := range []func(*checker, *fractalv1.Settings){
 		validateTranscoding, validatePlayback, validateTrickplay, validateMarkers, validateSearch,
 		validateTranscription, validateSubtitles, validateWorkers, validateScanning, validateImageCache,
-		validateAuth,
+		validateAuth, validateUpdates,
 	} {
 		f(c, s)
 		if c.err != nil {
@@ -285,6 +285,13 @@ func validateScanning(c *checker, s *fractalv1.Settings) {
 	for _, p := range sc.IgnoredPatterns {
 		c.ok(len(p) >= 1 && len(p) <= 255 && utf8.ValidString(p) && !strings.ContainsRune(p, 0),
 			"scanning.ignoredPatterns", "each pattern must be 1 to 255 bytes of text without NUL")
+	}
+}
+
+func validateUpdates(c *checker, s *fractalv1.Settings) {
+	// 0 means never check.
+	if d := s.Updates.CheckInterval; d.AsDuration() != 0 || (d != nil && !d.IsValid()) {
+		c.durIn("updates.checkInterval", d, time.Hour, 7*day)
 	}
 }
 

@@ -1,4 +1,4 @@
-//go:build !(linux || darwin || freebsd || dragonfly)
+//go:build !(linux || darwin || freebsd || dragonfly || windows)
 
 package fsaccess
 

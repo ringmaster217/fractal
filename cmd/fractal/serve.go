@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -33,9 +34,17 @@ import (
 	"github.com/ringmaster217/fractal/internal/subtitles"
 	"github.com/ringmaster217/fractal/internal/transcode"
 	"github.com/ringmaster217/fractal/internal/transfer"
+	"github.com/ringmaster217/fractal/internal/update"
 	"github.com/ringmaster217/fractal/internal/webui"
 	"github.com/ringmaster217/fractal/internal/worker"
 )
+
+// errRestart is what serve returns when a newer release has taken the
+// program's place, and it has shut down to be started again.
+var errRestart = errors.New("restarting to update")
+
+// backupsKept is how many copies of the database from before an update are kept.
+const backupsKept = 2
 
 // shutdownGrace is how long requests in flight may take to finish on shutdown.
 const shutdownGrace = 15 * time.Second
@@ -162,6 +171,34 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 		Profiles: profiles, Workers: workers, Subtitles: subs, Log: log,
 	})
 
+	updates := update.New(update.Options{
+		Version:  version,
+		Binary:   executable,
+		Releases: &update.Releases{URL: cfg.UpdateURL, UserAgent: "fractal/" + version},
+		Automatic: func() bool {
+			return cfg.AutoUpdate && cfgSvc.Current().GetUpdates().GetInstallAutomatically()
+		},
+		Interval: func() time.Duration {
+			return cfgSvc.Current().GetUpdates().GetCheckInterval().AsDuration()
+		},
+		// Transcodes of the built-in worker go back to the queue, and remote
+		// workers carry on through a restart, so neither is waited for.
+		Idle: func(ctx context.Context) (bool, error) {
+			watching, err := playback.ActiveCount(ctx)
+			return err == nil && watching == 0 && ops.Active() == 0, err
+		},
+		// Migrations only go forward: this is the way back.
+		Prepare: func(ctx context.Context, _ string) error {
+			return backupDatabase(ctx, db, cfg.DataDir, log)
+		},
+		Log: log,
+	})
+	cfgSvc.OnChange(func(c settings.Change) {
+		if c.Touches("updates") {
+			updates.Changed()
+		}
+	})
+
 	// No read or write timeout: media uploads and downloads can take a long
 	// time.
 	srv := &http.Server{
@@ -188,6 +225,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			Storage:        locations,
 			Transfer:       archives,
 			Filesystem:     fsys,
+			Updates:        updates,
 			Version:        version,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -215,7 +253,8 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 
 	// The server listens while it migrates, so that probes see a 503 rather
 	// than a refused connection. A failed migration shuts it down.
-	ctx, cancel := context.WithCancel(ctx)
+	ctx, cancelCause := context.WithCancelCause(ctx)
+	cancel := func() { cancelCause(nil) }
 	defer cancel()
 	var migrateErr error
 	var wg sync.WaitGroup
@@ -262,6 +301,11 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 			wg.Go(func() { archives.Run(ctx) })
 			wg.Go(func() { workers.Run(ctx) })
 			wg.Go(func() {
+				if updates.Run(ctx) {
+					cancelCause(errRestart)
+				}
+			})
+			wg.Go(func() {
 				worker.RunBuiltin(ctx, worker.BuiltinOptions{
 					Workers: workers, Settings: cfgSvc, Handlers: handlers(), Log: log.With("worker", "built-in"),
 					Detect: worker.DetectOptions{
@@ -288,7 +332,36 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 	if err := ops.Close(closeCtx); err != nil {
 		log.Warn("stopping operations", "error", err)
 	}
+	if errors.Is(context.Cause(ctx), errRestart) && migrateErr == nil && err == nil {
+		return errRestart
+	}
 	return errors.Join(migrateErr, err)
+}
+
+// backupDatabase copies the database into <dataDir>/backups, named for the
+// version that wrote it, and removes all but the newest copies.
+func backupDatabase(ctx context.Context, db *store.DB, dataDir string, log *slog.Logger) error {
+	dir := filepath.Join(dataDir, "backups")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	// The time first, so that the names sort by age.
+	path := filepath.Join(dir, fmt.Sprintf("fractal-%s-%s.db", time.Now().UTC().Format("20060102T150405.000"), version))
+	if err := db.Backup(ctx, path); err != nil {
+		return fmt.Errorf("backing up the database: %w", err)
+	}
+	log.Info("database backed up", "path", path)
+	copies, err := filepath.Glob(filepath.Join(dir, "fractal-*.db"))
+	if err != nil {
+		return err
+	}
+	slices.Sort(copies)
+	for _, old := range copies[:max(len(copies)-backupsKept, 0)] {
+		if err := os.Remove(old); err != nil {
+			log.Warn("removing an old backup", "error", err)
+		}
+	}
+	return nil
 }
 
 // checkSettings validates what the settings refer to in other tables.

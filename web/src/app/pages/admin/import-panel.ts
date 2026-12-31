@@ -26,6 +26,11 @@ type Source = 'file' | 'url';
 
 /** A path on the server as the file URI that names it. */
 function fileUri(path: string): string {
+  // A Windows path, C:\x or \\server\x, is written with slashes after one more.
+  if (/^([A-Za-z]:|\\\\)/.test(path)) {
+    path = path.replaceAll('\\', '/');
+    path = path.startsWith('/') ? path : `/${path}`;
+  }
   return `file://${path.split('/').map(encodeURIComponent).join('/')}`;
 }
 

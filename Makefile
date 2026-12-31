@@ -51,20 +51,22 @@ build: web
 	CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/fractal ./cmd/fractal
 
 # The archives of a release, and their checksums, in dist/.
-RELEASE_PLATFORMS := linux/amd64 linux/arm64
+RELEASE_PLATFORMS := linux/amd64 linux/arm64 windows/amd64 windows/arm64
 
 release: web
 	rm -rf dist
 	mkdir -p dist
 	set -e; for platform in $(RELEASE_PLATFORMS); do \
 		os=$${platform%/*}; arch=$${platform#*/}; name=fractal-$(VERSION)-$$os-$$arch; \
+		exe=fractal; if [ $$os = windows ]; then exe=fractal.exe; fi; \
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath \
-			-ldflags "-s -w -X main.version=$(VERSION)" -o dist/$$name/fractal ./cmd/fractal; \
+			-ldflags "-s -w -X main.version=$(VERSION)" -o dist/$$name/$$exe ./cmd/fractal; \
 		cp README.md dist/$$name/; \
-		tar -C dist -czf dist/$$name.tar.gz $$name; \
+		if [ $$os = windows ]; then (cd dist && python3 -I -m zipfile -c $$name.zip $$name); \
+		else tar -C dist -czf dist/$$name.tar.gz $$name; fi; \
 		rm -r dist/$$name; \
 	done
-	cd dist && sha256sum *.tar.gz > SHA256SUMS
+	cd dist && sha256sum *.tar.gz *.zip > SHA256SUMS
 
 dash-schema: $(DASH_SCHEMA)
 

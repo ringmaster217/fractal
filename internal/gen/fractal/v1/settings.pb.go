@@ -279,20 +279,21 @@ type Settings struct {
 	TmdbApiKey    string `protobuf:"bytes,4,opt,name=tmdb_api_key,json=tmdbApiKey,proto3" json:"tmdb_api_key,omitempty"`
 	TmdbApiKeySet bool   `protobuf:"varint,5,opt,name=tmdb_api_key_set,json=tmdbApiKeySet,proto3" json:"tmdb_api_key_set,omitempty"`
 	// "…" and the last 4 characters of a key of 12 or more characters; otherwise "".
-	TmdbApiKeyHint string                 `protobuf:"bytes,6,opt,name=tmdb_api_key_hint,json=tmdbApiKeyHint,proto3" json:"tmdb_api_key_hint,omitempty"`
-	Transcoding    *TranscodingSettings   `protobuf:"bytes,7,opt,name=transcoding,proto3" json:"transcoding,omitempty"`
-	Transcription  *TranscriptionSettings `protobuf:"bytes,8,opt,name=transcription,proto3" json:"transcription,omitempty"`
-	Subtitles      *SubtitleSettings      `protobuf:"bytes,9,opt,name=subtitles,proto3" json:"subtitles,omitempty"`
-	Scanning       *ScanSettings          `protobuf:"bytes,10,opt,name=scanning,proto3" json:"scanning,omitempty"`
-	ImageCache     *ImageCacheSettings    `protobuf:"bytes,11,opt,name=image_cache,json=imageCache,proto3" json:"image_cache,omitempty"`
-	Auth           *AuthSettings          `protobuf:"bytes,12,opt,name=auth,proto3" json:"auth,omitempty"`
-	Workers        *WorkerSettings        `protobuf:"bytes,13,opt,name=workers,proto3" json:"workers,omitempty"`
-	Playback       *PlaybackSettings      `protobuf:"bytes,16,opt,name=playback,proto3" json:"playback,omitempty"`
-	Trickplay      *TrickplaySettings     `protobuf:"bytes,17,opt,name=trickplay,proto3" json:"trickplay,omitempty"`
-	Markers        *MarkerSettings        `protobuf:"bytes,18,opt,name=markers,proto3" json:"markers,omitempty"`
-	Search         *SearchSettings        `protobuf:"bytes,19,opt,name=search,proto3" json:"search,omitempty"`
-	UpdateTime     *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
-	Etag           string                 `protobuf:"bytes,15,opt,name=etag,proto3" json:"etag,omitempty"`
+	TmdbApiKeyHint string                  `protobuf:"bytes,6,opt,name=tmdb_api_key_hint,json=tmdbApiKeyHint,proto3" json:"tmdb_api_key_hint,omitempty"`
+	Transcoding    *TranscodingSettings    `protobuf:"bytes,7,opt,name=transcoding,proto3" json:"transcoding,omitempty"`
+	Transcription  *TranscriptionSettings  `protobuf:"bytes,8,opt,name=transcription,proto3" json:"transcription,omitempty"`
+	Subtitles      *SubtitleSettings       `protobuf:"bytes,9,opt,name=subtitles,proto3" json:"subtitles,omitempty"`
+	Scanning       *ScanSettings           `protobuf:"bytes,10,opt,name=scanning,proto3" json:"scanning,omitempty"`
+	ImageCache     *ImageCacheSettings     `protobuf:"bytes,11,opt,name=image_cache,json=imageCache,proto3" json:"image_cache,omitempty"`
+	Auth           *AuthSettings           `protobuf:"bytes,12,opt,name=auth,proto3" json:"auth,omitempty"`
+	Workers        *WorkerSettings         `protobuf:"bytes,13,opt,name=workers,proto3" json:"workers,omitempty"`
+	Playback       *PlaybackSettings       `protobuf:"bytes,16,opt,name=playback,proto3" json:"playback,omitempty"`
+	Trickplay      *TrickplaySettings      `protobuf:"bytes,17,opt,name=trickplay,proto3" json:"trickplay,omitempty"`
+	Markers        *MarkerSettings         `protobuf:"bytes,18,opt,name=markers,proto3" json:"markers,omitempty"`
+	Search         *SearchSettings         `protobuf:"bytes,19,opt,name=search,proto3" json:"search,omitempty"`
+	Updates        *SoftwareUpdateSettings `protobuf:"bytes,20,opt,name=updates,proto3" json:"updates,omitempty"`
+	UpdateTime     *timestamppb.Timestamp  `protobuf:"bytes,14,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	Etag           string                  `protobuf:"bytes,15,opt,name=etag,proto3" json:"etag,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -442,6 +443,13 @@ func (x *Settings) GetMarkers() *MarkerSettings {
 func (x *Settings) GetSearch() *SearchSettings {
 	if x != nil {
 		return x.Search
+	}
+	return nil
+}
+
+func (x *Settings) GetUpdates() *SoftwareUpdateSettings {
+	if x != nil {
+		return x.Updates
 	}
 	return nil
 }
@@ -1527,6 +1535,60 @@ func (x *AuthSettings) GetAllowApiKeys() bool {
 	return false
 }
 
+// How the server keeps itself current (§7.12).
+type SoftwareUpdateSettings struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Install a newer release once the server is idle; default true.
+	InstallAutomatically bool                 `protobuf:"varint,1,opt,name=install_automatically,json=installAutomatically,proto3" json:"install_automatically,omitempty"`
+	CheckInterval        *durationpb.Duration `protobuf:"bytes,2,opt,name=check_interval,json=checkInterval,proto3" json:"check_interval,omitempty"` // 0 = never check; default 6h
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *SoftwareUpdateSettings) Reset() {
+	*x = SoftwareUpdateSettings{}
+	mi := &file_fractal_v1_settings_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SoftwareUpdateSettings) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SoftwareUpdateSettings) ProtoMessage() {}
+
+func (x *SoftwareUpdateSettings) ProtoReflect() protoreflect.Message {
+	mi := &file_fractal_v1_settings_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SoftwareUpdateSettings.ProtoReflect.Descriptor instead.
+func (*SoftwareUpdateSettings) Descriptor() ([]byte, []int) {
+	return file_fractal_v1_settings_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *SoftwareUpdateSettings) GetInstallAutomatically() bool {
+	if x != nil {
+		return x.InstallAutomatically
+	}
+	return false
+}
+
+func (x *SoftwareUpdateSettings) GetCheckInterval() *durationpb.Duration {
+	if x != nil {
+		return x.CheckInterval
+	}
+	return nil
+}
+
 // UpdateSettings (#23): PATCH /v1/settings, body: settings. Returns Settings.
 type UpdateSettingsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1539,7 +1601,7 @@ type UpdateSettingsRequest struct {
 
 func (x *UpdateSettingsRequest) Reset() {
 	*x = UpdateSettingsRequest{}
-	mi := &file_fractal_v1_settings_proto_msgTypes[12]
+	mi := &file_fractal_v1_settings_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1551,7 +1613,7 @@ func (x *UpdateSettingsRequest) String() string {
 func (*UpdateSettingsRequest) ProtoMessage() {}
 
 func (x *UpdateSettingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fractal_v1_settings_proto_msgTypes[12]
+	mi := &file_fractal_v1_settings_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1564,7 +1626,7 @@ func (x *UpdateSettingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSettingsRequest.ProtoReflect.Descriptor instead.
 func (*UpdateSettingsRequest) Descriptor() ([]byte, []int) {
-	return file_fractal_v1_settings_proto_rawDescGZIP(), []int{12}
+	return file_fractal_v1_settings_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *UpdateSettingsRequest) GetSettings() *Settings {
@@ -1593,7 +1655,7 @@ var File_fractal_v1_settings_proto protoreflect.FileDescriptor
 const file_fractal_v1_settings_proto_rawDesc = "" +
 	"\n" +
 	"\x19fractal/v1/settings.proto\x12\n" +
-	"fractal.v1\x1a\x19fractal/v1/encoding.proto\x1a\x16fractal/v1/image.proto\x1a\x17fractal/v1/marker.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1egoogle/protobuf/duration.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xea\a\n" +
+	"fractal.v1\x1a\x19fractal/v1/encoding.proto\x1a\x16fractal/v1/image.proto\x1a\x17fractal/v1/marker.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1egoogle/protobuf/duration.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa8\b\n" +
 	"\bSettings\x12\x1f\n" +
 	"\vserver_name\x18\x01 \x01(\tR\n" +
 	"serverName\x12+\n" +
@@ -1615,7 +1677,8 @@ const file_fractal_v1_settings_proto_rawDesc = "" +
 	"\bplayback\x18\x10 \x01(\v2\x1c.fractal.v1.PlaybackSettingsR\bplayback\x12;\n" +
 	"\ttrickplay\x18\x11 \x01(\v2\x1d.fractal.v1.TrickplaySettingsR\ttrickplay\x124\n" +
 	"\amarkers\x18\x12 \x01(\v2\x1a.fractal.v1.MarkerSettingsR\amarkers\x122\n" +
-	"\x06search\x18\x13 \x01(\v2\x1a.fractal.v1.SearchSettingsR\x06search\x12A\n" +
+	"\x06search\x18\x13 \x01(\v2\x1a.fractal.v1.SearchSettingsR\x06search\x12<\n" +
+	"\aupdates\x18\x14 \x01(\v2\".fractal.v1.SoftwareUpdateSettingsR\aupdates\x12A\n" +
 	"\vupdate_time\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\n" +
 	"updateTime\x12\x18\n" +
 	"\x04etag\x18\x0f \x01(\tB\x04\xe2A\x01\x03R\x04etag\"\x82\b\n" +
@@ -1746,7 +1809,10 @@ const file_fractal_v1_settings_proto_rawDesc = "" +
 	"\x13min_password_length\x18\x05 \x01(\x05R\x11minPasswordLength\x12<\n" +
 	"\x1bmax_failed_sign_in_attempts\x18\x06 \x01(\x05R\x17maxFailedSignInAttempts\x12R\n" +
 	"\x18sign_in_lockout_duration\x18\a \x01(\v2\x19.google.protobuf.DurationR\x15signInLockoutDuration\x12$\n" +
-	"\x0eallow_api_keys\x18\b \x01(\bR\fallowApiKeys\"\xab\x01\n" +
+	"\x0eallow_api_keys\x18\b \x01(\bR\fallowApiKeys\"\x8f\x01\n" +
+	"\x16SoftwareUpdateSettings\x123\n" +
+	"\x15install_automatically\x18\x01 \x01(\bR\x14installAutomatically\x12@\n" +
+	"\x0echeck_interval\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\rcheckInterval\"\xab\x01\n" +
 	"\x15UpdateSettingsRequest\x120\n" +
 	"\bsettings\x18\x01 \x01(\v2\x14.fractal.v1.SettingsR\bsettings\x12;\n" +
 	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
@@ -1769,7 +1835,7 @@ func file_fractal_v1_settings_proto_rawDescGZIP() []byte {
 }
 
 var file_fractal_v1_settings_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_fractal_v1_settings_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_fractal_v1_settings_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_fractal_v1_settings_proto_goTypes = []any{
 	(TranscodingSettings_StoragePlacementPolicy)(0), // 0: fractal.v1.TranscodingSettings.StoragePlacementPolicy
 	(TranscriptionSettings_WhisperModel)(0),         // 1: fractal.v1.TranscriptionSettings.WhisperModel
@@ -1787,13 +1853,14 @@ var file_fractal_v1_settings_proto_goTypes = []any{
 	(*ScanSettings)(nil),                            // 13: fractal.v1.ScanSettings
 	(*ImageCacheSettings)(nil),                      // 14: fractal.v1.ImageCacheSettings
 	(*AuthSettings)(nil),                            // 15: fractal.v1.AuthSettings
-	(*UpdateSettingsRequest)(nil),                   // 16: fractal.v1.UpdateSettingsRequest
-	(*timestamppb.Timestamp)(nil),                   // 17: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),                     // 18: google.protobuf.Duration
-	(*HardwareAccelerationSettings)(nil),            // 19: fractal.v1.HardwareAccelerationSettings
-	(Marker_Type)(0),                                // 20: fractal.v1.Marker.Type
-	(Image_Type)(0),                                 // 21: fractal.v1.Image.Type
-	(*fieldmaskpb.FieldMask)(nil),                   // 22: google.protobuf.FieldMask
+	(*SoftwareUpdateSettings)(nil),                  // 16: fractal.v1.SoftwareUpdateSettings
+	(*UpdateSettingsRequest)(nil),                   // 17: fractal.v1.UpdateSettingsRequest
+	(*timestamppb.Timestamp)(nil),                   // 18: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),                     // 19: google.protobuf.Duration
+	(*HardwareAccelerationSettings)(nil),            // 20: fractal.v1.HardwareAccelerationSettings
+	(Marker_Type)(0),                                // 21: fractal.v1.Marker.Type
+	(Image_Type)(0),                                 // 22: fractal.v1.Image.Type
+	(*fieldmaskpb.FieldMask)(nil),                   // 23: google.protobuf.FieldMask
 }
 var file_fractal_v1_settings_proto_depIdxs = []int32{
 	5,  // 0: fractal.v1.Settings.transcoding:type_name -> fractal.v1.TranscodingSettings
@@ -1807,40 +1874,42 @@ var file_fractal_v1_settings_proto_depIdxs = []int32{
 	7,  // 8: fractal.v1.Settings.trickplay:type_name -> fractal.v1.TrickplaySettings
 	8,  // 9: fractal.v1.Settings.markers:type_name -> fractal.v1.MarkerSettings
 	9,  // 10: fractal.v1.Settings.search:type_name -> fractal.v1.SearchSettings
-	17, // 11: fractal.v1.Settings.update_time:type_name -> google.protobuf.Timestamp
-	0,  // 12: fractal.v1.TranscodingSettings.storage_placement_policy:type_name -> fractal.v1.TranscodingSettings.StoragePlacementPolicy
-	18, // 13: fractal.v1.TranscodingSettings.segment_duration:type_name -> google.protobuf.Duration
-	19, // 14: fractal.v1.TranscodingSettings.hardware_acceleration:type_name -> fractal.v1.HardwareAccelerationSettings
-	18, // 15: fractal.v1.PlaybackSettings.session_idle_timeout:type_name -> google.protobuf.Duration
-	18, // 16: fractal.v1.PlaybackSettings.session_end_timeout:type_name -> google.protobuf.Duration
-	18, // 17: fractal.v1.PlaybackSettings.session_retention:type_name -> google.protobuf.Duration
-	18, // 18: fractal.v1.TrickplaySettings.interval:type_name -> google.protobuf.Duration
-	20, // 19: fractal.v1.MarkerSettings.detect_types:type_name -> fractal.v1.Marker.Type
-	18, // 20: fractal.v1.MarkerSettings.min_intro_duration:type_name -> google.protobuf.Duration
-	18, // 21: fractal.v1.MarkerSettings.max_intro_duration:type_name -> google.protobuf.Duration
-	1,  // 22: fractal.v1.TranscriptionSettings.model:type_name -> fractal.v1.TranscriptionSettings.WhisperModel
-	2,  // 23: fractal.v1.TranscriptionSettings.device:type_name -> fractal.v1.TranscriptionSettings.Device
-	3,  // 24: fractal.v1.TranscriptionSettings.compute_type:type_name -> fractal.v1.TranscriptionSettings.ComputeType
-	18, // 25: fractal.v1.TranscriptionSettings.max_source_duration:type_name -> google.protobuf.Duration
-	18, // 26: fractal.v1.SubtitleSettings.max_auto_offset:type_name -> google.protobuf.Duration
-	18, // 27: fractal.v1.WorkerSettings.lease_duration:type_name -> google.protobuf.Duration
-	18, // 28: fractal.v1.WorkerSettings.heartbeat_interval:type_name -> google.protobuf.Duration
-	18, // 29: fractal.v1.WorkerSettings.ephemeral_registration_ttl:type_name -> google.protobuf.Duration
-	18, // 30: fractal.v1.WorkerSettings.lease_poll_timeout:type_name -> google.protobuf.Duration
-	18, // 31: fractal.v1.ScanSettings.scan_interval:type_name -> google.protobuf.Duration
-	21, // 32: fractal.v1.ImageCacheSettings.cached_types:type_name -> fractal.v1.Image.Type
-	18, // 33: fractal.v1.AuthSettings.access_token_lifetime:type_name -> google.protobuf.Duration
-	18, // 34: fractal.v1.AuthSettings.refresh_token_lifetime:type_name -> google.protobuf.Duration
-	18, // 35: fractal.v1.AuthSettings.delivery_token_lifetime:type_name -> google.protobuf.Duration
-	18, // 36: fractal.v1.AuthSettings.worker_token_lifetime:type_name -> google.protobuf.Duration
-	18, // 37: fractal.v1.AuthSettings.sign_in_lockout_duration:type_name -> google.protobuf.Duration
-	4,  // 38: fractal.v1.UpdateSettingsRequest.settings:type_name -> fractal.v1.Settings
-	22, // 39: fractal.v1.UpdateSettingsRequest.update_mask:type_name -> google.protobuf.FieldMask
-	40, // [40:40] is the sub-list for method output_type
-	40, // [40:40] is the sub-list for method input_type
-	40, // [40:40] is the sub-list for extension type_name
-	40, // [40:40] is the sub-list for extension extendee
-	0,  // [0:40] is the sub-list for field type_name
+	16, // 11: fractal.v1.Settings.updates:type_name -> fractal.v1.SoftwareUpdateSettings
+	18, // 12: fractal.v1.Settings.update_time:type_name -> google.protobuf.Timestamp
+	0,  // 13: fractal.v1.TranscodingSettings.storage_placement_policy:type_name -> fractal.v1.TranscodingSettings.StoragePlacementPolicy
+	19, // 14: fractal.v1.TranscodingSettings.segment_duration:type_name -> google.protobuf.Duration
+	20, // 15: fractal.v1.TranscodingSettings.hardware_acceleration:type_name -> fractal.v1.HardwareAccelerationSettings
+	19, // 16: fractal.v1.PlaybackSettings.session_idle_timeout:type_name -> google.protobuf.Duration
+	19, // 17: fractal.v1.PlaybackSettings.session_end_timeout:type_name -> google.protobuf.Duration
+	19, // 18: fractal.v1.PlaybackSettings.session_retention:type_name -> google.protobuf.Duration
+	19, // 19: fractal.v1.TrickplaySettings.interval:type_name -> google.protobuf.Duration
+	21, // 20: fractal.v1.MarkerSettings.detect_types:type_name -> fractal.v1.Marker.Type
+	19, // 21: fractal.v1.MarkerSettings.min_intro_duration:type_name -> google.protobuf.Duration
+	19, // 22: fractal.v1.MarkerSettings.max_intro_duration:type_name -> google.protobuf.Duration
+	1,  // 23: fractal.v1.TranscriptionSettings.model:type_name -> fractal.v1.TranscriptionSettings.WhisperModel
+	2,  // 24: fractal.v1.TranscriptionSettings.device:type_name -> fractal.v1.TranscriptionSettings.Device
+	3,  // 25: fractal.v1.TranscriptionSettings.compute_type:type_name -> fractal.v1.TranscriptionSettings.ComputeType
+	19, // 26: fractal.v1.TranscriptionSettings.max_source_duration:type_name -> google.protobuf.Duration
+	19, // 27: fractal.v1.SubtitleSettings.max_auto_offset:type_name -> google.protobuf.Duration
+	19, // 28: fractal.v1.WorkerSettings.lease_duration:type_name -> google.protobuf.Duration
+	19, // 29: fractal.v1.WorkerSettings.heartbeat_interval:type_name -> google.protobuf.Duration
+	19, // 30: fractal.v1.WorkerSettings.ephemeral_registration_ttl:type_name -> google.protobuf.Duration
+	19, // 31: fractal.v1.WorkerSettings.lease_poll_timeout:type_name -> google.protobuf.Duration
+	19, // 32: fractal.v1.ScanSettings.scan_interval:type_name -> google.protobuf.Duration
+	22, // 33: fractal.v1.ImageCacheSettings.cached_types:type_name -> fractal.v1.Image.Type
+	19, // 34: fractal.v1.AuthSettings.access_token_lifetime:type_name -> google.protobuf.Duration
+	19, // 35: fractal.v1.AuthSettings.refresh_token_lifetime:type_name -> google.protobuf.Duration
+	19, // 36: fractal.v1.AuthSettings.delivery_token_lifetime:type_name -> google.protobuf.Duration
+	19, // 37: fractal.v1.AuthSettings.worker_token_lifetime:type_name -> google.protobuf.Duration
+	19, // 38: fractal.v1.AuthSettings.sign_in_lockout_duration:type_name -> google.protobuf.Duration
+	19, // 39: fractal.v1.SoftwareUpdateSettings.check_interval:type_name -> google.protobuf.Duration
+	4,  // 40: fractal.v1.UpdateSettingsRequest.settings:type_name -> fractal.v1.Settings
+	23, // 41: fractal.v1.UpdateSettingsRequest.update_mask:type_name -> google.protobuf.FieldMask
+	42, // [42:42] is the sub-list for method output_type
+	42, // [42:42] is the sub-list for method input_type
+	42, // [42:42] is the sub-list for extension type_name
+	42, // [42:42] is the sub-list for extension extendee
+	0,  // [0:42] is the sub-list for field type_name
 }
 
 func init() { file_fractal_v1_settings_proto_init() }
@@ -1857,7 +1926,7 @@ func file_fractal_v1_settings_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fractal_v1_settings_proto_rawDesc), len(file_fractal_v1_settings_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   13,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

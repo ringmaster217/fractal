@@ -36,6 +36,7 @@ message Settings {
   TrickplaySettings trickplay = 17;
   MarkerSettings markers = 18;
   SearchSettings search = 19;
+  SoftwareUpdateSettings updates = 20;
 
   google.protobuf.Timestamp update_time = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
   string etag = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -227,6 +228,13 @@ message AuthSettings {
   // locked-out sign-in gets the same UNAUTHENTICATED error as a wrong password.
   google.protobuf.Duration sign_in_lockout_duration = 7;
   bool allow_api_keys = 8; // default true
+}
+
+// How the server keeps itself current (§7.12).
+message SoftwareUpdateSettings {
+  // Install a newer release once the server is idle; default true.
+  bool install_automatically = 1;
+  google.protobuf.Duration check_interval = 2; // 0 = never check; default 6h
 }
 
 // GetSettings (#22): GET /v1/settings. No request message (no parameters).

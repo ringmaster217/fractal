@@ -217,6 +217,18 @@ describe('the account', () => {
     expect(notices.list()).toEqual([]);
   });
 
+  it('tells of a new version that waits for someone', async () => {
+    server.on('GET /v1/softwareUpdate', {
+      body: { latestVersion: 'v1.3.0', state: 'AVAILABLE', blocker: 'CONTAINER' },
+    });
+    await open('/account?tab=about');
+    const [notice] = TestBed.inject(Notices)
+      .list()
+      .filter((n) => n.title.includes('v1.3.0'));
+    expect(notice.title).toBe('Fractal v1.3.0 is available');
+    expect(notice.detail).toContain('pull the new image');
+  });
+
   it('has no bell for those who could be told of nothing', async () => {
     server.on('GET /v1/users/me', { body: user(['LIBRARY_READ']) });
     const app = await open('/account');

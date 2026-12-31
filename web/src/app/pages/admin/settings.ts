@@ -38,6 +38,7 @@ import { Toasts } from '../../shared/toasts';
 import { Toggle } from '../../shared/toggle';
 import { Loaded } from '../detail/resource';
 import { type Field, type Kind, modelName, TABS } from './settings-fields';
+import { SoftwareUpdateCard } from './software-update';
 
 type Values = Record<string, unknown>;
 
@@ -142,7 +143,7 @@ const FIELDS = new Map(
  */
 @Component({
   selector: 'app-settings',
-  imports: [Tabs, Toggle],
+  imports: [SoftwareUpdateCard, Tabs, Toggle],
   templateUrl: './settings.html',
   host: { '(window:beforeunload)': 'unloading($event)' },
 })

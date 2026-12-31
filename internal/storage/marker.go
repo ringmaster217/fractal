@@ -5,7 +5,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"syscall"
 )
 
 const (
@@ -86,10 +85,4 @@ func writeProbe(dir string) error {
 	}
 	_, err = f.Write([]byte("probe"))
 	return errors.Join(err, f.Close(), os.Remove(f.Name()))
-}
-
-// isFull reports whether a write failed for lack of space, which is a matter of
-// capacity and not of health.
-func isFull(err error) bool {
-	return errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT)
 }

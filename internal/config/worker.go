@@ -28,6 +28,8 @@ type Worker struct {
 	WhisperCLIPath string
 	FpcalcPath     string
 	VAAPIDevice    string
+	AutoUpdate     bool   // move to the server's release
+	UpdateURL      string // of the releases; "" = Fractal's on GitHub
 	LogLevel       slog.Level
 	LogFormat      string // "text" or "json"
 }
@@ -37,7 +39,7 @@ type Worker struct {
 func ParseWorker(args []string, lookupEnv func(string) (string, bool), out io.Writer) (Worker, error) {
 	cfg := Worker{
 		MaxTasks: 1, CacheSize: 50 << 30, FFmpegPath: "ffmpeg", FFprobePath: "ffprobe", WhisperCLIPath: "whisper-cli",
-		FpcalcPath: "fpcalc", LogLevel: slog.LevelInfo, LogFormat: "text",
+		FpcalcPath: "fpcalc", LogLevel: slog.LevelInfo, LogFormat: "text", AutoUpdate: true,
 	}
 	var tokenFile string
 
@@ -52,12 +54,16 @@ func ParseWorker(args []string, lookupEnv func(string) (string, bool), out io.Wr
 	define("token-file", "`file` holding the token", &stringValue{&tokenFile, checkNotEmpty})
 	define("name", "display `name` of an ephemeral worker (default the host name)", &stringValue{&cfg.Name, checkNotEmpty})
 	define("max-tasks", "`number` of tasks run at once", &countValue{&cfg.MaxTasks})
-	define("work-dir", "`directory` for downloads and work in progress (default $XDG_CACHE_HOME/fractal-worker or ~/.cache/fractal-worker)",
+	define("work-dir", "`directory` for downloads and work in progress (default $XDG_CACHE_HOME/fractal-worker or ~/.cache/fractal-worker; %LOCALAPPDATA%\\fractal-worker on Windows)",
 		&stringValue{&cfg.WorkDir, checkNotEmpty})
 	define("cache-size", "most `bytes` of downloaded sources to keep", &sizeValue{&cfg.CacheSize})
 	define("models-dir", "`directory` of whisper.cpp models (default <work-dir>/models)", &stringValue{&cfg.ModelsDir, checkNotEmpty})
 	fs.BoolVar(&cfg.Takeover, "takeover", false,
 		"replace a session of this persistent worker that the server thinks is alive (env "+envName("takeover")+")")
+	fs.BoolVar(&cfg.AutoUpdate, "auto-update", cfg.AutoUpdate,
+		"replace this program with the release the server runs (env "+envName("auto-update")+")")
+	define("update-url", "`URL` of the releases to update from, for a mirror or a test (default Fractal's on GitHub)",
+		&stringValue{&cfg.UpdateURL, checkHTTPURL})
 	define("ffmpeg-path", "ffmpeg `program`", &stringValue{&cfg.FFmpegPath, checkNotEmpty})
 	define("ffprobe-path", "ffprobe `program`", &stringValue{&cfg.FFprobePath, checkNotEmpty})
 	define("whisper-cli-path", "whisper.cpp `program`", &stringValue{&cfg.WhisperCLIPath, checkNotEmpty})
@@ -120,6 +126,9 @@ func ParseWorker(args []string, lookupEnv func(string) (string, bool), out io.Wr
 
 func defaultWorkDir(lookupEnv func(string) (string, bool)) (string, error) {
 	if dir, _ := lookupEnv("XDG_CACHE_HOME"); filepath.IsAbs(dir) {
+		return filepath.Join(dir, "fractal-worker"), nil
+	}
+	if dir, _ := lookupEnv("LOCALAPPDATA"); filepath.IsAbs(dir) {
 		return filepath.Join(dir, "fractal-worker"), nil
 	}
 	if home, _ := lookupEnv("HOME"); home != "" {

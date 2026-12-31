@@ -6,7 +6,7 @@ Fractal does not transcode while you watch. A title is playable once it has been
 
 It is one program, `fractal`, which serves the web app and the API and keeps everything in SQLite. It needs no database server, search service or reverse proxy.
 
-Fractal has not had a release yet. Back up before you upgrade.
+Fractal is young: keep a backup.
 
 - [Install with Docker](#install-with-docker)
 - [Your first video](#your-first-video)
@@ -18,7 +18,7 @@ Fractal has not had a release yet. Back up before you upgrade.
 - [Transcription and whisper models](#transcription-and-whisper-models)
 - [Reverse proxies and HTTPS](#reverse-proxies-and-https)
 - [Backup and moving](#backup-and-moving)
-- [Upgrades](#upgrades)
+- [Updates](#updates)
 - [Development](#development)
 
 ## Install with Docker
@@ -80,7 +80,7 @@ A library holds films or shows, not both, and may have several folders. When sev
 
 The server needs `ffmpeg` and `ffprobe` (7 or newer). Intro detection needs `fpcalc` (Chromaprint), and transcription needs `whisper-cli` ([whisper.cpp](https://github.com/ggml-org/whisper.cpp)); without them, those are not offered.
 
-Release archives hold the `fractal` binary for Linux on amd64 and arm64. To build it yourself you need Go 1.27.5 or newer and Node 26:
+Release archives hold the `fractal` binary for Linux (`.tar.gz`) and Windows (`.zip`), on amd64 and arm64. To build it yourself you need Go 1.27.5 or newer and Node 26:
 
 ```sh
 make build          # writes bin/fractal, with the web app inside
@@ -89,25 +89,75 @@ make build          # writes bin/fractal, with the web app inside
 
 `--browse-roots` names the folders the server may use. Without it there is nothing to add as a library.
 
-A systemd unit, `/etc/systemd/system/fractal.service`:
+### As a service on Linux
 
-```ini
-[Unit]
-Description=Fractal media server
-After=network-online.target
-Wants=network-online.target
+To have the server or a worker start with the machine, install it as a systemd service, giving `service install` the flags you would give `serve` or `worker`:
 
-[Service]
-User=fractal
-ExecStart=/usr/local/bin/fractal serve
-Environment=FRACTAL_DATA_DIR=/var/lib/fractal
-Environment=FRACTAL_BROWSE_ROOTS=/srv/media:/srv/transcodes
-StateDirectory=fractal
-Restart=on-failure
+```sh
+sudo ./fractal service install serve --browse-roots /srv/media:/srv/transcodes
+sudo ./fractal service start serve
 
-[Install]
-WantedBy=multi-user.target
+sudo ./fractal service install worker --server http://server-address:8080 --token the-token
+sudo ./fractal service start worker
 ```
+
+`service stop`, `service status` and `service uninstall` take `serve` or `worker` too. Uninstalling keeps the data and the user. To change the flags, uninstall and install again. Run these with the program you downloaded, not the service's copy: the service may change its copy, so do not run that one with `sudo`.
+
+| | Server | Worker |
+|---|---|---|
+| Unit | `fractal.service` | `fractal-worker.service` |
+| Runs as | the user `fractal` | the user `fractal-worker` |
+| Program (a copy, which updates itself) | `/opt/fractal/server` | `/opt/fractal/worker` |
+| Data | `/var/lib/fractal` | `/var/lib/fractal-worker` |
+| Log | `journalctl -u fractal` | `journalctl -u fractal-worker` |
+
+- **Media folders** must be readable by the service's user, and storage locations writable by it. Install warns of folders it cannot read. Give a group the user belongs to access (`sudo usermod -aG media fractal`, then restart), or run the service as a user who has it already with `--user NAME`.
+- **Environment variables** of your shell do not reach a service: pass flags.
+- **The firewall** is left as it is. Open the server's port, 8080, if you have one.
+- **Data you already have** from running `fractal serve` yourself is not moved. Stop it and, before installing, run `sudo cp -a ~/.local/share/fractal /var/lib/fractal`.
+- **A unit you wrote yourself** under the same name must be disabled and removed first.
+
+### Windows
+
+Unzip the release and put the programs above on your `PATH`, or name them with `--ffmpeg-path` and the flags like it. Then, in PowerShell:
+
+```powershell
+.\fractal.exe serve --browse-roots "D:\Media;E:\Transcodes"
+```
+
+`--browse-roots` is separated by `;` on Windows, and the data goes in `%LOCALAPPDATA%\fractal` unless `--data-dir` says otherwise. The Windows build is checked much less than the Linux one, so expect rough edges and please report them.
+
+#### As a service
+
+To have the server or a worker start with Windows, with nobody signed in, install it as a service from an elevated (Administrator) PowerShell, giving `service install` the flags you would give `serve` or `worker`:
+
+```powershell
+.\fractal.exe service install serve --browse-roots "D:\Media;E:\Transcodes"
+.\fractal.exe service start serve
+
+.\fractal.exe service install worker --server http://server-address:8080 --token the-token
+.\fractal.exe service start worker
+```
+
+`service stop`, `service status` and `service uninstall` take `serve` or `worker` too. Uninstalling keeps the data. To change the flags, uninstall and install again. Run these with the program you downloaded, not the service's copy.
+
+| | Server | Worker |
+|---|---|---|
+| Service name | `fractal` | `fractal-worker` |
+| Runs as | `NT SERVICE\fractal` | `NT SERVICE\fractal-worker` |
+| Program (a copy, which updates itself) | `%ProgramFiles%\Fractal\server` | `%ProgramFiles%\Fractal\worker` |
+| Data | `%ProgramData%\fractal` | `%ProgramData%\fractal-worker` |
+| Log | `logs\fractal.log` in the data folder | `logs\fractal-worker.log` in the data folder |
+
+The service is restarted if it fails. Its data folder is closed to everyone but the service and administrators.
+
+- **ffmpeg and the other programs** must be installed for all users (`winget install --scope machine ...`, or unzipped somewhere like `C:\Program Files`). Install looks for them on your `PATH`, or where the `--ffmpeg-path` flags say, and records where they are.
+- **Environment variables** of your shell do not reach a service: pass flags.
+- **Media folders** must be readable by the service's account, and storage locations writable. Most local drives allow reading already.
+- **Network shares** need two things. Name them by UNC path (`\\nas\media`), as mapped drive letters do not exist for services. Then, in `services.msc`, change the service's *Log On* account to a user who can open the share, and give that user *Modify* on the data folder and the program folder.
+- **The firewall** is opened for the server on private and domain networks. On a network Windows calls public, add a rule yourself.
+- **Data you already have** from running `fractal serve` yourself is not moved. Stop it and copy `%LOCALAPPDATA%\fractal` to `%ProgramData%\fractal` before installing.
+- **Graphics cards** have not been tried from a service. The `worker started` line in the log lists the video encoders found. If yours is missing, try running the service as your own user.
 
 ## Configuration
 
@@ -118,8 +168,8 @@ Most settings are in the web app, under *Admin > Server Settings*. What the prog
 | Variable | Flag | Default | |
 | --- | --- | --- | --- |
 | `FRACTAL_LISTEN` | `--listen` | `:8080` | Address to listen on. |
-| `FRACTAL_DATA_DIR` | `--data-dir` | `~/.local/share/fractal` | Database, artwork, subtitles, logs. |
-| `FRACTAL_BROWSE_ROOTS` | `--browse-roots` | none | Folders the server may use, separated by `:`. |
+| `FRACTAL_DATA_DIR` | `--data-dir` | `~/.local/share/fractal`, on Windows `%LOCALAPPDATA%\fractal` | Database, artwork, subtitles, logs. |
+| `FRACTAL_BROWSE_ROOTS` | `--browse-roots` | none | Folders the server may use, separated by `:` (`;` on Windows). |
 | `FRACTAL_TRUSTED_PROXIES` | `--trusted-proxies` | none | Proxies whose `X-Forwarded-*` headers are believed. |
 | `FRACTAL_CORS_ORIGINS` | `--cors-origins` | same origin | Other web origins that may call the API. |
 | `FRACTAL_MODELS_DIR` | `--models-dir` | `<data dir>/models` | whisper.cpp models of the built-in worker. |
@@ -127,6 +177,8 @@ Most settings are in the web app, under *Admin > Server Settings*. What the prog
 | `FRACTAL_FFPROBE_PATH` | `--ffprobe-path` | `ffprobe` | |
 | `FRACTAL_FPCALC_PATH` | `--fpcalc-path` | `fpcalc` | |
 | `FRACTAL_WHISPER_CLI_PATH` | `--whisper-cli-path` | `whisper-cli` | |
+| `FRACTAL_AUTO_UPDATE` | `--auto-update` | on | Off never installs a new version unasked, whatever the settings say. |
+| `FRACTAL_UPDATE_URL` | `--update-url` | Fractal's GitHub releases | For a mirror of the releases. |
 | `FRACTAL_EVENT_CONNECTIONS` | `--event-connections` | `200` | Most live-update connections. |
 | `FRACTAL_EVENT_CONNECTIONS_PER_USER` | `--event-connections-per-user` | `10` | |
 | `FRACTAL_LOG_LEVEL` | `--log-level` | `info` | `debug`, `info`, `warn` or `error`. |
@@ -142,12 +194,14 @@ Most settings are in the web app, under *Admin > Server Settings*. What the prog
 | `FRACTAL_SERVER` | `--server` | required | The server's address. |
 | `FRACTAL_TOKEN`, `FRACTAL_TOKEN_FILE` | `--token`, `--token-file` | required | Registration or enrollment token. |
 | `FRACTAL_MAX_TASKS` | `--max-tasks` | `1` | Tasks run at once. |
-| `FRACTAL_WORK_DIR` | `--work-dir` | `~/.cache/fractal-worker` | Downloads and work in progress. |
+| `FRACTAL_WORK_DIR` | `--work-dir` | `~/.cache/fractal-worker`, on Windows `%LOCALAPPDATA%\fractal-worker` | Downloads and work in progress. |
 | `FRACTAL_CACHE_SIZE` | `--cache-size` | 50 GiB, in bytes | Downloaded sources kept. |
 | `FRACTAL_MODELS_DIR` | `--models-dir` | `<work dir>/models` | whisper.cpp models. |
 | `FRACTAL_NAME` | `--name` | host name | Name of a pool's worker. |
 | `FRACTAL_TAKEOVER` | `--takeover` | off | Replace a session the server thinks is alive. |
 | `FRACTAL_VAAPI_DEVICE` | `--vaapi-device` | `/dev/dri/renderD128` | |
+| `FRACTAL_AUTO_UPDATE` | `--auto-update` | on | Move to the server's version. |
+| `FRACTAL_UPDATE_URL` | `--update-url` | Fractal's GitHub releases | For a mirror of the releases. |
 
 The program paths and log settings are the server's.
 
@@ -177,7 +231,7 @@ Without Docker: `FRACTAL_TOKEN=the-token fractal worker --server http://server-a
 
 **Many alike** (Kubernetes, or a group of containers): *Jobs > Worker Pools > Add pool* gives one enrollment token that they all register with, and they are forgotten when they go. See [`deploy/kubernetes/worker.yaml`](deploy/kubernetes/worker.yaml).
 
-Run workers of the same version as the server. Over an untrusted network, give them an `https://` address.
+Workers need the same version as the server, and [move to it themselves](#updates) where they can. Over an untrusted network, give them an `https://` address.
 
 ## Transcription and whisper models
 
@@ -272,9 +326,17 @@ To **move to another server**, use *Admin > Export / Import* instead, which work
 
 Transcoded copies are not exported: queue them again.
 
-## Upgrades
+## Updates
 
-Back up, then:
+The server looks for a new release when it starts and every six hours, and installs it once nothing is being watched and no scan or other task is running. It then restarts. *Admin > Server Settings > General* shows the version there is, has **Check now** and **Update now**, and turns the automatic installation or the checks off. A remote worker moves to whatever version its server runs, once it has finished the tasks in hand.
+
+A download is only run if its checksums are signed with the key that is built into Fractal.
+
+A program updates itself only if it is a release, is not in a container, and sits in a folder that its user may write to. Otherwise the server tells you, on that page and under the bell, and you update by hand. Letting a service write its own program means that someone who takes over the service can change it for good; keep the folder owned by `root` if you would rather update by hand.
+
+### Docker
+
+The image never replaces its own program. Back up, then:
 
 ```sh
 git pull
@@ -282,7 +344,18 @@ export FRACTAL_VERSION=$(git describe --tags --always)
 docker compose -f deploy/compose.yaml up -d --build
 ```
 
-The database is migrated when the server starts. There is no way back down: to return to an older version, restore the backup made before the upgrade. Upgrade your workers at the same time.
+Upgrade containerised workers at the same time.
+
+### If a new version fails
+
+The database is migrated when the server starts, and there is no way back down. So before it installs a version, the server copies the database to `backups/` in the data directory, keeping the last two, and keeps the old program as `fractal.old` beside the new one. Nothing is rolled back by itself. To return to the old version:
+
+1. Stop the server.
+2. Put `fractal.old` back in the place of `fractal`.
+3. Delete `fractal.db`, `fractal.db-wal` and `fractal.db-shm` from the data directory, and copy the newest file in `backups/` to `fractal.db`.
+4. Set `FRACTAL_AUTO_UPDATE=false`, or the server installs the same version again, and start it.
+
+Upgrading from 0.1.0, which does not update itself, is by hand: replace the program, or pull the new image.
 
 ## Development
 

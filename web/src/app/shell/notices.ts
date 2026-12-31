@@ -5,6 +5,7 @@ import {
   LibrarySchema,
   ListLibrariesResponseSchema,
 } from '@gen/fractal/v1/library_pb';
+import { SoftwareUpdate_State, SoftwareUpdateSchema } from '@gen/fractal/v1/software_update_pb';
 import {
   ListTranscodeJobsResponseSchema,
   type TranscodeJob,
@@ -23,6 +24,7 @@ import { ApiClient } from '../core/api/client';
 import { decode } from '../core/api/decode';
 import { Auth } from '../core/auth/auth';
 import { Events, type ServerEvent } from '../core/events';
+import { BLOCKERS } from '../pages/admin/software-update-text';
 import { jobTitle } from '../pages/jobs/job-data';
 
 export interface Notice {
@@ -35,11 +37,14 @@ export interface Notice {
 }
 
 const KEPT = 50;
+/** No event tells of a new version, so it is asked for. */
+const UPDATE_EVERY_MS = 3_600_000;
 
 /**
  * What has gone wrong while the app has been open: failed jobs, failed scans
- * and workers gone offline. The server stores no notifications, so these last
- * as long as the page does.
+ * and workers gone offline; and a new version of the server that waits for
+ * someone. The server stores no notifications, so these last as long as the
+ * page does.
  */
 @Injectable({ providedIn: 'root' })
 export class Notices {
@@ -92,6 +97,9 @@ export class Notices {
           );
           // One already offline is seen as much as one that goes.
           void this.readWorkers();
+          void this.readUpdate();
+          const timer = setInterval(() => void this.readUpdate(), UPDATE_EVERY_MS);
+          stops.push(() => clearInterval(timer));
         }
         onCleanup(() => stops.forEach((stop) => stop()));
       });
@@ -217,6 +225,24 @@ export class Notices {
       libraries.forEach((library) => this.library(library));
     } catch {
       // As above.
+    }
+  }
+
+  private async readUpdate(): Promise<void> {
+    try {
+      const update = await this.api.get(SoftwareUpdateSchema, '/v1/softwareUpdate');
+      // One being installed needs nobody.
+      if (update.state === SoftwareUpdate_State.AVAILABLE) {
+        this.add({
+          id: `update/${update.latestVersion}`,
+          title: `Fractal ${update.latestVersion} is available`,
+          detail: update.error?.message ?? BLOCKERS[update.blocker],
+          link: ['/admin/settings'],
+          at: new Date(),
+        });
+      }
+    } catch {
+      // The next time tells.
     }
   }
 
