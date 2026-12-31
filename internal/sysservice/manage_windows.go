@@ -65,6 +65,11 @@ func Install(ctx context.Context, role Role, args []string, program string, out 
 		return err
 	}
 
+	// Only administrators may write under Program Files, so what is made there
+	// needs no permissions of its own yet.
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
 	installed := filepath.Join(dir, "fractal.exe")
 	if err := copyProgram(program, installed, nil); err != nil {
 		return fmt.Errorf("copying the program to %s: %w", installed, err)
