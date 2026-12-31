@@ -309,7 +309,8 @@ func TestBlockers(t *testing.T) {
 	}{
 		"a development build": {func(_ *testing.T, o *Options) { o.Version = "v1.0.0-2-gabc" }, BlockerNotRelease, StateUnknown},
 		"a container":         {func(_ *testing.T, o *Options) { o.Container = true }, BlockerContainer, StateAvailable},
-		"no key":              {func(_ *testing.T, o *Options) { o.Key = nil }, BlockerNoKey, StateAvailable},
+		// Not nil, which would take the compiled-in key.
+		"no key": {func(_ *testing.T, o *Options) { o.Key = ed25519.PublicKey{} }, BlockerNoKey, StateAvailable},
 		"a read-only directory": {func(t *testing.T, o *Options) {
 			if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 				t.Skip("permissions do not stop a write here")
