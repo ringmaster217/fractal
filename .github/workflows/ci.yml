@@ -141,3 +141,49 @@ jobs:
             e2e/test-results
             e2e/.work/**/server.log
           include-hidden-files: true
+
+  # Give a commit on main that passed everything the next patch version and
+  # release it. For a new major or minor version, push its tag by hand.
+  tag:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [check, windows, service, e2e]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # One at a time, so that two runs cannot pick the same number.
+    concurrency:
+      group: tag
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: tag
+        run: |
+          set -euo pipefail
+          # Tagged already, or a newer commit was tagged first: a higher version
+          # must never hold older code.
+          if [ -n "$(git tag --list 'v*' --contains HEAD)" ]; then
+            echo "This commit is already in a tagged version."
+            exit 0
+          fi
+          latest=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          tag="${latest%.*}.$((${latest##*.} + 1))"
+          git tag "$tag"
+          git push origin "refs/tags/$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  # A tag pushed with the workflow's own token starts no workflow, so the
+  # release is called from here.
+  release:
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+    secrets:
+      FRACTAL_SIGNING_KEY: ${{ secrets.FRACTAL_SIGNING_KEY }}
