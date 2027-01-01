@@ -2164,6 +2164,8 @@ message HardwareAccelerationSettings {
 
 The same message appears on `TranscodeProfile.hardware_acceleration_override`, which takes precedence over the server default when set. This is what lets a 480p ladder rung run on the GPU while a 1080p archival rung runs on x264 `slow` for quality.
 
+**When the server default applies.** A task of a profile without an override follows `Settings.transcoding.hardwareAcceleration` for as long as it is `QUEUED`: a change to the setting changes how it is scheduled and what its `profileSpec` shows. The whole message is taken, and fixed in the task when it is leased, so a leased or finished task keeps what it was given. A task that returns to the queue (a released or expired lease, a failed attempt, a retry) follows the server again. An override is copied when the job is created, like the rest of the profile.
+
 **Mode semantics are scheduling semantics, not just encoder flags.** With `REQUIRED`, the scheduler filters candidate workers to those reporting a matching accelerator; if none exist the task stays `QUEUED` with `scheduling_reason: NO_MATCHING_WORKER` rather than failing or silently running in software. With `PREFERRED` and `allow_software_fallback`, any worker may take it and chooses hardware if it has it. Making this explicit avoids the classic surprise of a "hardware transcode" quietly consuming a CPU for six hours.
 
 **What a worker does.** NVENC, VAAPI and QSV decode, scale, tonemap (`tonemapOnGpu`) and encode; an attempt that fails is retried with less on the device, and in software where the mode allows. `maxConcurrentSessions` is counted by each worker for each backend: a full accelerator is passed over for software where allowed, and waited for otherwise. A profile that names a software `encoder` is encoded with it, using hardware only to decode. `VIDEOTOOLBOX`, `AMF`, `V4L2M2M` and `RKMPP` are **untested**: their commands are built but have never been run on such hardware. Of the other three, only VAAPI (on an AMD GPU) has been run.
@@ -2517,7 +2519,7 @@ A profile carries `video` or `audio`, never both. This is the change that makes 
 
 What workers do with it: an SDR source stays SDR whatever the setting. Preserving needs a 10-bit pixel format (the default when preserving) and, for H.264, a 10-bit profile. `PASSTHROUGH_OR_TONEMAP` preserves HDR in HEVC and AV1 and tonemaps for H.264, which players do not expect to be HDR. HDR10+ is kept as HDR10. Dolby Vision is kept by an ffmpeg whose libx265 or SVT-AV1 can; otherwise `PASSTHROUGH_OR_TONEMAP` and `TONEMAP` work from its HDR10, HLG or SDR base layer, and a source without one (profile 5) cannot be encoded.
 
-Tasks store an immutable snapshot of the profile at creation, so profile edits never corrupt in-flight or historical work; affected titles flip to `PlaybackInfo.state = STALE`.
+Tasks store an immutable snapshot of the profile at creation, so profile edits never corrupt in-flight or historical work; affected titles flip to `PlaybackInfo.state = STALE`. The one part not fixed at creation is the hardware setting of a profile without an override (§7.5).
 
 A profile is required to carry exactly one of `video` or `audio` — submitting both, or neither, is rejected with `INVALID_ARGUMENT` rather than guessed at. A ladder of N rungs is therefore N video profiles plus, typically, one audio profile referenced by every job: the audio encode is declared once instead of once per rung, so adding a 1440p rung to a ladder does not silently re-specify — or re-encode — the Japanese audio track.
 
@@ -3036,7 +3038,10 @@ message TranscodeTask {
   // RENDITION and AUDIO_RENDITION.
   string profile_id = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   string profile_display_name = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
-  ProfileSpec profile_spec = 6 [(google.api.field_behavior) = OUTPUT_ONLY];   // immutable snapshot
+  // A snapshot taken when the job is created, except for hardware_acceleration:
+  // without an override on the profile, it is the server's setting as it is now
+  // while the task is QUEUED, and is fixed when the task is leased.
+  ProfileSpec profile_spec = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // AUDIO_RENDITION only: the MediaSource.audio.stream_index this task encodes.
   // One task per (profile × selected stream), so a failed Japanese track does

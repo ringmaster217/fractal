@@ -61,7 +61,9 @@ export type TranscodeTask = Message<"fractal.v1.TranscodeTask"> & {
   profileDisplayName: string;
 
   /**
-   * immutable snapshot
+   * A snapshot taken when the job is created, except for hardware_acceleration:
+   * without an override on the profile, it is the server's setting as it is now
+   * while the task is QUEUED, and is fixed when the task is leased.
    *
    * @generated from field: fractal.v1.ProfileSpec profile_spec = 6;
    */

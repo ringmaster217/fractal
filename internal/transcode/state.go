@@ -166,7 +166,7 @@ func (j *Jobs) publish(ctx context.Context, c *changes) {
 			Scan(&jobID, &libraryID); err != nil {
 			continue // deleted meanwhile
 		}
-		task, err := readTask(ctx, j.db.Reader(), catalog.Viewer{}, jobID, id)
+		task, err := j.readTask(ctx, j.db.Reader(), catalog.Viewer{}, jobID, id)
 		if err != nil || j.explain(ctx, j.db.Reader(), task) != nil {
 			continue
 		}
@@ -205,7 +205,7 @@ func (j *Jobs) publishProgress(ctx context.Context, taskID string) {
 		Scan(&jobID, &libraryID, &percent); err != nil {
 		return // deleted meanwhile
 	}
-	task, err := readTask(ctx, j.db.Reader(), catalog.Viewer{}, jobID, taskID)
+	task, err := j.readTask(ctx, j.db.Reader(), catalog.Viewer{}, jobID, taskID)
 	if err != nil {
 		return
 	}

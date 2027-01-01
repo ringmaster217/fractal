@@ -221,6 +221,66 @@ func TestLeaseExtensionLimit(t *testing.T) {
 	}
 }
 
+// A rung without a hardware override of its own follows the server's setting
+// until it is leased.
+func TestLeaseServerHardware(t *testing.T) {
+	e := newLeaseEnv(t)
+	server := func(mode string) {
+		e.status(e.patch("/v1/settings?updateMask=transcoding.hardwareAcceleration.mode", e.token,
+			`{"transcoding":{"hardwareAcceleration":{"mode":"`+mode+`"}}}`), 200)
+	}
+	e.status(e.patch("/v1/transcodeProfiles/480p-h264?updateMask=hardwareAccelerationOverride", e.token,
+		`{"hardwareAccelerationOverride":{"mode":"DISABLED"}}`), 200)
+	server("DISABLED")
+	job := e.job("/v1/transcodeJobs", fmt.Sprintf(`{"movieId":%q,"profileIds":["720p-h264","480p-h264"],`+
+		`"includeTrickplay":false,"includeMarkerDetection":false}`, e.movies["Arrival (2016).mkv"]))
+	modes := func() map[string]fractalv1.HardwareAccelerationSettings_Mode {
+		out := map[string]fractalv1.HardwareAccelerationSettings_Mode{}
+		for _, task := range e.tasks(job.Id) {
+			out[task.ProfileId] = task.ProfileSpec.GetHardwareAcceleration().GetMode()
+		}
+		return out
+	}
+	expect := func(when string, own, override fractalv1.HardwareAccelerationSettings_Mode) {
+		t.Helper()
+		if got := modes(); got["720p-h264"] != own || got["480p-h264"] != override {
+			t.Errorf("%s: %v", when, got)
+		}
+	}
+	const (
+		disabled  = fractalv1.HardwareAccelerationSettings_DISABLED
+		preferred = fractalv1.HardwareAccelerationSettings_PREFERRED
+		required  = fractalv1.HardwareAccelerationSettings_REQUIRED
+	)
+	w := e.agent("tower", software)
+
+	server("REQUIRED")
+	expect("queued", required, disabled)
+	// The worker has no accelerator, so only the overridden rung is its to take.
+	l := e.leaseTask(w, `{}`)[0]
+	if l.Task.ProfileId != "480p-h264" {
+		t.Fatalf("leased %s", l.Task.ProfileId)
+	}
+	if got := e.reasons(job.Id); !strings.Contains(got, "NO_MATCHING_WORKER") {
+		t.Errorf("reasons: %s", got)
+	}
+	e.status(e.post(leasePath(l, "release"), w.WorkerToken, ""), 200)
+
+	// Leasing the released rung again leaves the other one to be leased next.
+	e.leaseTask(w, `{}`)
+	server("PREFERRED")
+	own := e.leaseTask(w, `{}`)[0]
+	if own.Task.ProfileId != "720p-h264" || own.Task.ProfileSpec.GetHardwareAcceleration().GetMode() != preferred {
+		t.Fatalf("leased %v", own.Task)
+	}
+	server("REQUIRED")
+	expect("leased", preferred, disabled)
+
+	// Back in the queue it follows the server again.
+	e.status(e.post(leasePath(own, "release"), w.WorkerToken, ""), 200)
+	expect("requeued", required, disabled)
+}
+
 // Many workers asking at once never share a task, and each job is pinned once.
 func TestConcurrentLeasing(t *testing.T) {
 	var files []string

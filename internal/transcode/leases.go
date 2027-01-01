@@ -193,6 +193,16 @@ func (w *Workers) grantOne(ctx context.Context, tx *sql.Tx, workerID string, acc
 		chosen.id); err != nil {
 		return nil, err
 	}
+	// The hardware setting the task was chosen with is now its own.
+	if chosen.need.serverHardware {
+		spec, err := protojson.Marshal(chosen.need.spec)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE transcode_tasks SET spec = ? WHERE id = ?", string(spec), chosen.id); err != nil {
+			return nil, err
+		}
+	}
 	c.tasks = append(c.tasks, chosen.id)
 	if err := w.jobs.recompute(ctx, tx, chosen.job, c); err != nil {
 		return nil, err
@@ -220,7 +230,7 @@ func (w *Workers) choose(ctx context.Context, tx *sql.Tx, workerID string, accep
 			got    candidate
 			pinned string
 		)
-		if got.need, err = scanNeed(rows, &got.id, &got.job, &pinned); err != nil {
+		if got.need, err = scanNeed(rows, st, &got.id, &got.job, &pinned); err != nil {
 			return nil, err
 		}
 		if pinned != workerID {
@@ -247,7 +257,7 @@ func (w *Workers) lease(ctx context.Context, q store.Querier, leaseID string) (*
 		" WHERE t.lease_id = ?", leaseID).Scan(&taskID, &jobID, &worker, &path, &size); err != nil {
 		return nil, err
 	}
-	task, err := readTask(ctx, q, catalog.Viewer{}, jobID, taskID)
+	task, err := w.jobs.readTask(ctx, q, catalog.Viewer{}, jobID, taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -579,7 +589,7 @@ func outputOf(req *fractalv1.CompleteLeaseRequest) (*fractalv1.TranscodeTask, fr
 }
 
 func (w *Workers) taskOf(ctx context.Context, q store.Querier, h held) (*fractalv1.TranscodeTask, error) {
-	task, err := readTask(ctx, q, catalog.Viewer{}, h.job, h.id)
+	task, err := w.jobs.readTask(ctx, q, catalog.Viewer{}, h.job, h.id)
 	if err != nil {
 		return nil, err
 	}

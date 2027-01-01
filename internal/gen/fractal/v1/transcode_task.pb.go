@@ -208,9 +208,12 @@ type TranscodeTask struct {
 	JobId string                 `protobuf:"bytes,2,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
 	Type  TranscodeTask_Type     `protobuf:"varint,3,opt,name=type,proto3,enum=fractal.v1.TranscodeTask_Type" json:"type,omitempty"`
 	// RENDITION and AUDIO_RENDITION.
-	ProfileId          string       `protobuf:"bytes,4,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
-	ProfileDisplayName string       `protobuf:"bytes,5,opt,name=profile_display_name,json=profileDisplayName,proto3" json:"profile_display_name,omitempty"`
-	ProfileSpec        *ProfileSpec `protobuf:"bytes,6,opt,name=profile_spec,json=profileSpec,proto3" json:"profile_spec,omitempty"` // immutable snapshot
+	ProfileId          string `protobuf:"bytes,4,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
+	ProfileDisplayName string `protobuf:"bytes,5,opt,name=profile_display_name,json=profileDisplayName,proto3" json:"profile_display_name,omitempty"`
+	// A snapshot taken when the job is created, except for hardware_acceleration:
+	// without an override on the profile, it is the server's setting as it is now
+	// while the task is QUEUED, and is fixed when the task is leased.
+	ProfileSpec *ProfileSpec `protobuf:"bytes,6,opt,name=profile_spec,json=profileSpec,proto3" json:"profile_spec,omitempty"`
 	// AUDIO_RENDITION only: the MediaSource.audio.stream_index this task encodes.
 	// One task per (profile × selected stream), so a failed Japanese track does
 	// not fail the English one.
