@@ -21,7 +21,7 @@ Nothing has been released yet. When making changes, so not consider backwards co
 - `make gen`: regenerate Go (`internal/gen`) and TypeScript (`web/src/gen`) from `proto/`. Commit the output; never edit it, and keep no hand-written files in either directory (generation empties them). `make lint` fails if it is stale, and checks the `.proto` files with `buf lint` and `buf format`.
 - One Go test: `go test ./internal/config -run TestName`. Web commands run in `web/` (`npm test`, `npm run format`).
 
-`make release` writes the release archives to `dist/`. `Dockerfile` builds the image (it needs BuildKit) and `deploy/` holds the compose and Kubernetes examples; `README.md` is the user's documentation, so a new setting, flag or requirement belongs there too. Pushing a `v*` tag runs `.github/workflows/release.yml`.
+`make release` writes the release archives to `dist/`. `Dockerfile` builds the image (it needs BuildKit) and `deploy/` holds the compose and Kubernetes examples; `README.md` is the user's documentation, so a new setting, flag or requirement belongs there too. CI tags each passing push to `main` with the next patch version and runs `.github/workflows/release.yml` for it; push a `v*` tag by hand, which runs it too, to start a new major or minor version.
 
 ## Layout
 
