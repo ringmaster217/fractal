@@ -83,6 +83,9 @@ func runWorker(ctx context.Context, args []string, lookupEnv func(string) (strin
 	}
 	tools := worker.Tools{FFmpeg: cfg.FFmpegPath, FFprobe: cfg.FFprobePath, WhisperCLI: cfg.WhisperCLIPath, Fpcalc: cfg.FpcalcPath,
 		ModelsDir: cfg.ModelsDir, Device: cfg.VAAPIDevice}
+	if cfg.DownloadModels {
+		tools.Downloads = worker.NewDownloader()
+	}
 	h := handlers()
 	capabilities := worker.Supports(worker.Detect(ctx, worker.DetectOptions{
 		Tools: tools, Version: version,

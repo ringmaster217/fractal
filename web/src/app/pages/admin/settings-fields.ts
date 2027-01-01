@@ -251,12 +251,18 @@ export const TABS: SettingsTab[] = [
       {
         fields: [
           { path: 'transcription.enabled', label: 'Transcribe speech', kind: 'bool' },
-          { path: 'transcription.model', label: 'Model', kind: 'enum', options: MODELS },
+          {
+            path: 'transcription.model',
+            label: 'Model',
+            kind: 'enum',
+            options: MODELS,
+            hint: 'Larger models are more accurate and slower. A worker downloads the one it lacks when it first needs it.',
+          },
           {
             path: 'transcription.customModelId',
             label: 'Other model',
             kind: 'text',
-            hint: 'Its name, when the model is “Another model”.',
+            hint: 'Its name, when the model is “Another model”. Only models whisper.cpp publishes are downloaded.',
           },
           {
             path: 'transcription.languageCode',

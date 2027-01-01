@@ -94,6 +94,9 @@ message WorkerCapabilities {
   repeated string video_encoders = 2; // "libx264", "h264_nvenc", "libsvtav1"
   repeated string audio_encoders = 3;
   repeated string whisper_models = 4; // locally present: "base", "large-v3"
+  // Models the worker fetches when a task first needs one; empty when its
+  // downloads are off.
+  repeated string downloadable_whisper_models = 15;
   bool supports_rendition = 5;
   bool supports_transcription = 6;
   bool supports_audio_rendition = 12;

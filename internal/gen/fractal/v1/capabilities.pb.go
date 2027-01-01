@@ -84,8 +84,10 @@ type TranscodeCapabilities struct {
 	SupportsMarkerDetection bool                                 `protobuf:"varint,8,opt,name=supports_marker_detection,json=supportsMarkerDetection,proto3" json:"supports_marker_detection,omitempty"`
 	OnlineTaskCapacity      int32                                `protobuf:"varint,9,opt,name=online_task_capacity,json=onlineTaskCapacity,proto3" json:"online_task_capacity,omitempty"`
 	TotalTaskCapacity       int32                                `protobuf:"varint,10,opt,name=total_task_capacity,json=totalTaskCapacity,proto3" json:"total_task_capacity,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	// Models some worker would fetch when a task first needs one.
+	DownloadableWhisperModels []*TranscodeCapabilities_Capability `protobuf:"bytes,11,rep,name=downloadable_whisper_models,json=downloadableWhisperModels,proto3" json:"downloadable_whisper_models,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *TranscodeCapabilities) Reset() {
@@ -186,6 +188,13 @@ func (x *TranscodeCapabilities) GetTotalTaskCapacity() int32 {
 		return x.TotalTaskCapacity
 	}
 	return 0
+}
+
+func (x *TranscodeCapabilities) GetDownloadableWhisperModels() []*TranscodeCapabilities_Capability {
+	if x != nil {
+		return x.DownloadableWhisperModels
+	}
+	return nil
 }
 
 // GetTranscodeCapabilities (#24): GET /v1/transcodeCapabilities.
@@ -415,7 +424,7 @@ var File_fractal_v1_capabilities_proto protoreflect.FileDescriptor
 const file_fractal_v1_capabilities_proto_rawDesc = "" +
 	"\n" +
 	"\x1dfractal/v1/capabilities.proto\x12\n" +
-	"fractal.v1\x1a\x19fractal/v1/encoding.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x8b\v\n" +
+	"fractal.v1\x1a\x19fractal/v1/encoding.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf9\v\n" +
 	"\x15TranscodeCapabilities\x12.\n" +
 	"\x13online_worker_count\x18\x01 \x01(\x05R\x11onlineWorkerCount\x120\n" +
 	"\x14offline_worker_count\x18\x02 \x01(\x05R\x12offlineWorkerCount\x12Q\n" +
@@ -427,7 +436,8 @@ const file_fractal_v1_capabilities_proto_rawDesc = "" +
 	"\x19supports_marker_detection\x18\b \x01(\bR\x17supportsMarkerDetection\x120\n" +
 	"\x14online_task_capacity\x18\t \x01(\x05R\x12onlineTaskCapacity\x12.\n" +
 	"\x13total_task_capacity\x18\n" +
-	" \x01(\x05R\x11totalTaskCapacity\x1a\xf2\x03\n" +
+	" \x01(\x05R\x11totalTaskCapacity\x12l\n" +
+	"\x1bdownloadable_whisper_models\x18\v \x03(\v2,.fractal.v1.TranscodeCapabilities.CapabilityR\x19downloadableWhisperModels\x1a\xf2\x03\n" +
 	"\vAccelerator\x12J\n" +
 	"\abackend\x18\x01 \x01(\x0e20.fractal.v1.HardwareAccelerationSettings.BackendR\abackend\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12R\n" +
@@ -484,17 +494,18 @@ var file_fractal_v1_capabilities_proto_depIdxs = []int32{
 	4,  // 1: fractal.v1.TranscodeCapabilities.video_encoders:type_name -> fractal.v1.TranscodeCapabilities.Capability
 	4,  // 2: fractal.v1.TranscodeCapabilities.audio_encoders:type_name -> fractal.v1.TranscodeCapabilities.Capability
 	4,  // 3: fractal.v1.TranscodeCapabilities.whisper_models:type_name -> fractal.v1.TranscodeCapabilities.Capability
-	0,  // 4: fractal.v1.GetTranscodeCapabilitiesRequest.availability:type_name -> fractal.v1.TranscodeCapabilities.Availability
-	5,  // 5: fractal.v1.TranscodeCapabilities.Accelerator.backend:type_name -> fractal.v1.HardwareAccelerationSettings.Backend
-	0,  // 6: fractal.v1.TranscodeCapabilities.Accelerator.availability:type_name -> fractal.v1.TranscodeCapabilities.Availability
-	6,  // 7: fractal.v1.TranscodeCapabilities.Accelerator.last_seen_time:type_name -> google.protobuf.Timestamp
-	0,  // 8: fractal.v1.TranscodeCapabilities.Capability.availability:type_name -> fractal.v1.TranscodeCapabilities.Availability
-	6,  // 9: fractal.v1.TranscodeCapabilities.Capability.last_seen_time:type_name -> google.protobuf.Timestamp
-	10, // [10:10] is the sub-list for method output_type
-	10, // [10:10] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	4,  // 4: fractal.v1.TranscodeCapabilities.downloadable_whisper_models:type_name -> fractal.v1.TranscodeCapabilities.Capability
+	0,  // 5: fractal.v1.GetTranscodeCapabilitiesRequest.availability:type_name -> fractal.v1.TranscodeCapabilities.Availability
+	5,  // 6: fractal.v1.TranscodeCapabilities.Accelerator.backend:type_name -> fractal.v1.HardwareAccelerationSettings.Backend
+	0,  // 7: fractal.v1.TranscodeCapabilities.Accelerator.availability:type_name -> fractal.v1.TranscodeCapabilities.Availability
+	6,  // 8: fractal.v1.TranscodeCapabilities.Accelerator.last_seen_time:type_name -> google.protobuf.Timestamp
+	0,  // 9: fractal.v1.TranscodeCapabilities.Capability.availability:type_name -> fractal.v1.TranscodeCapabilities.Availability
+	6,  // 10: fractal.v1.TranscodeCapabilities.Capability.last_seen_time:type_name -> google.protobuf.Timestamp
+	11, // [11:11] is the sub-list for method output_type
+	11, // [11:11] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_fractal_v1_capabilities_proto_init() }

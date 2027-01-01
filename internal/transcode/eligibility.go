@@ -154,7 +154,9 @@ func capable(a *agent, n *need) bool {
 			return slices.Contains(audioEncoders[audio.GetCodec()], e)
 		})
 	case fractalv1.TranscodeTask_TRANSCRIPTION:
-		return c.GetSupportsTranscription() && slices.Contains(c.GetWhisperModels(), ModelName(n.spec.GetTranscriptionSpec()))
+		model := ModelName(n.spec.GetTranscriptionSpec())
+		return c.GetSupportsTranscription() &&
+			(slices.Contains(c.GetWhisperModels(), model) || slices.Contains(c.GetDownloadableWhisperModels(), model))
 	case fractalv1.TranscodeTask_TRICKPLAY:
 		return c.GetSupportsTrickplay()
 	case fractalv1.TranscodeTask_MARKER_DETECTION:

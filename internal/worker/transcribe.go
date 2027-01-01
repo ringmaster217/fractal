@@ -68,7 +68,7 @@ func modelFile(dir, name string, compute fractalv1.TranscriptionSettings_Compute
 		slices.Sort(small)
 		slices.Reverse(small)
 	}
-	integers := compute == fractalv1.TranscriptionSettings_INT8 || compute == fractalv1.TranscriptionSettings_INT8_FLOAT16
+	integers := wantsIntegers(compute)
 	switch {
 	case integers && len(small) > 0:
 		file, note = small[0], "compute type "+compute.String()+" is approximated by the quantized model "+filepath.Base(small[0])
@@ -85,6 +85,68 @@ func modelFile(dir, name string, compute fractalv1.TranscriptionSettings_Compute
 		return "", "", fmt.Errorf("there is no model %q in %s", name, dir)
 	}
 	return file, note, nil
+}
+
+// resolveModel is modelFile, after fetching the file that suits the model and
+// the compute type if it is not there and can be fetched. A file of the right
+// kind that is there is used as it is, and one of the other kind stands in if
+// fetching fails.
+func resolveModel(ctx context.Context, job *Job, name string, compute fractalv1.TranscriptionSettings_ComputeType,
+) (file, note string, err error) {
+	dir, downloads := job.Tools.ModelsDir, job.Tools.Downloads
+	file, note, err = modelFile(dir, name, compute)
+	integers := wantsIntegers(compute)
+	// A name such as base-q5_1 says which file is meant.
+	exactly := quantized.MatchString(name)
+	if err == nil && (exactly || quantized.MatchString(strings.TrimSuffix(file, ".bin")) == integers) {
+		return file, note, nil
+	}
+	want := name
+	if integers && !exactly {
+		// The most bits first.
+		for _, suffix := range []string{"-q8_0", "-q5_1", "-q5_0"} {
+			if downloads.has(name + suffix) {
+				want = name + suffix
+				break
+			}
+		}
+	}
+	if _, statErr := os.Stat(modelPath(dir, want)); statErr == nil || !downloads.has(want) {
+		return file, note, err
+	}
+	if _, failed := downloads.fetch(ctx, dir, want, job.Logf); failed != nil {
+		if ctx.Err() != nil {
+			return "", "", ctx.Err()
+		}
+		if err == nil {
+			job.Logf("downloading the model %q: %v", want, failed)
+			return file, note, nil
+		}
+		return "", "", fmt.Errorf("downloading the model %q: %w", want, failed)
+	}
+	return modelFile(dir, name, compute)
+}
+
+func wantsIntegers(compute fractalv1.TranscriptionSettings_ComputeType) bool {
+	return compute == fractalv1.TranscriptionSettings_INT8 || compute == fractalv1.TranscriptionSettings_INT8_FLOAT16
+}
+
+// voiceModel is the voice activity model to use, fetched if there is none, or
+// "" to do without.
+func voiceModel(ctx context.Context, job *Job) (string, error) {
+	dir, downloads := job.Tools.ModelsDir, job.Tools.Downloads
+	if found := vadModel(dir); found != "" || !downloads.has(vadName) {
+		return found, nil
+	}
+	path, err := downloads.fetch(ctx, dir, vadName, job.Logf)
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		job.Logf("downloading the voice activity model: %v", err)
+		return "", nil
+	}
+	return path, nil
 }
 
 // vadModel is the newest voice activity model in dir, or "".
@@ -351,13 +413,6 @@ func transcribe(ctx context.Context, job *Job) (*fractalv1.CompleteLeaseRequest,
 	if name == "" || name != filepath.Base(name) {
 		return nil, Permanent(fmt.Errorf("the task names no model this worker could have: %q", name))
 	}
-	model, note, err := modelFile(job.Tools.ModelsDir, name, spec.GetComputeType())
-	if err != nil {
-		return nil, err
-	}
-	if note != "" {
-		job.Logf("%s", note)
-	}
 	code := ""
 	if wanted := spec.GetLanguageCode(); wanted != "" {
 		if code = baseLanguage(wanted); code == "" {
@@ -371,6 +426,14 @@ func transcribe(ctx context.Context, job *Job) (*fractalv1.CompleteLeaseRequest,
 	stream := speechStream(src.GetAudio(), code)
 	if stream == nil {
 		return nil, Permanent(errors.New("the source has no audio"))
+	}
+	// After the source is known to be worth it, as a model may be large.
+	model, note, err := resolveModel(ctx, job, name, spec.GetComputeType())
+	if err != nil {
+		return nil, err
+	}
+	if note != "" {
+		job.Logf("%s", note)
 	}
 	dir, err := job.OutputDir(ctx)
 	if err != nil {
@@ -407,7 +470,11 @@ func transcribe(ctx context.Context, job *Job) (*fractalv1.CompleteLeaseRequest,
 	}
 	filtered := false
 	if spec.GetVadFilter() {
-		if vad := vadModel(job.Tools.ModelsDir); vad != "" {
+		vad, err := voiceModel(ctx, job)
+		if err != nil {
+			return nil, err
+		}
+		if vad != "" {
 			args, filtered = append(args, "--vad", "-vm", vad), true
 		} else {
 			job.Logf("there is no voice activity model (ggml-silero-*.bin) in %s: transcribing without the filter", job.Tools.ModelsDir)

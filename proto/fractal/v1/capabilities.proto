@@ -43,6 +43,8 @@ message TranscodeCapabilities {
   bool supports_marker_detection = 8;
   int32 online_task_capacity = 9;
   int32 total_task_capacity = 10;
+  // Models some worker would fetch when a task first needs one.
+  repeated Capability downloadable_whisper_models = 11;
 }
 
 // GetTranscodeCapabilities (#24): GET /v1/transcodeCapabilities.

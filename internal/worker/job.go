@@ -16,6 +16,8 @@ import (
 type Tools struct {
 	FFmpeg, FFprobe, WhisperCLI, Fpcalc string
 	ModelsDir                           string // holds whisper.cpp models, ggml-{name}.bin
+	// Downloads fetches the models that are not in ModelsDir; nil fetches none.
+	Downloads *Downloader
 	// Device selects the hardware: a render node such as /dev/dri/renderD128 for
 	// VAAPI and QSV, or the number of a CUDA device. "" is the first.
 	Device string

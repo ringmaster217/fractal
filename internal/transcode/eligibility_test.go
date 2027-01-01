@@ -71,3 +71,17 @@ func TestCapable(t *testing.T) {
 		}
 	}
 }
+
+func TestCapableOfModel(t *testing.T) {
+	a := &agent{caps: &fractalv1.WorkerCapabilities{
+		SupportsTranscription: true, WhisperModels: []string{"mine"}, DownloadableWhisperModels: []string{"base"},
+	}}
+	for name, want := range map[string]bool{"mine": true, "base": true, "theirs": false} {
+		n := &need{typ: fractalv1.TranscodeTask_TRANSCRIPTION, spec: &fractalv1.TranscodeTask{
+			TranscriptionSpec: &fractalv1.TranscriptionSpec{Model: fractalv1.TranscriptionSettings_CUSTOM, CustomModelId: name},
+		}}
+		if got := capable(a, n); got != want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

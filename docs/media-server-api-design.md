@@ -2095,11 +2095,13 @@ message TranscriptionSettings {
 
 Model selection is a server-wide setting, but a job may override it per-task (§8.3) — useful for re-running one stubborn file on `large-v3` when the default is `base`.
 
-Workers advertise which models they hold locally (§9.3). A transcription task requiring a model no worker has stays `QUEUED` with a scheduling reason rather than failing, so bringing up a suitable worker drains the backlog automatically.
+Workers advertise which models they hold locally, and which they can download (§9.3). A transcription task requiring a model no worker has stays `QUEUED` with a scheduling reason rather than failing, so bringing up a suitable worker drains the backlog automatically.
 
-**Model files.** Workers run whisper.cpp's `whisper-cli` and hold models in one directory (`models-dir`), as `ggml-{name}.bin`; nothing is downloaded for them. The name of a `WhisperModel` is its lower-case form with `_EN` as `.en` and the other underscores as hyphens (`base.en`, `large-v3-turbo`, `distil-large-v3`). `custom_model_id` is such a name, with or without `ggml-` and `.bin`; it is not a path. A quantized file (`ggml-base-q8_0.bin`) also counts as its model (`base`).
+**Model files.** Workers run whisper.cpp's `whisper-cli` and hold models in one directory (`models-dir`), as `ggml-{name}.bin`. The name of a `WhisperModel` is its lower-case form with `_EN` as `.en` and the other underscores as hyphens (`base.en`, `large-v3-turbo`, `distil-large-v3`). `custom_model_id` is such a name, with or without `ggml-` and `.bin`; it is not a path. A quantized file (`ggml-base-q8_0.bin`) also counts as its model (`base`).
 
-whisper.cpp has no compute types: its files are 16-bit floating point or quantized. `FLOAT16` uses the plain file; `FLOAT32` uses it too; `INT8` and `INT8_FLOAT16` use a quantized file if there is one. Where the model used differs from what was asked for, the task log says so. `vad_filter` needs a voice activity model (`ggml-silero-*.bin`) in the same directory; without one the task runs unfiltered and says so in its log. Word times are much better with it. `device: CPU` runs without a GPU; `AUTO` and `CUDA` use whatever the worker's whisper.cpp was built with.
+**Downloads.** A worker downloads a model it lacks when a task first needs it, from Hugging Face directly rather than through the server. Only the files in a catalog built into the worker are downloaded: the models of `ggerganov/whisper.cpp`, quantized ones included, `distil-large-v3` from `distil-whisper/distil-large-v3-ggml`, and the voice activity model `silero-v5.1.2` from `ggml-org/whisper-vad`. Each is fetched from a fixed commit and checked against its size and SHA-256 before use. A file already in the directory is used as it is; any other model has to be put there by hand. The file wanted is the plain one, or for `INT8` and `INT8_FLOAT16` a quantized one where the catalog has it; if fetching it fails and a file of the other kind is there, that is used and the log says so. `--download-models=false` turns downloading off.
+
+whisper.cpp has no compute types: its files are 16-bit floating point or quantized. `FLOAT16` uses the plain file; `FLOAT32` uses it too; `INT8` and `INT8_FLOAT16` use a quantized file if there is one, or one can be downloaded. Where the model used differs from what was asked for, the task log says so. `vad_filter` needs a voice activity model (`ggml-silero-*.bin`) in the same directory, which is downloaded if there is none; without one the task runs unfiltered and says so in its log. Word times are much better with it. `device: CPU` runs without a GPU; `AUTO` and `CUDA` use whatever the worker's whisper.cpp was built with.
 
 A source longer than `max_source_duration` is not transcribed: the task is `SKIPPED` with `SOURCE_TOO_LONG`.
 
@@ -2211,6 +2213,8 @@ message TranscodeCapabilities {
   bool supports_marker_detection = 8;
   int32 online_task_capacity = 9;
   int32 total_task_capacity = 10;
+  // Models some worker would fetch when a task first needs one.
+  repeated Capability downloadable_whisper_models = 11;
 }
 ```
 
@@ -2242,6 +2246,8 @@ message TranscodeCapabilities {
   "whisperModels": [ { "name": "base", "availability": "ONLINE" },
                      { "name": "large-v3", "availability": "STALE",
                        "lastSeenTime": "2026-08-05T00:41:11Z" } ],
+  "downloadableWhisperModels": [ { "name": "base", "availability": "ONLINE" },
+                                 { "name": "small", "availability": "ONLINE" } ],
   "supportsTrickplay": true,
   "supportsMarkerDetection": true,
   "onlineTaskCapacity": 4,
@@ -3363,6 +3369,9 @@ message WorkerCapabilities {
   repeated string video_encoders = 2;    // "libx264", "h264_nvenc", "libsvtav1"
   repeated string audio_encoders = 3;
   repeated string whisper_models = 4;    // locally present: "base", "large-v3"
+  // Models the worker fetches when a task first needs one; empty when its
+  // downloads are off.
+  repeated string downloadable_whisper_models = 15;
   bool   supports_rendition = 5;
   bool   supports_transcription = 6;
   bool   supports_audio_rendition = 12;
@@ -3441,6 +3450,7 @@ POST /v1/workers:register
                         "encodeCodecs": ["h264","hevc","av1"], "maxSessions": 8 } ],
     "videoEncoders": ["libx264","libx265","h264_nvenc","hevc_nvenc"],
     "whisperModels": ["base","large-v3"],
+    "downloadableWhisperModels": ["base","small","large-v3"],
     "supportsRendition": true, "supportsTranscription": true,
     "cpuCount": 16, "memoryBytes": "68719476736", "platform": "linux/amd64"
   },
@@ -3554,7 +3564,7 @@ A task is dispatchable to a worker only when all hold:
 1. Worker is `IDLE` or `BUSY`, `enabled`, and below `max_concurrent_tasks`.
 2. `worker_selector` on the profile (`RENDITION` only) is a subset of the worker's `labels`.
 3. For `RENDITION`: the worker reports an encoder for the target codec; and, if the effective hardware mode is `REQUIRED`, an accelerator in `allowed_backends` supporting that codec. A profile with `dynamic_range_handling: PRESERVE` additionally requires an encoder that can carry the source's dynamic range.
-4. For `TRANSCRIPTION`: `supports_transcription`, and the task's model is present in `whisper_models`.
+4. For `TRANSCRIPTION`: `supports_transcription`, and the task's model is present in `whisper_models` or `downloadable_whisper_models`.
 5. For `AUDIO_RENDITION`: `supports_audio_rendition` and the target audio encoder.
 6. For `TRICKPLAY`: `supports_trickplay`. Effectively universal — it is one low-resolution decode pass — so it is a capability flag only so a specialised worker can opt out.
 7. For `MARKER_DETECTION`: `supports_marker_detection`.
@@ -3566,7 +3576,7 @@ Matching is on what the worker reports. A rendition needs an ffmpeg encoder for 
 
 A task whose output goes to a storage location (all but `MARKER_DETECTION`) also waits while that location is disabled, not `OK`, or out of space beyond its reserve.
 
-`scheduling_reason` is worked out when a `QUEUED` task is read, the first of these that applies: `STORAGE_UNAVAILABLE`; `MODEL_UNAVAILABLE`, when connected workers transcribe but none holds the model; `NO_MATCHING_WORKER`, when no connected, enabled worker that is not draining could run it; `WAITING_IN_QUEUE`, when the server's caps hold it back or a capable worker has a free slot; otherwise `WORKERS_BUSY`.
+`scheduling_reason` is worked out when a `QUEUED` task is read, the first of these that applies: `STORAGE_UNAVAILABLE`; `MODEL_UNAVAILABLE`, when connected workers transcribe but none holds the model or can download it; `NO_MATCHING_WORKER`, when no connected, enabled worker that is not draining could run it; `WAITING_IN_QUEUE`, when the server's caps hold it back or a capable worker has a free slot; otherwise `WORKERS_BUSY`.
 
 There is no filesystem-reachability check. Since every remote worker reaches every storage location identically over HTTP (§9.7), location is never an eligibility concern — only capability is.
 

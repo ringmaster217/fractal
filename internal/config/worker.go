@@ -22,6 +22,7 @@ type Worker struct {
 	WorkDir        string // absolute
 	CacheSize      int64  // of downloaded sources, in bytes
 	ModelsDir      string // absolute
+	DownloadModels bool   // fetch a whisper.cpp model that is not there
 	Takeover       bool
 	FFmpegPath     string
 	FFprobePath    string
@@ -40,6 +41,7 @@ func ParseWorker(args []string, lookupEnv func(string) (string, bool), out io.Wr
 	cfg := Worker{
 		MaxTasks: 1, CacheSize: 50 << 30, FFmpegPath: "ffmpeg", FFprobePath: "ffprobe", WhisperCLIPath: "whisper-cli",
 		FpcalcPath: "fpcalc", LogLevel: slog.LevelInfo, LogFormat: "text", AutoUpdate: true,
+		DownloadModels: true,
 	}
 	var tokenFile string
 
@@ -58,6 +60,8 @@ func ParseWorker(args []string, lookupEnv func(string) (string, bool), out io.Wr
 		&stringValue{&cfg.WorkDir, checkNotEmpty})
 	define("cache-size", "most `bytes` of downloaded sources to keep", &sizeValue{&cfg.CacheSize})
 	define("models-dir", "`directory` of whisper.cpp models (default <work-dir>/models)", &stringValue{&cfg.ModelsDir, checkNotEmpty})
+	fs.BoolVar(&cfg.DownloadModels, "download-models", cfg.DownloadModels,
+		"fetch a whisper.cpp model that is not there from Hugging Face (env "+envName("download-models")+")")
 	fs.BoolVar(&cfg.Takeover, "takeover", false,
 		"replace a session of this persistent worker that the server thinks is alive (env "+envName("takeover")+")")
 	fs.BoolVar(&cfg.AutoUpdate, "auto-update", cfg.AutoUpdate,

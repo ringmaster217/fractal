@@ -173,6 +173,7 @@ Most settings are in the web app, under *Admin > Server Settings*. What the prog
 | `FRACTAL_TRUSTED_PROXIES` | `--trusted-proxies` | none | Proxies whose `X-Forwarded-*` headers are believed. |
 | `FRACTAL_CORS_ORIGINS` | `--cors-origins` | same origin | Other web origins that may call the API. |
 | `FRACTAL_MODELS_DIR` | `--models-dir` | `<data dir>/models` | whisper.cpp models of the built-in worker. |
+| `FRACTAL_DOWNLOAD_MODELS` | `--download-models` | on | Off never downloads a model for the built-in worker. |
 | `FRACTAL_FFMPEG_PATH` | `--ffmpeg-path` | `ffmpeg` | |
 | `FRACTAL_FFPROBE_PATH` | `--ffprobe-path` | `ffprobe` | |
 | `FRACTAL_FPCALC_PATH` | `--fpcalc-path` | `fpcalc` | |
@@ -197,6 +198,7 @@ Most settings are in the web app, under *Admin > Server Settings*. What the prog
 | `FRACTAL_WORK_DIR` | `--work-dir` | `~/.cache/fractal-worker`, on Windows `%LOCALAPPDATA%\fractal-worker` | Downloads and work in progress. |
 | `FRACTAL_CACHE_SIZE` | `--cache-size` | 50 GiB, in bytes | Downloaded sources kept. |
 | `FRACTAL_MODELS_DIR` | `--models-dir` | `<work dir>/models` | whisper.cpp models. |
+| `FRACTAL_DOWNLOAD_MODELS` | `--download-models` | on | Off never downloads a model. |
 | `FRACTAL_NAME` | `--name` | host name | Name of a pool's worker. |
 | `FRACTAL_TAKEOVER` | `--takeover` | off | Replace a session the server thinks is alive. |
 | `FRACTAL_VAAPI_DEVICE` | `--vaapi-device` | `/dev/dri/renderD128` | |
@@ -235,19 +237,11 @@ Workers need the same version as the server, and [move to it themselves](#update
 
 ## Transcription and whisper models
 
-Fractal can write a transcript of the speech in a title, make subtitles from it, and line up existing subtitles with it. It needs a whisper.cpp model, which is not in the image. The default setting is `base`; add a voice activity model too, which keeps whisper from inventing lines during silence:
+Fractal can write a transcript of the speech in a title, make subtitles from it, and line up existing subtitles with it. Choose a model under *Server Settings > Transcription* (the default is `base`), then use **Transcribe** on a title's page, or tick it when queueing a transcode. Larger models are more accurate and slower; `large-v3-turbo` (1.6 GB) is a good one if you can wait.
 
-```sh
-docker compose -f deploy/compose.yaml exec fractal sh -c '
-  mkdir -p /data/models && cd /data/models &&
-  curl -fLO https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin &&
-  curl -fLO https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin'
-docker compose -f deploy/compose.yaml restart
-```
+Models are not in the image. The first task that needs one downloads it from [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp), together with a voice activity model, which keeps whisper from inventing lines during silence. Each machine that transcribes keeps its own in its `models` folder. Downloads are checked against checksums built into Fractal.
 
-Workers look for models when they start, so restart them after adding one. Then use **Transcribe** on a title's page, or tick it when queueing a transcode.
-
-Other models are at [ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp): save `ggml-{name}.bin` in the same folder and choose the name under *Server Settings > Transcription*. Larger models are more accurate and slower; `large-v3-turbo` (1.6 GB) is a good one if you can wait. A remote worker keeps its models in its own `models` folder.
+To work offline, set `FRACTAL_DOWNLOAD_MODELS=false` and put `ggml-{name}.bin` in the models folder yourself, along with [`ggml-silero-v5.1.2.bin`](https://huggingface.co/ggml-org/whisper-vad). The same goes for a model of your own, chosen as *Another model*: Fractal only downloads those that whisper.cpp publishes, and `distil-large-v3`.
 
 The image's `whisper-cli` runs on the processor. For a GPU, build whisper.cpp with CUDA or Vulkan on the worker and point `FRACTAL_WHISPER_CLI_PATH` at it.
 
