@@ -6,6 +6,7 @@ package worker
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -120,13 +121,13 @@ func hls(spec *fractalv1.ProfileSpec) []string {
 // segments reads and removes the playlist of a finished encode.
 func segments(dir string) ([]*durationpb.Duration, error) {
 	name := filepath.Join(dir, playlistName)
-	f, err := os.Open(name) //nolint:gosec // In the task's own output directory.
+	// Read whole, as Windows does not remove a file that is still open.
+	playlist, err := os.ReadFile(name) //nolint:gosec // In the task's own output directory.
 	if err != nil {
 		return nil, fmt.Errorf("reading the playlist: %w", err)
 	}
-	defer func() { _ = f.Close() }()
 	var out []*durationpb.Duration
-	lines := bufio.NewScanner(f)
+	lines := bufio.NewScanner(bytes.NewReader(playlist))
 	for lines.Scan() {
 		value, ok := strings.CutPrefix(lines.Text(), "#EXTINF:")
 		if !ok {
