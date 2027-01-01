@@ -208,7 +208,7 @@ func (j *Jobs) Retry(ctx context.Context, v catalog.Viewer, id string) (out *fra
 // CancelTask stops one task. Cancelling a cancelled task does nothing.
 func (j *Jobs) CancelTask(ctx context.Context, v catalog.Viewer, jobID, id string) (out *fractalv1.TranscodeTask, err error) {
 	err = j.write(ctx, func(tx *sql.Tx, c *changes) error {
-		if out, err = readTask(ctx, tx, v, jobID, id); err != nil {
+		if out, err = j.readTask(ctx, tx, v, jobID, id); err != nil {
 			return err
 		}
 		switch out.State {
@@ -224,7 +224,7 @@ func (j *Jobs) CancelTask(ctx context.Context, v catalog.Viewer, jobID, id strin
 		if err := j.recompute(ctx, tx, jobID, c); err != nil {
 			return err
 		}
-		if out, err = readTask(ctx, tx, v, jobID, id); err != nil {
+		if out, err = j.readTask(ctx, tx, v, jobID, id); err != nil {
 			return err
 		}
 		return j.explain(ctx, tx, out)
@@ -238,7 +238,7 @@ func (j *Jobs) CancelTask(ctx context.Context, v catalog.Viewer, jobID, id strin
 // RetryTask queues one failed or cancelled task again.
 func (j *Jobs) RetryTask(ctx context.Context, v catalog.Viewer, jobID, id string) (out *fractalv1.TranscodeTask, err error) {
 	err = j.write(ctx, func(tx *sql.Tx, c *changes) error {
-		if out, err = readTask(ctx, tx, v, jobID, id); err != nil {
+		if out, err = j.readTask(ctx, tx, v, jobID, id); err != nil {
 			return err
 		}
 		if out.State != fractalv1.TranscodeTask_FAILED && out.State != fractalv1.TranscodeTask_CANCELLED {
@@ -250,7 +250,7 @@ func (j *Jobs) RetryTask(ctx context.Context, v catalog.Viewer, jobID, id string
 		if err := j.requeue(ctx, tx, c, jobID); err != nil {
 			return err
 		}
-		if out, err = readTask(ctx, tx, v, jobID, id); err != nil {
+		if out, err = j.readTask(ctx, tx, v, jobID, id); err != nil {
 			return err
 		}
 		return j.explain(ctx, tx, out)

@@ -134,6 +134,7 @@ func (w *Workers) Capabilities(ctx context.Context, onlineOnly bool) (*fractalv1
 	}
 	var (
 		video, audio, models = named{}, named{}, named{}
+		fetched              = named{}
 		accelerators         = map[capabilityKey]*fractalv1.TranscodeCapabilities_Accelerator{}
 	)
 	for _, s := range sources {
@@ -144,6 +145,7 @@ func (w *Workers) Capabilities(ctx context.Context, onlineOnly bool) (*fractalv1
 		video.add(caps.GetVideoEncoders(), s)
 		audio.add(caps.GetAudioEncoders(), s)
 		models.add(caps.GetWhisperModels(), s)
+		fetched.add(caps.GetDownloadableWhisperModels(), s)
 		out.SupportsTrickplay = out.SupportsTrickplay || caps.GetSupportsTrickplay()
 		out.SupportsMarkerDetection = out.SupportsMarkerDetection || caps.GetSupportsMarkerDetection()
 		for _, a := range caps.GetAccelerators() {
@@ -182,5 +184,6 @@ func (w *Workers) Capabilities(ctx context.Context, onlineOnly bool) (*fractalv1
 		return cmp.Or(cmp.Compare(a.Backend, b.Backend), cmp.Compare(a.Name, b.Name))
 	})
 	out.VideoEncoders, out.AudioEncoders, out.WhisperModels = video.list(), audio.list(), models.list()
+	out.DownloadableWhisperModels = fetched.list()
 	return out, nil
 }

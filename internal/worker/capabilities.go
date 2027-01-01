@@ -67,6 +67,9 @@ func Detect(ctx context.Context, opts DetectOptions) *fractalv1.WorkerCapabiliti
 	// Without the program there is no transcribing, whatever models are there.
 	if _, err := output(ctx, opts.Tools.WhisperCLI, "--help"); err == nil {
 		c.SupportsTranscription, c.WhisperModels = true, models(opts.Tools.ModelsDir)
+		if opts.Tools.ModelsDir != "" {
+			c.DownloadableWhisperModels = opts.Tools.Downloads.speechModels()
+		}
 	}
 	if out, err := output(ctx, opts.Tools.FFmpeg, "-hide_banner", "-version"); err == nil {
 		if fields := strings.Fields(out); len(fields) > 2 {

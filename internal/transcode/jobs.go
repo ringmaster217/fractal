@@ -277,23 +277,29 @@ func readJob(ctx context.Context, q store.Querier, v catalog.Viewer, id string) 
 
 const taskColumns = `t.id, t.job_id, t.type, t.profile_id, t.profile_name, t.stream_index, t.spec, t.result, t.progress,
 	t.output_path, t.state, t.skip_reason, t.assigned_worker_id, t.lease_id, t.lease_expire_time, t.dispatch_tier,
-	t.attempt_count, t.max_attempts, t.error, t.log_path, t.create_time, t.start_time, t.end_time, t.update_time`
+	t.attempt_count, t.max_attempts, t.error, t.log_path, t.create_time, t.start_time, t.end_time, t.update_time,
+	t.hardware_from_server`
 
-func scanTask(sc store.Scanner) (*fractalv1.TranscodeTask, error) {
+func (j *Jobs) scanTask(sc store.Scanner) (*fractalv1.TranscodeTask, error) {
 	var (
 		id, jobID, profileID, profileName, spec, result, progress, outputPath, skip, worker, lease, logPath string
 		typ, stream, state, tier, attempts, maxAttempts                                                     int32
 		failure                                                                                             []byte
 		created, updated                                                                                    int64
 		expires, started, ended                                                                             sql.NullInt64
+		serverHardware                                                                                      bool
 	)
 	if err := sc.Scan(&id, &jobID, &typ, &profileID, &profileName, &stream, &spec, &result, &progress, &outputPath, &state, &skip,
-		&worker, &lease, &expires, &tier, &attempts, &maxAttempts, &failure, &logPath, &created, &started, &ended, &updated); err != nil {
+		&worker, &lease, &expires, &tier, &attempts, &maxAttempts, &failure, &logPath, &created, &started, &ended, &updated,
+		&serverHardware); err != nil {
 		return nil, err
 	}
 	out := &fractalv1.TranscodeTask{}
 	if err := protojson.Unmarshal([]byte(spec), out); err != nil {
 		return nil, fmt.Errorf("task %s: decoding its spec: %w", id, err)
+	}
+	if serverHardware && fractalv1.TranscodeTask_State(state) == fractalv1.TranscodeTask_QUEUED {
+		followServer(out, j.settings.Current().GetTranscoding())
 	}
 	if result != "{}" {
 		output := &fractalv1.TranscodeTask{}
@@ -325,9 +331,9 @@ func scanTask(sc store.Scanner) (*fractalv1.TranscodeTask, error) {
 const taskTables = "transcode_tasks t JOIN transcode_jobs j ON j.id = t.job_id"
 
 // readTask returns a task of a job the viewer may see, or NOT_FOUND.
-func readTask(ctx context.Context, q store.Querier, v catalog.Viewer, jobID, id string) (*fractalv1.TranscodeTask, error) {
+func (j *Jobs) readTask(ctx context.Context, q store.Querier, v catalog.Viewer, jobID, id string) (*fractalv1.TranscodeTask, error) {
 	where := filter.And(filter.SQL{Text: "t.id = ? AND t.job_id = ?", Args: []any{id, jobID}}, v.Libraries("j.library_id"))
-	out, err := scanTask(q.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM "+taskTables+" WHERE "+where.Text, where.Args...))
+	out, err := j.scanTask(q.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM "+taskTables+" WHERE "+where.Text, where.Args...))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errTaskNotFound(id)
 	}
@@ -377,7 +383,7 @@ func (j *Jobs) List(ctx context.Context, v catalog.Viewer, cond filter.SQL, orde
 // GetTask returns one task.
 func (j *Jobs) GetTask(ctx context.Context, v catalog.Viewer, jobID, id string) (out *fractalv1.TranscodeTask, err error) {
 	err = j.read(ctx, func(tx *sql.Tx) error {
-		if out, err = readTask(ctx, tx, v, jobID, id); err != nil {
+		if out, err = j.readTask(ctx, tx, v, jobID, id); err != nil {
 			return err
 		}
 		return j.explain(ctx, tx, out)
@@ -402,7 +408,7 @@ func (j *Jobs) ListTasks(ctx context.Context, v catalog.Viewer, jobID string, co
 			}
 		}
 		var err error
-		if out, next, err = store.Page(ctx, tx, q, after, size, scanTask); err != nil {
+		if out, next, err = store.Page(ctx, tx, q, after, size, j.scanTask); err != nil {
 			return err
 		}
 		if err := j.explain(ctx, tx, out...); err != nil {

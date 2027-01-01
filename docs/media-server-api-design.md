@@ -2095,11 +2095,13 @@ message TranscriptionSettings {
 
 Model selection is a server-wide setting, but a job may override it per-task (§8.3) — useful for re-running one stubborn file on `large-v3` when the default is `base`.
 
-Workers advertise which models they hold locally (§9.3). A transcription task requiring a model no worker has stays `QUEUED` with a scheduling reason rather than failing, so bringing up a suitable worker drains the backlog automatically.
+Workers advertise which models they hold locally, and which they can download (§9.3). A transcription task requiring a model no worker has stays `QUEUED` with a scheduling reason rather than failing, so bringing up a suitable worker drains the backlog automatically.
 
-**Model files.** Workers run whisper.cpp's `whisper-cli` and hold models in one directory (`models-dir`), as `ggml-{name}.bin`; nothing is downloaded for them. The name of a `WhisperModel` is its lower-case form with `_EN` as `.en` and the other underscores as hyphens (`base.en`, `large-v3-turbo`, `distil-large-v3`). `custom_model_id` is such a name, with or without `ggml-` and `.bin`; it is not a path. A quantized file (`ggml-base-q8_0.bin`) also counts as its model (`base`).
+**Model files.** Workers run whisper.cpp's `whisper-cli` and hold models in one directory (`models-dir`), as `ggml-{name}.bin`. The name of a `WhisperModel` is its lower-case form with `_EN` as `.en` and the other underscores as hyphens (`base.en`, `large-v3-turbo`, `distil-large-v3`). `custom_model_id` is such a name, with or without `ggml-` and `.bin`; it is not a path. A quantized file (`ggml-base-q8_0.bin`) also counts as its model (`base`).
 
-whisper.cpp has no compute types: its files are 16-bit floating point or quantized. `FLOAT16` uses the plain file; `FLOAT32` uses it too; `INT8` and `INT8_FLOAT16` use a quantized file if there is one. Where the model used differs from what was asked for, the task log says so. `vad_filter` needs a voice activity model (`ggml-silero-*.bin`) in the same directory; without one the task runs unfiltered and says so in its log. Word times are much better with it. `device: CPU` runs without a GPU; `AUTO` and `CUDA` use whatever the worker's whisper.cpp was built with.
+**Downloads.** A worker downloads a model it lacks when a task first needs it, from Hugging Face directly rather than through the server. Only the files in a catalog built into the worker are downloaded: the models of `ggerganov/whisper.cpp`, quantized ones included, `distil-large-v3` from `distil-whisper/distil-large-v3-ggml`, and the voice activity model `silero-v5.1.2` from `ggml-org/whisper-vad`. Each is fetched from a fixed commit and checked against its size and SHA-256 before use. A file already in the directory is used as it is; any other model has to be put there by hand. The file wanted is the plain one, or for `INT8` and `INT8_FLOAT16` a quantized one where the catalog has it; if fetching it fails and a file of the other kind is there, that is used and the log says so. `--download-models=false` turns downloading off.
+
+whisper.cpp has no compute types: its files are 16-bit floating point or quantized. `FLOAT16` uses the plain file; `FLOAT32` uses it too; `INT8` and `INT8_FLOAT16` use a quantized file if there is one, or one can be downloaded. Where the model used differs from what was asked for, the task log says so. `vad_filter` needs a voice activity model (`ggml-silero-*.bin`) in the same directory, which is downloaded if there is none; without one the task runs unfiltered and says so in its log. Word times are much better with it. `device: CPU` runs without a GPU; `AUTO` and `CUDA` use whatever the worker's whisper.cpp was built with.
 
 A source longer than `max_source_duration` is not transcribed: the task is `SKIPPED` with `SOURCE_TOO_LONG`.
 
@@ -2162,6 +2164,8 @@ message HardwareAccelerationSettings {
 
 The same message appears on `TranscodeProfile.hardware_acceleration_override`, which takes precedence over the server default when set. This is what lets a 480p ladder rung run on the GPU while a 1080p archival rung runs on x264 `slow` for quality.
 
+**When the server default applies.** A task of a profile without an override follows `Settings.transcoding.hardwareAcceleration` for as long as it is `QUEUED`: a change to the setting changes how it is scheduled and what its `profileSpec` shows. The whole message is taken, and fixed in the task when it is leased, so a leased or finished task keeps what it was given. A task that returns to the queue (a released or expired lease, a failed attempt, a retry) follows the server again. An override is copied when the job is created, like the rest of the profile.
+
 **Mode semantics are scheduling semantics, not just encoder flags.** With `REQUIRED`, the scheduler filters candidate workers to those reporting a matching accelerator; if none exist the task stays `QUEUED` with `scheduling_reason: NO_MATCHING_WORKER` rather than failing or silently running in software. With `PREFERRED` and `allow_software_fallback`, any worker may take it and chooses hardware if it has it. Making this explicit avoids the classic surprise of a "hardware transcode" quietly consuming a CPU for six hours.
 
 **What a worker does.** NVENC, VAAPI and QSV decode, scale, tonemap (`tonemapOnGpu`) and encode; an attempt that fails is retried with less on the device, and in software where the mode allows. `maxConcurrentSessions` is counted by each worker for each backend: a full accelerator is passed over for software where allowed, and waited for otherwise. A profile that names a software `encoder` is encoded with it, using hardware only to decode. `VIDEOTOOLBOX`, `AMF`, `V4L2M2M` and `RKMPP` are **untested**: their commands are built but have never been run on such hardware. Of the other three, only VAAPI (on an AMD GPU) has been run.
@@ -2211,6 +2215,8 @@ message TranscodeCapabilities {
   bool supports_marker_detection = 8;
   int32 online_task_capacity = 9;
   int32 total_task_capacity = 10;
+  // Models some worker would fetch when a task first needs one.
+  repeated Capability downloadable_whisper_models = 11;
 }
 ```
 
@@ -2242,6 +2248,8 @@ message TranscodeCapabilities {
   "whisperModels": [ { "name": "base", "availability": "ONLINE" },
                      { "name": "large-v3", "availability": "STALE",
                        "lastSeenTime": "2026-08-05T00:41:11Z" } ],
+  "downloadableWhisperModels": [ { "name": "base", "availability": "ONLINE" },
+                                 { "name": "small", "availability": "ONLINE" } ],
   "supportsTrickplay": true,
   "supportsMarkerDetection": true,
   "onlineTaskCapacity": 4,
@@ -2511,7 +2519,7 @@ A profile carries `video` or `audio`, never both. This is the change that makes 
 
 What workers do with it: an SDR source stays SDR whatever the setting. Preserving needs a 10-bit pixel format (the default when preserving) and, for H.264, a 10-bit profile. `PASSTHROUGH_OR_TONEMAP` preserves HDR in HEVC and AV1 and tonemaps for H.264, which players do not expect to be HDR. HDR10+ is kept as HDR10. Dolby Vision is kept by an ffmpeg whose libx265 or SVT-AV1 can; otherwise `PASSTHROUGH_OR_TONEMAP` and `TONEMAP` work from its HDR10, HLG or SDR base layer, and a source without one (profile 5) cannot be encoded.
 
-Tasks store an immutable snapshot of the profile at creation, so profile edits never corrupt in-flight or historical work; affected titles flip to `PlaybackInfo.state = STALE`.
+Tasks store an immutable snapshot of the profile at creation, so profile edits never corrupt in-flight or historical work; affected titles flip to `PlaybackInfo.state = STALE`. The one part not fixed at creation is the hardware setting of a profile without an override (§7.5).
 
 A profile is required to carry exactly one of `video` or `audio` — submitting both, or neither, is rejected with `INVALID_ARGUMENT` rather than guessed at. A ladder of N rungs is therefore N video profiles plus, typically, one audio profile referenced by every job: the audio encode is declared once instead of once per rung, so adding a 1440p rung to a ladder does not silently re-specify — or re-encode — the Japanese audio track.
 
@@ -3030,7 +3038,10 @@ message TranscodeTask {
   // RENDITION and AUDIO_RENDITION.
   string profile_id = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   string profile_display_name = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
-  ProfileSpec profile_spec = 6 [(google.api.field_behavior) = OUTPUT_ONLY];   // immutable snapshot
+  // A snapshot taken when the job is created, except for hardware_acceleration:
+  // without an override on the profile, it is the server's setting as it is now
+  // while the task is QUEUED, and is fixed when the task is leased.
+  ProfileSpec profile_spec = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // AUDIO_RENDITION only: the MediaSource.audio.stream_index this task encodes.
   // One task per (profile × selected stream), so a failed Japanese track does
@@ -3363,6 +3374,9 @@ message WorkerCapabilities {
   repeated string video_encoders = 2;    // "libx264", "h264_nvenc", "libsvtav1"
   repeated string audio_encoders = 3;
   repeated string whisper_models = 4;    // locally present: "base", "large-v3"
+  // Models the worker fetches when a task first needs one; empty when its
+  // downloads are off.
+  repeated string downloadable_whisper_models = 15;
   bool   supports_rendition = 5;
   bool   supports_transcription = 6;
   bool   supports_audio_rendition = 12;
@@ -3441,6 +3455,7 @@ POST /v1/workers:register
                         "encodeCodecs": ["h264","hevc","av1"], "maxSessions": 8 } ],
     "videoEncoders": ["libx264","libx265","h264_nvenc","hevc_nvenc"],
     "whisperModels": ["base","large-v3"],
+    "downloadableWhisperModels": ["base","small","large-v3"],
     "supportsRendition": true, "supportsTranscription": true,
     "cpuCount": 16, "memoryBytes": "68719476736", "platform": "linux/amd64"
   },
@@ -3554,7 +3569,7 @@ A task is dispatchable to a worker only when all hold:
 1. Worker is `IDLE` or `BUSY`, `enabled`, and below `max_concurrent_tasks`.
 2. `worker_selector` on the profile (`RENDITION` only) is a subset of the worker's `labels`.
 3. For `RENDITION`: the worker reports an encoder for the target codec; and, if the effective hardware mode is `REQUIRED`, an accelerator in `allowed_backends` supporting that codec. A profile with `dynamic_range_handling: PRESERVE` additionally requires an encoder that can carry the source's dynamic range.
-4. For `TRANSCRIPTION`: `supports_transcription`, and the task's model is present in `whisper_models`.
+4. For `TRANSCRIPTION`: `supports_transcription`, and the task's model is present in `whisper_models` or `downloadable_whisper_models`.
 5. For `AUDIO_RENDITION`: `supports_audio_rendition` and the target audio encoder.
 6. For `TRICKPLAY`: `supports_trickplay`. Effectively universal — it is one low-resolution decode pass — so it is a capability flag only so a specialised worker can opt out.
 7. For `MARKER_DETECTION`: `supports_marker_detection`.
@@ -3566,7 +3581,7 @@ Matching is on what the worker reports. A rendition needs an ffmpeg encoder for 
 
 A task whose output goes to a storage location (all but `MARKER_DETECTION`) also waits while that location is disabled, not `OK`, or out of space beyond its reserve.
 
-`scheduling_reason` is worked out when a `QUEUED` task is read, the first of these that applies: `STORAGE_UNAVAILABLE`; `MODEL_UNAVAILABLE`, when connected workers transcribe but none holds the model; `NO_MATCHING_WORKER`, when no connected, enabled worker that is not draining could run it; `WAITING_IN_QUEUE`, when the server's caps hold it back or a capable worker has a free slot; otherwise `WORKERS_BUSY`.
+`scheduling_reason` is worked out when a `QUEUED` task is read, the first of these that applies: `STORAGE_UNAVAILABLE`; `MODEL_UNAVAILABLE`, when connected workers transcribe but none holds the model or can download it; `NO_MATCHING_WORKER`, when no connected, enabled worker that is not draining could run it; `WAITING_IN_QUEUE`, when the server's caps hold it back or a capable worker has a free slot; otherwise `WORKERS_BUSY`.
 
 There is no filesystem-reachability check. Since every remote worker reaches every storage location identically over HTTP (§9.7), location is never an eligibility concern — only capability is.
 

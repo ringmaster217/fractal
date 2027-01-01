@@ -28,6 +28,7 @@ type Config struct {
 	WhisperCLIPath string
 	FpcalcPath     string
 	ModelsDir      string // whisper.cpp models of the built-in worker; absolute
+	DownloadModels bool   // the built-in worker may fetch a model it lacks
 	TMDBURL        string // "" = themoviedb.org's API
 	TMDBImageURL   string // "" = themoviedb.org's pictures
 	UpdateURL      string // of the releases; "" = Fractal's on GitHub
@@ -56,6 +57,7 @@ func Parse(args []string, lookupEnv func(string) (string, bool), out io.Writer) 
 		LogFormat:      "text",
 
 		AutoUpdate:              true,
+		DownloadModels:          true,
 		EventConnections:        200,
 		EventConnectionsPerUser: 10,
 	}
@@ -83,6 +85,8 @@ func Parse(args []string, lookupEnv func(string) (string, bool), out io.Writer) 
 	define("fpcalc-path", "Chromaprint fpcalc `program`", &stringValue{&cfg.FpcalcPath, checkNotEmpty})
 	define("models-dir", "`directory` of whisper.cpp models for the built-in worker (default <data-dir>/models)",
 		&stringValue{&cfg.ModelsDir, checkNotEmpty})
+	fs.BoolVar(&cfg.DownloadModels, "download-models", cfg.DownloadModels,
+		"let the built-in worker fetch a whisper.cpp model it lacks from Hugging Face (env "+envName("download-models")+")")
 	define("tmdb-url", "`URL` of the TMDB API, for a mirror or a test (default themoviedb.org's)",
 		&stringValue{&cfg.TMDBURL, checkHTTPURL})
 	define("tmdb-image-url", "`URL` that TMDB's picture paths are under (default themoviedb.org's)",

@@ -40,6 +40,8 @@ type plannedTask struct {
 	spec        *fractalv1.TranscodeTask // only its spec fields
 	skip        string
 	bytes       int64
+	// The profile has no hardware override of its own.
+	serverHardware bool
 }
 
 type plannedJob struct {
@@ -158,7 +160,8 @@ func plan(ctx context.Context, tx *sql.Tx, st *fractalv1.Settings, v catalog.Vie
 		if p.Kind == fractalv1.TranscodeProfile_VIDEO {
 			task := plannedTask{
 				typ: fractalv1.TranscodeTask_RENDITION, profileID: p.Id, profileName: p.DisplayName,
-				spec: &fractalv1.TranscodeTask{ProfileSpec: spec}, bytes: size(videoBitrate(p.Video)),
+				serverHardware: p.HardwareAccelerationOverride == nil,
+				spec:           &fractalv1.TranscodeTask{ProfileSpec: spec}, bytes: size(videoBitrate(p.Video)),
 			}
 			switch video := source.GetVideo(); {
 			case video == nil:
@@ -183,6 +186,7 @@ func plan(ctx context.Context, tx *sql.Tx, st *fractalv1.Settings, v catalog.Vie
 			out.tasks = append(out.tasks, plannedTask{
 				typ: fractalv1.TranscodeTask_AUDIO_RENDITION, profileID: p.Id, profileName: p.DisplayName,
 				stream: stream.StreamIndex, spec: &fractalv1.TranscodeTask{ProfileSpec: spec}, bytes: size(bitrate),
+				serverHardware: p.HardwareAccelerationOverride == nil,
 			})
 		}
 	}

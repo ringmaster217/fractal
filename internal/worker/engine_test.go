@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -159,4 +160,72 @@ func TestFinishBeforeRunning(t *testing.T) {
 	if got := server.said(); strings.Contains(got, "complete") {
 		t.Errorf("calls: %s", got)
 	}
+}
+
+// beating is a server that notes the models of each heartbeat, or "-" for one
+// that tells of no change.
+type beating struct {
+	*oneTask
+	beats chan string
+}
+
+func (s beating) Register(context.Context, *fractalv1.RegisterWorkerRequest) (*fractalv1.RegisterWorkerResponse, error) {
+	return &fractalv1.RegisterWorkerResponse{
+		Worker: &fractalv1.Worker{Id: "w_1"}, HeartbeatInterval: durationpb.New(10 * time.Millisecond),
+		LeaseDuration: durationpb.New(time.Hour),
+	}, nil
+}
+
+func (s beating) Heartbeat(ctx context.Context, req *fractalv1.HeartbeatRequest) (*fractalv1.HeartbeatResponse, error) {
+	said := "-"
+	if c := req.Capabilities; c != nil {
+		said = strings.Join(c.WhisperModels, " ")
+	}
+	select {
+	case s.beats <- said:
+	case <-ctx.Done():
+	}
+	return &fractalv1.HeartbeatResponse{}, nil
+}
+
+func TestHeartbeatTellsOfNewModels(t *testing.T) {
+	dir := t.TempDir()
+	server := beating{newOneTask(), make(chan string)}
+	engine := New(Options{
+		Transport: server, Tools: Tools{ModelsDir: dir},
+		Registration: &fractalv1.RegisterWorkerRequest{
+			Capabilities: &fractalv1.WorkerCapabilities{SupportsTranscription: true},
+		},
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- engine.Run(ctx) }()
+	next := func() string {
+		t.Helper()
+		select {
+		case said := <-server.beats:
+			return said
+		case <-time.After(10 * time.Second):
+			t.Fatal("no heartbeat")
+			return ""
+		}
+	}
+	if said := next(); said != "-" {
+		t.Errorf("first heartbeat: %q", said)
+	}
+	if err := os.WriteFile(modelPath(dir, "tiny"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	said := next()
+	for i := 0; said == "-" && i < 3; i++ {
+		said = next()
+	}
+	if said != "tiny" {
+		t.Errorf("after a model appeared: %q", said)
+	}
+	if said := next(); said != "-" {
+		t.Errorf("told twice: %q", said)
+	}
+	cancel()
+	ran(t, done)
 }

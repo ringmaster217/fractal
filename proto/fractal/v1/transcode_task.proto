@@ -30,7 +30,10 @@ message TranscodeTask {
   // RENDITION and AUDIO_RENDITION.
   string profile_id = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   string profile_display_name = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
-  ProfileSpec profile_spec = 6 [(google.api.field_behavior) = OUTPUT_ONLY]; // immutable snapshot
+  // A snapshot taken when the job is created, except for hardware_acceleration:
+  // without an override on the profile, it is the server's setting as it is now
+  // while the task is QUEUED, and is fixed when the task is leased.
+  ProfileSpec profile_spec = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // AUDIO_RENDITION only: the MediaSource.audio.stream_index this task encodes.
   // One task per (profile × selected stream), so a failed Japanese track does

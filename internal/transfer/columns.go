@@ -33,7 +33,7 @@ var (
 	taskColumns = []string{
 		"position", "type", "profile_id", "profile_name", "stream_index", "spec", "result", "progress", "progress_percent",
 		"state", "skip_reason", "attempt_count", "max_attempts", "error", "create_time", "start_time", "end_time",
-		"update_time",
+		"update_time", "hardware_from_server",
 	}
 )
 

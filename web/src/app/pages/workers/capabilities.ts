@@ -35,7 +35,13 @@ export class Capabilities {
     return [
       { title: 'Video encoders', list: c.videoEncoders, none: 'No worker has a video encoder.' },
       { title: 'Audio encoders', list: c.audioEncoders, none: 'No worker has an audio encoder.' },
-      { title: 'Speech models', list: c.whisperModels, none: 'No worker has a speech model.' },
+      {
+        title: 'Speech models',
+        list: c.whisperModels,
+        none: c.downloadableWhisperModels.length
+          ? 'None yet. A worker downloads a model when it first needs it.'
+          : 'No worker has a speech model.',
+      },
     ];
   });
 

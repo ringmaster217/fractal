@@ -9,7 +9,7 @@ import (
 )
 
 // boolFlags are the flags of "serve" and "worker" that take no value.
-var boolFlags = map[string]bool{"auto-update": true, "takeover": true}
+var boolFlags = map[string]bool{"auto-update": true, "download-models": true, "takeover": true}
 
 type flagValue struct{ name, value string }
 

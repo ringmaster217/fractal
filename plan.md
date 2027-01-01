@@ -341,8 +341,8 @@ web/                    Angular app; generated TypeScript in web/src/gen
 ### 32. Transcription
 - **Methods:** 116, 117, 137, 138, 189, 196
 - **Read:** §6.3, §7.3, §8.3; the current whisper.cpp documentation for flags and model files.
-- **Build:** the `TRANSCRIPTION` task using `whisper-cli`: audio extraction, language detection or forcing, word timestamps, voice-activity filtering, beam size and device; a documented mapping from `WhisperModel` and `ComputeType` to model files, reporting any approximation in the task log; model detection in a configured directory (models are not downloaded automatically); the transcript resource and its four content formats. Also `max_source_duration`.
-- **Done when:** a short speech clip produces a transcript in all four formats, a missing model leaves the task `QUEUED` with `MODEL_UNAVAILABLE`, and tests that need the binary skip without it.
+- **Build:** the `TRANSCRIPTION` task using `whisper-cli`: audio extraction, language detection or forcing, word timestamps, voice-activity filtering, beam size and device; a documented mapping from `WhisperModel` and `ComputeType` to model files, reporting any approximation in the task log; model detection in a configured directory, and downloading a missing model when a task first needs it; the transcript resource and its four content formats. Also `max_source_duration`.
+- **Done when:** a short speech clip produces a transcript in all four formats, a model that no worker has or can download leaves the task `QUEUED` with `MODEL_UNAVAILABLE`, and tests that need the binary skip without it.
 
 ### 33. Subtitle alignment and generation
 - **Methods:** 111, 114, 115, 132, 135, 136

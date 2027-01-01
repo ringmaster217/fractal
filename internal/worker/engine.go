@@ -37,6 +37,9 @@ type Engine struct {
 	handlers     Handlers
 	tools        Tools
 	log          *slog.Logger
+	// reported is the capabilities the server was last told. register sets
+	// it, and the heartbeats of that session then keep it.
+	reported *fractalv1.WorkerCapabilities
 
 	mu    sync.Mutex
 	tasks map[string]context.CancelCauseFunc // by lease
@@ -132,11 +135,22 @@ func (e *Engine) Run(ctx context.Context) error {
 	}
 }
 
+// capabilities is what the worker can do now: the models in its directory may
+// have changed since it was looked at, by a download or by hand.
+func (e *Engine) capabilities() *fractalv1.WorkerCapabilities {
+	c := proto.CloneOf(e.registration.GetCapabilities())
+	if c.GetSupportsTranscription() && e.tools.ModelsDir != "" {
+		c.WhisperModels = models(e.tools.ModelsDir)
+	}
+	return c
+}
+
 // register keeps trying while the server cannot be reached or an earlier
 // session is still alive. It returns errShutdown if ctx ends.
 func (e *Engine) register(ctx context.Context, takeover bool) (*fractalv1.RegisterWorkerResponse, error) {
 	req := proto.CloneOf(e.registration)
 	req.Takeover = takeover
+	req.Capabilities = e.capabilities()
 	for wait := pollPause; ; wait = min(2*wait, maxPause) {
 		out, err := e.transport.Register(ctx, req)
 		switch {
@@ -144,6 +158,7 @@ func (e *Engine) register(ctx context.Context, takeover bool) (*fractalv1.Regist
 			return nil, errShutdown
 		case err == nil:
 			e.log.Info("registered", "worker_id", out.Worker.GetId())
+			e.reported = req.Capabilities
 			return out, nil
 		case !transient(err) && codeOf(err) != code.Code_ALREADY_EXISTS:
 			return nil, fmt.Errorf("registering: %w", err)
@@ -251,9 +266,16 @@ func (e *Engine) heartbeats(ctx context.Context, reg *fractalv1.RegisterWorkerRe
 		if len(ids) > 0 {
 			state = fractalv1.Worker_BUSY
 		}
+		req := &fractalv1.HeartbeatRequest{State: state, LeaseIds: ids}
+		if now := e.capabilities(); !proto.Equal(now, e.reported) {
+			req.Capabilities = now
+		}
 		call, cancel := context.WithTimeout(ctx, max(interval, 5*time.Second))
-		out, err := e.transport.Heartbeat(call, &fractalv1.HeartbeatRequest{State: state, LeaseIds: ids})
+		out, err := e.transport.Heartbeat(call, req)
 		cancel()
+		if err == nil && req.Capabilities != nil {
+			e.reported = req.Capabilities
+		}
 		switch {
 		case codeOf(err) == code.Code_UNAUTHENTICATED:
 			lose(errSessionLost)

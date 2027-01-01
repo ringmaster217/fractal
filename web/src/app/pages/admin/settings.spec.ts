@@ -99,6 +99,23 @@ describe('server settings', () => {
     expect(TABS).toHaveLength(12);
   });
 
+  it('says which speech models are downloaded, and which no worker can get', async () => {
+    const online = (name: string) => ({ name, availability: 'ONLINE' });
+    server.on('GET /v1/transcodeCapabilities', {
+      body: {
+        whisperModels: [online('tiny')],
+        downloadableWhisperModels: [online('tiny'), online('base')],
+      },
+    });
+    const app = await open('/admin/settings?tab=transcription');
+    const options = [...app.page.querySelectorAll('[data-field="transcription.model"] option')].map(
+      (o) => o.textContent!.trim(),
+    );
+    expect(options).toContain('tiny');
+    expect(options).toContain('base — downloaded when first used');
+    expect(options).toContain('small — no worker has it');
+  });
+
   it('saves only the fields changed on the tab it saves', async () => {
     server.on('PATCH /v1/settings', {
       body: { ...SETTINGS, serverName: 'Attic', etag: 'e2' },

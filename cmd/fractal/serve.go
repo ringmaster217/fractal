@@ -305,13 +305,17 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, ready func(
 					cancelCause(errRestart)
 				}
 			})
+			var downloads *worker.Downloader
+			if cfg.DownloadModels {
+				downloads = worker.NewDownloader()
+			}
 			wg.Go(func() {
 				worker.RunBuiltin(ctx, worker.BuiltinOptions{
 					Workers: workers, Settings: cfgSvc, Handlers: handlers(), Log: log.With("worker", "built-in"),
 					Detect: worker.DetectOptions{
 						Tools: worker.Tools{
 							FFmpeg: cfg.FFmpegPath, FFprobe: cfg.FFprobePath, WhisperCLI: cfg.WhisperCLIPath, Fpcalc: cfg.FpcalcPath,
-							ModelsDir: cfg.ModelsDir,
+							ModelsDir: cfg.ModelsDir, Downloads: downloads,
 						},
 						Version: version,
 					},

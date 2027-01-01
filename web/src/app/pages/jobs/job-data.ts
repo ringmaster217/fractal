@@ -30,7 +30,7 @@ const REASONS: Record<string, string> = {
   NO_MATCHING_WORKER:
     'No connected worker can run this. Check that one is online with the encoder or capability it needs.',
   WORKERS_BUSY: 'Every worker that could run this is busy.',
-  MODEL_UNAVAILABLE: 'No connected worker has the speech model this needs.',
+  MODEL_UNAVAILABLE: 'No connected worker has the speech model this needs, or can download it.',
   STORAGE_UNAVAILABLE: 'Its storage location is disabled, unreachable or out of space.',
   WAITING_IN_QUEUE: 'Waiting its turn in the queue.',
 };

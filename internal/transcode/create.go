@@ -176,10 +176,10 @@ func (n *creation) insert(ctx context.Context, r request, p *plannedJob) (string
 			state, path, ended = fractalv1.TranscodeTask_SKIPPED, "", sql.NullInt64{Int64: now, Valid: true}
 		}
 		if _, err := n.tx.ExecContext(ctx, `INSERT INTO transcode_tasks (id, job_id, position, type, profile_id, profile_name,
-			stream_index, spec, output_path, state, skip_reason, max_attempts, create_time, end_time, update_time)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			stream_index, spec, output_path, state, skip_reason, max_attempts, create_time, end_time, update_time, hardware_from_server)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			store.NewID(store.PrefixTask), id, i, int32(t.typ), t.profileID, t.profileName, t.stream, string(spec), path, int32(state), t.skip,
-			attempts, now, ended, now); err != nil {
+			attempts, now, ended, now, t.serverHardware); err != nil {
 			return "", err
 		}
 	}

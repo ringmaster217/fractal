@@ -37,6 +37,8 @@ jobs:
       - run: go test ./internal/fsaccess ./internal/store -run '^(TestDiskUsage|TestURIPath)$'
         shell: bash
       - run: go test ./internal/update
+      - run: go test ./internal/worker -run '^TestSegments$'
+        shell: bash
       - name: Start the server
         shell: bash
         run: |

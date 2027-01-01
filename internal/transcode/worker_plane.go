@@ -44,7 +44,8 @@ func checkCapabilities(c *fractalv1.WorkerCapabilities) error {
 	short := func(values ...string) bool {
 		return !slices.ContainsFunc(values, func(s string) bool { return len(s) > 200 })
 	}
-	lists := [][]string{c.GetVideoEncoders(), c.GetAudioEncoders(), c.GetWhisperModels()}
+	lists := [][]string{c.GetVideoEncoders(), c.GetAudioEncoders(), c.GetWhisperModels(),
+		c.GetDownloadableWhisperModels()}
 	if len(c.GetAccelerators()) > 32 || !short(c.GetPlatform(), c.GetFfmpegVersion(), c.GetWorkerVersion()) {
 		return apierr.InvalidField(field, "is too large")
 	}

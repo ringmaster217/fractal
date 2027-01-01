@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
 	"github.com/ringmaster217/fractal/internal/store"
@@ -32,6 +33,8 @@ type need struct {
 	spec     *fractalv1.TranscodeTask // the profile and transcription snapshots
 	dynamic  fractalv1.VideoStream_DynamicRange
 	location string
+	// spec carries the server's hardware setting as it is now.
+	serverHardware bool
 }
 
 // agent is a worker as scheduling sees it.
@@ -154,7 +157,9 @@ func capable(a *agent, n *need) bool {
 			return slices.Contains(audioEncoders[audio.GetCodec()], e)
 		})
 	case fractalv1.TranscodeTask_TRANSCRIPTION:
-		return c.GetSupportsTranscription() && slices.Contains(c.GetWhisperModels(), ModelName(n.spec.GetTranscriptionSpec()))
+		model := ModelName(n.spec.GetTranscriptionSpec())
+		return c.GetSupportsTranscription() &&
+			(slices.Contains(c.GetWhisperModels(), model) || slices.Contains(c.GetDownloadableWhisperModels(), model))
 	case fractalv1.TranscodeTask_TRICKPLAY:
 		return c.GetSupportsTrickplay()
 	case fractalv1.TranscodeTask_MARKER_DETECTION:
@@ -168,22 +173,35 @@ func (n *need) writes() bool { return n.typ != fractalv1.TranscodeTask_MARKER_DE
 
 // needColumns are read by scanNeed, from taskTables joined to items.
 const (
-	needColumns = "t.type, t.spec, i.source, j.storage_location_id"
+	needColumns = "t.type, t.spec, t.hardware_from_server, i.source, j.storage_location_id"
 	needTables  = taskTables + " JOIN items i ON i.id = j.item_id"
 )
 
-func scanNeed(sc store.Scanner, more ...any) (*need, error) {
+// followServer gives a task that takes the server's hardware setting the one in
+// st.
+func followServer(task *fractalv1.TranscodeTask, st *fractalv1.TranscodingSettings) {
+	if p := task.GetProfileSpec(); p != nil {
+		p.HardwareAcceleration = proto.CloneOf(st.GetHardwareAcceleration())
+	}
+}
+
+// scanNeed reads the needColumns of a queued task, as it would be leased under
+// st, and any more columns after them.
+func scanNeed(sc store.Scanner, st *fractalv1.TranscodingSettings, more ...any) (*need, error) {
 	var (
 		n            = &need{spec: &fractalv1.TranscodeTask{}}
 		typ          int32
 		spec, source string
 	)
-	if err := sc.Scan(append([]any{&typ, &spec, &source, &n.location}, more...)...); err != nil {
+	if err := sc.Scan(append([]any{&typ, &spec, &n.serverHardware, &source, &n.location}, more...)...); err != nil {
 		return nil, err
 	}
 	n.typ = fractalv1.TranscodeTask_Type(typ)
 	if err := protojson.Unmarshal([]byte(spec), n.spec); err != nil {
 		return nil, err
+	}
+	if n.serverHardware {
+		followServer(n.spec, st)
 	}
 	var media fractalv1.MediaSource
 	if err := protoParse(source, &media); err != nil {
@@ -303,7 +321,7 @@ func (j *Jobs) explain(ctx context.Context, q store.Querier, tasks ...*fractalv1
 	}
 	st := j.settings.Current().GetTranscoding()
 	for _, t := range queued {
-		n, err := scanNeed(q.QueryRowContext(ctx, "SELECT "+needColumns+" FROM "+needTables+" WHERE t.id = ?", t.Id))
+		n, err := scanNeed(q.QueryRowContext(ctx, "SELECT "+needColumns+" FROM "+needTables+" WHERE t.id = ?", t.Id), st)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue // deleted meanwhile
 		}

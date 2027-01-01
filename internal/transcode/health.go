@@ -39,7 +39,7 @@ func (j *Jobs) QueueDepths(ctx context.Context) ([]*fractalv1.QueueDepth, error)
 		defer func() { _ = rows.Close() }()
 		for rows.Next() {
 			var job string
-			n, err := scanNeed(rows, &job)
+			n, err := scanNeed(rows, st, &job)
 			if err != nil {
 				return err
 			}

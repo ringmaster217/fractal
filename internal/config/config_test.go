@@ -41,6 +41,7 @@ func TestDefaults(t *testing.T) {
 		FpcalcPath:              "fpcalc",
 		ModelsDir:               "/home/u/.local/share/fractal/models",
 		AutoUpdate:              true,
+		DownloadModels:          true,
 		EventConnections:        200,
 		EventConnectionsPerUser: 10,
 		LogLevel:                slog.LevelInfo,
@@ -102,6 +103,7 @@ func allSettings() map[string]string {
 		"tmdb-image-url":   "https://images.example/t",
 		"update-url":       "https://mirror.example/releases",
 		"auto-update":      "false",
+		"download-models":  "false",
 		"log-level":        "debug",
 		"log-format":       "json",
 	}

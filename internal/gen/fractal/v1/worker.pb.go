@@ -544,23 +544,26 @@ func (x *Worker) GetEtag() string {
 }
 
 type WorkerCapabilities struct {
-	state                   protoimpl.MessageState `protogen:"open.v1"`
-	Accelerators            []*Accelerator         `protobuf:"bytes,1,rep,name=accelerators,proto3" json:"accelerators,omitempty"`
-	VideoEncoders           []string               `protobuf:"bytes,2,rep,name=video_encoders,json=videoEncoders,proto3" json:"video_encoders,omitempty"` // "libx264", "h264_nvenc", "libsvtav1"
-	AudioEncoders           []string               `protobuf:"bytes,3,rep,name=audio_encoders,json=audioEncoders,proto3" json:"audio_encoders,omitempty"`
-	WhisperModels           []string               `protobuf:"bytes,4,rep,name=whisper_models,json=whisperModels,proto3" json:"whisper_models,omitempty"` // locally present: "base", "large-v3"
-	SupportsRendition       bool                   `protobuf:"varint,5,opt,name=supports_rendition,json=supportsRendition,proto3" json:"supports_rendition,omitempty"`
-	SupportsTranscription   bool                   `protobuf:"varint,6,opt,name=supports_transcription,json=supportsTranscription,proto3" json:"supports_transcription,omitempty"`
-	SupportsAudioRendition  bool                   `protobuf:"varint,12,opt,name=supports_audio_rendition,json=supportsAudioRendition,proto3" json:"supports_audio_rendition,omitempty"`
-	SupportsTrickplay       bool                   `protobuf:"varint,13,opt,name=supports_trickplay,json=supportsTrickplay,proto3" json:"supports_trickplay,omitempty"`
-	SupportsMarkerDetection bool                   `protobuf:"varint,14,opt,name=supports_marker_detection,json=supportsMarkerDetection,proto3" json:"supports_marker_detection,omitempty"`
-	CpuCount                int32                  `protobuf:"varint,7,opt,name=cpu_count,json=cpuCount,proto3" json:"cpu_count,omitempty"`
-	MemoryBytes             int64                  `protobuf:"varint,8,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
-	Platform                string                 `protobuf:"bytes,9,opt,name=platform,proto3" json:"platform,omitempty"` // "linux/amd64"
-	FfmpegVersion           string                 `protobuf:"bytes,10,opt,name=ffmpeg_version,json=ffmpegVersion,proto3" json:"ffmpeg_version,omitempty"`
-	WorkerVersion           string                 `protobuf:"bytes,11,opt,name=worker_version,json=workerVersion,proto3" json:"worker_version,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Accelerators  []*Accelerator         `protobuf:"bytes,1,rep,name=accelerators,proto3" json:"accelerators,omitempty"`
+	VideoEncoders []string               `protobuf:"bytes,2,rep,name=video_encoders,json=videoEncoders,proto3" json:"video_encoders,omitempty"` // "libx264", "h264_nvenc", "libsvtav1"
+	AudioEncoders []string               `protobuf:"bytes,3,rep,name=audio_encoders,json=audioEncoders,proto3" json:"audio_encoders,omitempty"`
+	WhisperModels []string               `protobuf:"bytes,4,rep,name=whisper_models,json=whisperModels,proto3" json:"whisper_models,omitempty"` // locally present: "base", "large-v3"
+	// Models the worker fetches when a task first needs one; empty when its
+	// downloads are off.
+	DownloadableWhisperModels []string `protobuf:"bytes,15,rep,name=downloadable_whisper_models,json=downloadableWhisperModels,proto3" json:"downloadable_whisper_models,omitempty"`
+	SupportsRendition         bool     `protobuf:"varint,5,opt,name=supports_rendition,json=supportsRendition,proto3" json:"supports_rendition,omitempty"`
+	SupportsTranscription     bool     `protobuf:"varint,6,opt,name=supports_transcription,json=supportsTranscription,proto3" json:"supports_transcription,omitempty"`
+	SupportsAudioRendition    bool     `protobuf:"varint,12,opt,name=supports_audio_rendition,json=supportsAudioRendition,proto3" json:"supports_audio_rendition,omitempty"`
+	SupportsTrickplay         bool     `protobuf:"varint,13,opt,name=supports_trickplay,json=supportsTrickplay,proto3" json:"supports_trickplay,omitempty"`
+	SupportsMarkerDetection   bool     `protobuf:"varint,14,opt,name=supports_marker_detection,json=supportsMarkerDetection,proto3" json:"supports_marker_detection,omitempty"`
+	CpuCount                  int32    `protobuf:"varint,7,opt,name=cpu_count,json=cpuCount,proto3" json:"cpu_count,omitempty"`
+	MemoryBytes               int64    `protobuf:"varint,8,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
+	Platform                  string   `protobuf:"bytes,9,opt,name=platform,proto3" json:"platform,omitempty"` // "linux/amd64"
+	FfmpegVersion             string   `protobuf:"bytes,10,opt,name=ffmpeg_version,json=ffmpegVersion,proto3" json:"ffmpeg_version,omitempty"`
+	WorkerVersion             string   `protobuf:"bytes,11,opt,name=worker_version,json=workerVersion,proto3" json:"worker_version,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *WorkerCapabilities) Reset() {
@@ -617,6 +620,13 @@ func (x *WorkerCapabilities) GetAudioEncoders() []string {
 func (x *WorkerCapabilities) GetWhisperModels() []string {
 	if x != nil {
 		return x.WhisperModels
+	}
+	return nil
+}
+
+func (x *WorkerCapabilities) GetDownloadableWhisperModels() []string {
+	if x != nil {
+		return x.DownloadableWhisperModels
 	}
 	return nil
 }
@@ -1960,12 +1970,13 @@ const file_fractal_v1_worker_proto_rawDesc = "" +
 	"\x04BUSY\x10\x03\x12\f\n" +
 	"\bDRAINING\x10\x04\x12\v\n" +
 	"\aOFFLINE\x10\x05\x12\f\n" +
-	"\bDISABLED\x10\x06\"\xfb\x04\n" +
+	"\bDISABLED\x10\x06\"\xbb\x05\n" +
 	"\x12WorkerCapabilities\x12;\n" +
 	"\faccelerators\x18\x01 \x03(\v2\x17.fractal.v1.AcceleratorR\faccelerators\x12%\n" +
 	"\x0evideo_encoders\x18\x02 \x03(\tR\rvideoEncoders\x12%\n" +
 	"\x0eaudio_encoders\x18\x03 \x03(\tR\raudioEncoders\x12%\n" +
-	"\x0ewhisper_models\x18\x04 \x03(\tR\rwhisperModels\x12-\n" +
+	"\x0ewhisper_models\x18\x04 \x03(\tR\rwhisperModels\x12>\n" +
+	"\x1bdownloadable_whisper_models\x18\x0f \x03(\tR\x19downloadableWhisperModels\x12-\n" +
 	"\x12supports_rendition\x18\x05 \x01(\bR\x11supportsRendition\x125\n" +
 	"\x16supports_transcription\x18\x06 \x01(\bR\x15supportsTranscription\x128\n" +
 	"\x18supports_audio_rendition\x18\f \x01(\bR\x16supportsAudioRendition\x12-\n" +

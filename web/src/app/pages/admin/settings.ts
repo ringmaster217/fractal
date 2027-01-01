@@ -321,15 +321,21 @@ export class SettingsPage {
       return '';
     }
     let found: { availability: Availability; lastSeenTime?: unknown }[];
+    // Those that would be fetched by the worker that needs them.
+    let fetched: { name: string; availability: Availability }[] = [];
     if (field.path === 'transcoding.hardwareAcceleration.allowedBackends') {
       found = capabilities.accelerators.filter((a) => a.backend === value);
     } else if (field.path === 'transcription.model' && value !== WhisperModel.CUSTOM) {
       found = capabilities.whisperModels.filter((m) => m.name === modelName(value));
+      fetched = capabilities.downloadableWhisperModels.filter((m) => m.name === modelName(value));
     } else {
       return '';
     }
     if (found.some((c) => c.availability === Availability.ONLINE)) {
       return '';
+    }
+    if (fetched.some((c) => c.availability === Availability.ONLINE)) {
+      return ' — downloaded when first used';
     }
     return found.length ? ' — its workers are away' : ' — no worker has it';
   }
