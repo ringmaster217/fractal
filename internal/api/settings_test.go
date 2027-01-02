@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +25,15 @@ func (e *authEnv) patchSettings(token, mask, body string) response {
 	return e.patch("/v1/settings?updateMask="+url.QueryEscape(mask), token, body)
 }
 
+// seededVideoProfiles are the default video profiles of a new server, most of
+// them disabled.
+var seededVideoProfiles = []string{
+	"2160p-h264", "1080p-h264", "720p-h264", "480p-h264",
+	"2160p-hevc", "1080p-hevc", "720p-hevc", "480p-hevc",
+	"2160p-hevc-hdr", "1080p-hevc-hdr", "720p-hevc-hdr", "480p-hevc-hdr",
+	"2160p-av1-hdr", "1080p-av1-hdr", "720p-av1-hdr", "480p-av1-hdr",
+}
+
 func TestGetSettingsDefaults(t *testing.T) {
 	e := newAuthEnv(t, envOptions{})
 	w := e.world()
@@ -31,8 +41,8 @@ func TestGetSettingsDefaults(t *testing.T) {
 
 	want := settings.Defaults()
 	want.ServerName = "Home"
-	want.Transcoding.DefaultProfileIds = []string{"1080p-h264", "720p-h264", "480p-h264"}
-	want.Transcoding.DefaultAudioProfileIds = []string{"aac-stereo"}
+	want.Transcoding.DefaultProfileIds = slices.Clone(seededVideoProfiles)
+	want.Transcoding.DefaultAudioProfileIds = []string{"aac-stereo", "aac-surround"}
 	if got.Etag == "" || got.UpdateTime == nil || got.TmdbApiKeySet || got.TmdbApiKeyHint != "" {
 		t.Errorf("etag %q, update time %v, key set %v", got.Etag, got.UpdateTime, got.TmdbApiKeySet)
 	}

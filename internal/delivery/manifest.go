@@ -179,9 +179,11 @@ func role(title string) string {
 	return ""
 }
 
-// audioSet is one track of the source in one codec.
+// audioSet is one track of the source in one codec and number of channels, which
+// a player is not to switch between by bandwidth.
 type audioSet struct {
 	stream    int32
+	channels  int32
 	codec     string
 	isDefault bool
 	role      string
@@ -262,13 +264,18 @@ func (s *Service) Manifest(ctx context.Context, itemID string, movie bool, query
 		}
 		rep.Bandwidth, rep.AudioSamplingRate = max(info.BitrateBps, 1), info.SampleRateHz
 		rep.ChannelConfiguration = []Descriptor{{channelScheme, strconv.Itoa(int(info.Channels))}}
-		i := slices.IndexFunc(audio, func(a audioSet) bool { return a.stream == r.stream && a.codec == info.Codec })
+		i := slices.IndexFunc(audio, func(a audioSet) bool {
+			return a.stream == r.stream && a.codec == info.Codec && a.channels == info.Channels
+		})
 		if i < 0 {
 			set := &AdaptationSet{
 				ContentType: "audio", MimeType: "audio/mp4", Lang: info.LanguageCode, SegmentAlignment: true, StartWithSAP: 1,
 				Label: info.DisplayLabel,
 			}
-			audio, i = append(audio, audioSet{r.stream, info.Codec, info.IsDefault, role(item.titles[r.stream]), set}), len(audio)
+			audio, i = append(audio, audioSet{
+				stream: r.stream, channels: info.Channels, codec: info.Codec, isDefault: info.IsDefault,
+				role: role(item.titles[r.stream]), set: set,
+			}), len(audio)
 		}
 		audio[i].set.Representations = append(audio[i].set.Representations, rep)
 	}
@@ -281,9 +288,11 @@ func (s *Service) Manifest(ctx context.Context, itemID string, movie bool, query
 	}
 
 	slices.SortStableFunc(video, func(a, b videoSet) int { return cmp.Compare(a.rank(), b.rank()) })
-	// The default track first; of each language one is the main one.
+	// The default track first, in stereo before surround, as a player takes the
+	// first that fits; of each language one is the main one.
 	slices.SortStableFunc(audio, func(a, b audioSet) int {
-		return cmp.Or(compareBool(a.role != "", b.role != ""), compareBool(b.isDefault, a.isDefault), cmp.Compare(a.stream, b.stream))
+		return cmp.Or(compareBool(a.role != "", b.role != ""), compareBool(b.isDefault, a.isDefault), cmp.Compare(a.stream, b.stream),
+			cmp.Compare(a.channels, b.channels))
 	})
 	var sets []*AdaptationSet
 	for _, v := range video {

@@ -277,6 +277,9 @@
           <app-toggle [checked]="d.skipIfSmaller" (checkedChange)="edit({ skipIfSmaller: $event })">
             Skip sources smaller than this
           </app-toggle>
+          <app-toggle [checked]="d.skipIfSdr" (checkedChange)="edit({ skipIfSdr: $event })">
+            Skip sources that are not HDR
+          </app-toggle>
         </section>
       } @else {
         <section class="card flex flex-col gap-4 p-4">
@@ -437,6 +440,9 @@
           </div>
           <app-toggle [checked]="d.commentary" (checkedChange)="edit({ commentary: $event })">
             Include commentary and descriptive tracks
+          </app-toggle>
+          <app-toggle [checked]="d.skipIfSmaller" (checkedChange)="edit({ skipIfSmaller: $event })">
+            Skip tracks with fewer channels than this makes
           </app-toggle>
         </section>
       }

@@ -58,6 +58,12 @@ Compose reads `MEDIA_DIR` each time, so put it in a file named `.env` beside `de
 
 A show's page has **Transcode all** and **Transcode season**. More libraries are added under *Admin > Libraries*, and people under *Admin > Users*: a member may watch and queue transcodes, a guest may only watch.
 
+### Profiles
+
+A new server makes H.264 copies at 1080p, 720p and 480p, and AAC audio in stereo and, for tracks that have it, 5.1. *Jobs > Transcode Profiles* has more, turned off: 4K H.264, and ladders of 4K, 1080p, 720p and 480p in HEVC, HEVC HDR and AV1 HDR. Enable one and new jobs include it. A copy that would add nothing is skipped: one larger than the source (480p is always made), an HDR one of a source that is not HDR, and surround of a stereo track. A profile's video bitrate is a ceiling for good sources: a source with a lower bitrate gets a lower one to match, allowing for the codecs, so its copies are not padded out.
+
+The AV1 profiles need an ffmpeg with an AV1 encoder (`libsvtav1` or `libaom-av1`), or a GPU that encodes AV1. 4K, HEVC and AV1 take much longer to encode and more disk, and not every browser plays HEVC or AV1.
+
 ## Naming your files
 
 A scan reads names like these:

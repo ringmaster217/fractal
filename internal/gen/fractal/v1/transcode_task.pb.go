@@ -941,8 +941,12 @@ type ProfileSpec struct {
 	HardwareAcceleration *HardwareAccelerationSettings         `protobuf:"bytes,8,opt,name=hardware_acceleration,json=hardwareAcceleration,proto3" json:"hardware_acceleration,omitempty"`                                                          // override, else server setting
 	WorkerSelector       map[string]string                     `protobuf:"bytes,9,rep,name=worker_selector,json=workerSelector,proto3" json:"worker_selector,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	SegmentDuration      *durationpb.Duration                  `protobuf:"bytes,10,opt,name=segment_duration,json=segmentDuration,proto3" json:"segment_duration,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	SkipIfSourceSdr      bool                                  `protobuf:"varint,11,opt,name=skip_if_source_sdr,json=skipIfSourceSdr,proto3" json:"skip_if_source_sdr,omitempty"` // VIDEO only
+	// The most this source justifies as an average; video's bitrates are lowered
+	// to fit it (§8.5). VIDEO only. 0 = no limit.
+	SourceBitrateLimitBps int64 `protobuf:"varint,12,opt,name=source_bitrate_limit_bps,json=sourceBitrateLimitBps,proto3" json:"source_bitrate_limit_bps,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *ProfileSpec) Reset() {
@@ -1043,6 +1047,20 @@ func (x *ProfileSpec) GetSegmentDuration() *durationpb.Duration {
 		return x.SegmentDuration
 	}
 	return nil
+}
+
+func (x *ProfileSpec) GetSkipIfSourceSdr() bool {
+	if x != nil {
+		return x.SkipIfSourceSdr
+	}
+	return false
+}
+
+func (x *ProfileSpec) GetSourceBitrateLimitBps() int64 {
+	if x != nil {
+		return x.SourceBitrateLimitBps
+	}
+	return 0
 }
 
 type TranscriptSummary struct {
@@ -1555,7 +1573,7 @@ const file_fractal_v1_transcode_task_proto_rawDesc = "" +
 	"\fspeed_factor\x18\x04 \x01(\x01R\vspeedFactor\x12*\n" +
 	"\x11frames_per_second\x18\x05 \x01(\x01R\x0fframesPerSecond\x12*\n" +
 	"\x11output_size_bytes\x18\x06 \x01(\x03R\x0foutputSizeBytes\x12H\n" +
-	"\x12estimated_end_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x10estimatedEndTime\"\x83\x06\n" +
+	"\x12estimated_end_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x10estimatedEndTime\"\xe9\x06\n" +
 	"\vProfileSpec\x125\n" +
 	"\x04kind\x18\x01 \x01(\x0e2!.fractal.v1.TranscodeProfile.KindR\x04kind\x121\n" +
 	"\x05video\x18\x02 \x01(\v2\x1b.fractal.v1.VideoEncodeSpecR\x05video\x121\n" +
@@ -1567,7 +1585,9 @@ const file_fractal_v1_transcode_task_proto_rawDesc = "" +
 	"\x15hardware_acceleration\x18\b \x01(\v2(.fractal.v1.HardwareAccelerationSettingsR\x14hardwareAcceleration\x12T\n" +
 	"\x0fworker_selector\x18\t \x03(\v2+.fractal.v1.ProfileSpec.WorkerSelectorEntryR\x0eworkerSelector\x12D\n" +
 	"\x10segment_duration\x18\n" +
-	" \x01(\v2\x19.google.protobuf.DurationR\x0fsegmentDuration\x1aA\n" +
+	" \x01(\v2\x19.google.protobuf.DurationR\x0fsegmentDuration\x12+\n" +
+	"\x12skip_if_source_sdr\x18\v \x01(\bR\x0fskipIfSourceSdr\x127\n" +
+	"\x18source_bitrate_limit_bps\x18\f \x01(\x03R\x15sourceBitrateLimitBps\x1aA\n" +
 	"\x13WorkerSelectorEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf0\x02\n" +

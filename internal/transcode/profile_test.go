@@ -2,6 +2,7 @@ package transcode
 
 import (
 	"database/sql"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -70,6 +71,7 @@ func TestValidateProfile(t *testing.T) {
 		{"audio ok", audio, "", func(*fractalv1.TranscodeProfile) {}},
 		{"both", video, "transcodeProfile.audio", func(p *fractalv1.TranscodeProfile) { p.Audio = audio().Audio }},
 		{"audio profile with video", audio, "transcodeProfile.video", func(p *fractalv1.TranscodeProfile) { p.Video = video().Video }},
+		{"audio skipping SDR", audio, "transcodeProfile.skipIfSourceSdr", func(p *fractalv1.TranscodeProfile) { p.SkipIfSourceSdr = true }},
 		{"neither video", video, "transcodeProfile.video", func(p *fractalv1.TranscodeProfile) { p.Video = nil }},
 		{"neither audio", audio, "transcodeProfile.audio", func(p *fractalv1.TranscodeProfile) { p.Audio = nil }},
 		{"no kind", video, "transcodeProfile.kind", func(p *fractalv1.TranscodeProfile) { p.Kind = 0 }},
@@ -198,47 +200,70 @@ func newFixture(t *testing.T) *fixture {
 
 func TestSeedProfiles(t *testing.T) {
 	f := newFixture(t)
-	type want struct {
-		name          string
-		kind          fractalv1.TranscodeProfile_Kind
-		w, h          int32
-		bitrate, maxb int64
-		skip          bool
-	}
-	for id, w := range map[string]want{
-		"1080p-h264": {"1080p H.264", fractalv1.TranscodeProfile_VIDEO, 1920, 1080, 6_000_000, 9_000_000, true},
-		"720p-h264":  {"720p H.264", fractalv1.TranscodeProfile_VIDEO, 1280, 720, 3_000_000, 4_500_000, true},
-		"480p-h264":  {"480p H.264", fractalv1.TranscodeProfile_VIDEO, 854, 480, 1_200_000, 1_800_000, false},
-	} {
+	get := func(id string) *fractalv1.TranscodeProfile {
+		t.Helper()
 		p, err := f.profiles.Get(t.Context(), id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		v := p.Video
-		if p.DisplayName != w.name || p.Kind != w.kind || !p.Enabled || v.Width != w.w || v.Height != w.h ||
-			v.BitrateBps != w.bitrate || v.MaxBitrateBps != w.maxb || p.SkipIfSourceSmaller != w.skip ||
-			v.Codec != fractalv1.VideoEncodeSpec_H264 || v.Encoder != "" || v.Preset != "medium" ||
-			v.Profile != "high" || v.PixelFormat != "yuv420p" || v.Crf != nil ||
-			p.DynamicRangeHandling != fractalv1.TranscodeProfile_TONEMAP || p.Audio != nil ||
-			p.HardwareAccelerationOverride != nil || len(p.WorkerSelector) != 0 || p.Etag == "" {
+		return p
+	}
+	sizes := []struct {
+		name string
+		w, h int32
+	}{{"2160p", 3840, 2160}, {"1080p", 1920, 1080}, {"720p", 1280, 720}, {"480p", 854, 480}}
+	var ids []string
+	for _, l := range []struct {
+		suffix, name         string
+		codec                fractalv1.VideoEncodeSpec_Codec
+		handling             fractalv1.TranscodeProfile_DynamicRangeHandling
+		pixelFormat, profile string
+		hdr                  bool
+		bitrates             [4]int64
+		enabled              [4]bool
+	}{
+		{"h264", "H.264", fractalv1.VideoEncodeSpec_H264, fractalv1.TranscodeProfile_TONEMAP, "yuv420p", "high", false,
+			[4]int64{16_000_000, 6_000_000, 3_000_000, 1_200_000}, [4]bool{false, true, true, true}},
+		{"hevc", "HEVC", fractalv1.VideoEncodeSpec_HEVC, fractalv1.TranscodeProfile_TONEMAP, "yuv420p", "main", false,
+			[4]int64{10_000_000, 4_000_000, 2_000_000, 800_000}, [4]bool{}},
+		{"hevc-hdr", "HEVC HDR", fractalv1.VideoEncodeSpec_HEVC, fractalv1.TranscodeProfile_PASSTHROUGH_OR_TONEMAP, "", "", true,
+			[4]int64{12_000_000, 5_000_000, 2_500_000, 1_000_000}, [4]bool{}},
+		{"av1-hdr", "AV1 HDR", fractalv1.VideoEncodeSpec_AV1, fractalv1.TranscodeProfile_PASSTHROUGH_OR_TONEMAP, "", "", true,
+			[4]int64{9_000_000, 3_500_000, 1_800_000, 700_000}, [4]bool{}},
+	} {
+		for i, size := range sizes {
+			p := get(size.name + "-" + l.suffix)
+			ids = append(ids, p.Id)
+			v := p.Video
+			if p.DisplayName != size.name+" "+l.name || p.Kind != fractalv1.TranscodeProfile_VIDEO || p.Enabled != l.enabled[i] ||
+				v.Width != size.w || v.Height != size.h || v.BitrateBps != l.bitrates[i] || v.MaxBitrateBps != l.bitrates[i]*3/2 ||
+				v.Codec != l.codec || v.Encoder != "" || v.Preset != "medium" || v.PixelFormat != l.pixelFormat ||
+				v.Profile != l.profile || v.Crf != nil || p.DynamicRangeHandling != l.handling ||
+				p.SkipIfSourceSmaller != (size.name != "480p") || p.SkipIfSourceSdr != l.hdr || p.Audio != nil ||
+				p.HardwareAccelerationOverride != nil || len(p.WorkerSelector) != 0 || p.Etag == "" {
+				t.Errorf("%s: %v", p.Id, p)
+			}
+		}
+	}
+	for id, want := range map[string]struct {
+		bitrate  int64
+		channels int32
+		skip     bool
+	}{"aac-stereo": {160_000, 2, false}, "aac-surround": {384_000, 6, true}} {
+		p := get(id)
+		a := p.Audio
+		if p.Kind != fractalv1.TranscodeProfile_AUDIO || !p.Enabled || a.Codec != fractalv1.AudioEncodeSpec_AAC || a.Encoder != "aac" ||
+			a.BitrateBps != want.bitrate || a.Channels != want.channels || a.SampleRateHz != 48000 || p.Video != nil ||
+			p.AudioTracks.Mode != fractalv1.AudioTrackSelection_ALL || p.AudioTracks.IncludeCommentary ||
+			p.SkipIfSourceSmaller != want.skip {
 			t.Errorf("%s: %v", id, p)
 		}
 	}
-	p, err := f.profiles.Get(t.Context(), "aac-stereo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := p.Audio
-	if p.Kind != fractalv1.TranscodeProfile_AUDIO || a.Codec != fractalv1.AudioEncodeSpec_AAC || a.Encoder != "aac" ||
-		a.BitrateBps != 160_000 || a.Channels != 2 || a.SampleRateHz != 48000 || p.Video != nil ||
-		p.AudioTracks.Mode != fractalv1.AudioTrackSelection_ALL || p.AudioTracks.IncludeCommentary || p.SkipIfSourceSmaller {
-		t.Errorf("aac-stereo: %v", p)
-	}
 	cur := f.settings.Current().Transcoding
-	if got := strings.Join(cur.DefaultProfileIds, ","); got != "1080p-h264,720p-h264,480p-h264" {
-		t.Errorf("default profiles %s", got)
+	if !slices.Equal(cur.DefaultProfileIds, ids) {
+		t.Errorf("default profiles %v", cur.DefaultProfileIds)
 	}
-	if got := strings.Join(cur.DefaultAudioProfileIds, ","); got != "aac-stereo" {
+	if got := strings.Join(cur.DefaultAudioProfileIds, ","); got != "aac-stereo,aac-surround" {
 		t.Errorf("default audio profiles %s", got)
 	}
 }
@@ -361,8 +386,8 @@ func TestDeleteStripsDefaults(t *testing.T) {
 	if err := f.profiles.Delete(ctx, "720p-h264", "", false); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(f.settings.Current().Transcoding.DefaultProfileIds, ","); got != "1080p-h264,480p-h264" {
-		t.Errorf("defaults %s", got)
+	if got := f.settings.Current().Transcoding.DefaultProfileIds; len(got) != 15 || slices.Contains(got, "720p-h264") {
+		t.Errorf("defaults %v", got)
 	}
 	if len(told) != 1 || told[0] != "transcoding.default_profile_ids" {
 		t.Errorf("told %v", told)

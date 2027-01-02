@@ -106,8 +106,13 @@ func TestServe(t *testing.T) {
 		Transcoding   struct{ DefaultProfileIds, DefaultAudioProfileIds []string }
 	}
 	if err != nil || json.Unmarshal([]byte(body), &st) != nil || st.ServerName != "Home" || st.TmdbAPIKeySet ||
-		!slices.Equal(st.Transcoding.DefaultProfileIds, []string{"1080p-h264", "720p-h264", "480p-h264"}) ||
-		!slices.Equal(st.Transcoding.DefaultAudioProfileIds, []string{"aac-stereo"}) {
+		!slices.Equal(st.Transcoding.DefaultProfileIds, []string{
+			"2160p-h264", "1080p-h264", "720p-h264", "480p-h264",
+			"2160p-hevc", "1080p-hevc", "720p-hevc", "480p-hevc",
+			"2160p-hevc-hdr", "1080p-hevc-hdr", "720p-hevc-hdr", "480p-hevc-hdr",
+			"2160p-av1-hdr", "1080p-av1-hdr", "720p-av1-hdr", "480p-av1-hdr",
+		}) ||
+		!slices.Equal(st.Transcoding.DefaultAudioProfileIds, []string{"aac-stereo", "aac-surround"}) {
 		t.Errorf("GET /v1/settings = %q, %v", body, err)
 	}
 

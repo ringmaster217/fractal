@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
@@ -410,7 +411,13 @@ func (e *encoders) video(ctx context.Context, job *Job) (*fractalv1.CompleteLeas
 		}
 		dolby = strings.Contains(string(help), "-dolbyvision")
 	}
-	attempts, err := pipelines(spec, src.Video, picture, use, software, dolby, job.Tools.Device)
+	limited := limitBitrate(spec)
+	if !proto.Equal(limited.Video, spec.Video) {
+		job.Logf("the source justifies %d b/s: encoding at %d b/s, at most %d (the profile asks for %d, at most %d)",
+			spec.SourceBitrateLimitBps, limited.Video.BitrateBps, limited.Video.MaxBitrateBps,
+			spec.Video.BitrateBps, spec.Video.MaxBitrateBps)
+	}
+	attempts, err := pipelines(limited, src.Video, picture, use, software, dolby, job.Tools.Device)
 	if err != nil {
 		return nil, err
 	}
@@ -449,6 +456,31 @@ func (e *encoders) video(ctx context.Context, job *Job) (*fractalv1.CompleteLeas
 	return &fractalv1.CompleteLeaseRequest{
 		Output: &fractalv1.CompleteLeaseRequest_RenditionOutput{RenditionOutput: out}, SegmentDurations: durations,
 	}, nil
+}
+
+// limitBitrate is the spec with its video bitrates lowered to what the source
+// justifies, both by the same factor.
+func limitBitrate(spec *fractalv1.ProfileSpec) *fractalv1.ProfileSpec {
+	limit, v := spec.GetSourceBitrateLimitBps(), spec.GetVideo()
+	// The average the profile aims for; a cap alone is half as much again.
+	target := v.GetBitrateBps()
+	if target == 0 {
+		target = v.GetMaxBitrateBps() * 2 / 3
+	}
+	if target == 0 {
+		target = videoBitrate(v)
+	}
+	if limit <= 0 || limit >= target {
+		return spec
+	}
+	out := proto.CloneOf(spec)
+	scale := func(n int64) int64 { return int64(math.Round(float64(n) * float64(limit) / float64(target))) }
+	out.Video.BitrateBps, out.Video.MaxBitrateBps = scale(v.GetBitrateBps()), scale(v.GetMaxBitrateBps())
+	// Constant quality with no cap gets one.
+	if v.GetBitrateBps() == 0 && v.GetMaxBitrateBps() == 0 {
+		out.Video.MaxBitrateBps = limit * 3 / 2
+	}
+	return out
 }
 
 // encode tries each way of making a rendition until one works, and returns the

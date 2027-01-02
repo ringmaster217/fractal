@@ -1962,7 +1962,7 @@ message TranscodingSettings {
   // location when two candidates are equally free under MOST_AVAILABLE_BYTES.
   string default_storage_location_id = 3;   // default ""; required when the policy is FIXED
 
-  repeated string default_profile_ids = 4;   // seeded video profiles (§7.8)
+  repeated string default_profile_ids = 4;   // seeded: every video profile (§7.8)
   int32  default_task_max_attempts = 5;      // default 3
   google.protobuf.Duration segment_duration = 6;   // default 6s
   // Applies when an item's source file goes missing (§7.7). Default false.
@@ -1978,7 +1978,7 @@ message TranscodingSettings {
   // Audio profiles applied to every job. Separate from default_profile_ids
   // because a ladder change and an audio-encoding change are different
   // decisions with different blast radii (§7.8).
-  repeated string default_audio_profile_ids = 12;   // seeded: ["aac-stereo"]
+  repeated string default_audio_profile_ids = 12;   // seeded: ["aac-stereo", "aac-surround"]
 }
 ```
 
@@ -2426,7 +2426,10 @@ message TranscodeProfile {
   AudioEncodeSpec audio = 6;      // AUDIO only
   AudioTrackSelection audio_tracks = 16;   // AUDIO only
   PackagingSpec packaging = 7;
+  // Lower than the profile: a picture narrower and lower than video's box, or an
+  // audio track with fewer channels than audio.channels.
   bool skip_if_source_smaller = 8;
+  bool skip_if_source_sdr = 18;   // VIDEO only
 
   // VIDEO only. What to do when the source is HDR and this rung is not.
   enum DynamicRangeHandling {
@@ -2484,7 +2487,7 @@ message VideoEncodeSpec {
   // The box the output must fit in. Aspect ratio is kept and nothing is upscaled.
   int32 width = 3;
   int32 height = 4;
-  int64 bitrate_bps = 5; // target; also the basis of estimated_output_bytes
+  int64 bitrate_bps = 5; // target; also the basis of estimated_output_bytes. Lowered for a source that justifies less (§8.5)
   int64 max_bitrate_bps = 6; // 0 = no cap
   optional int32 crf = 7; // set = constant quality instead of average bitrate
   string preset = 8; // "fast", "medium", "slow"; empty = encoder default
@@ -2523,20 +2526,35 @@ Tasks store an immutable snapshot of the profile at creation, so profile edits n
 
 A profile is required to carry exactly one of `video` or `audio` — submitting both, or neither, is rejected with `INVALID_ARGUMENT` rather than guessed at. A ladder of N rungs is therefore N video profiles plus, typically, one audio profile referenced by every job: the audio encode is declared once instead of once per rung, so adding a 1440p rung to a ladder does not silently re-specify — or re-encode — the Japanese audio track.
 
-`?id=` is required on `CreateTranscodeProfile`: there is no prefix to generate one from. The IDs `trickplay`, `transcript`, and `subtitles` are reserved (§10.1), in any case, as is any ID ending in `-a` and digits (§1.3); `CreateTranscodeProfile` rejects them with `INVALID_ARGUMENT`. An ID equal to an existing one in any case is `ALREADY_EXISTS`. `kind` is required and cannot change. A `VIDEO` profile has `video` and may not have `audio` or `audio_tracks`; an `AUDIO` profile has `audio`, may not have `video` or `dynamic_range_handling`, and `audio_tracks` defaults to `{ mode: ALL }`. A blank `display_name` becomes the ID; an unset `dynamic_range_handling` on a `VIDEO` profile becomes `PASSTHROUGH_OR_TONEMAP`. Encoder names, presets, pixel formats, profiles and levels are passed to ffmpeg as arguments, so each is empty or letters, digits, `_` and `.`, starting with a letter or digit. A `hardware_acceleration_override` needs its `mode`, and follows the rule of §7.5 on decode and encode. `rendition_count` is 0 until renditions exist (§8). The `etag` changes with every edit, and also when a profile is deleted and created again under the same ID.
+`?id=` is required on `CreateTranscodeProfile`: there is no prefix to generate one from. The IDs `trickplay`, `transcript`, and `subtitles` are reserved (§10.1), in any case, as is any ID ending in `-a` and digits (§1.3); `CreateTranscodeProfile` rejects them with `INVALID_ARGUMENT`. An ID equal to an existing one in any case is `ALREADY_EXISTS`. `kind` is required and cannot change. A `VIDEO` profile has `video` and may not have `audio` or `audio_tracks`; an `AUDIO` profile has `audio`, may not have `video`, `dynamic_range_handling` or `skip_if_source_sdr`, and `audio_tracks` defaults to `{ mode: ALL }`. A blank `display_name` becomes the ID; an unset `dynamic_range_handling` on a `VIDEO` profile becomes `PASSTHROUGH_OR_TONEMAP`. Encoder names, presets, pixel formats, profiles and levels are passed to ffmpeg as arguments, so each is empty or letters, digits, `_` and `.`, starting with a letter or digit. A `hardware_acceleration_override` needs its `mode`, and follows the rule of §7.5 on decode and encode. `rendition_count` is 0 until renditions exist (§8). The `etag` changes with every edit, and also when a profile is deleted and created again under the same ID.
 
 `GetTranscodeProfile` and `ListTranscodeProfiles` need `TRANSCODE_MANAGE`; create, update and delete need `SERVER_MANAGE`. The list filters and sorts by `id`, `displayName`, `kind`, `enabled`, `createTime` and `updateTime`, and sorts by `id` unless told otherwise.
 
-**Seeded profiles.** On first start the server creates the video profiles `1080p-h264`, `720p-h264`, and `480p-h264` and the audio profile `aac-stereo`, and makes them the defaults in `default_profile_ids` and `default_audio_profile_ids`, so a new server can encode without any configuration. They are ordinary profiles: they can be edited or deleted, and a deleted one is not recreated. Deleting a profile removes its ID from `default_profile_ids` and `default_audio_profile_ids` in the same transaction.
+**Seeded profiles.** On first start the server creates four video ladders and two audio profiles, and makes them all the defaults in `default_profile_ids` and `default_audio_profile_ids`. Only the H.264 profiles of 1080p and below and the two audio profiles are enabled, so a new server can encode without any configuration; as jobs leave disabled defaults out (§8.5), enabling one of the others is all it takes to use it. They are ordinary profiles: they can be edited or deleted, and a deleted one is not recreated. Deleting a profile removes its ID from `default_profile_ids` and `default_audio_profile_ids` in the same transaction.
+
+Each video profile is `{size}-{ladder}`, such as `1080p-hevc-hdr`, and named likewise ("1080p HEVC HDR"). The bitrates are the target and the most, in Mb/s:
+
+| Size | Box | `h264` | `hevc` | `hevc-hdr` | `av1-hdr` |
+|---|---|---|---|---|---|
+| `2160p` | 3840×2160 | 16 / 24 | 10 / 15 | 12 / 18 | 9 / 13.5 |
+| `1080p` | 1920×1080 | 6 / 9 (enabled) | 4 / 6 | 5 / 7.5 | 3.5 / 5.25 |
+| `720p` | 1280×720 | 3 / 4.5 (enabled) | 2 / 3 | 2.5 / 3.75 | 1.8 / 2.7 |
+| `480p` | 854×480 | 1.2 / 1.8 (enabled) | 0.8 / 1.2 | 1 / 1.5 | 0.7 / 1.05 |
+
+| Ladder | `dynamic_range_handling` | Pixel format, codec profile | `skip_if_source_sdr` |
+|---|---|---|---|
+| `h264` | `TONEMAP` | `yuv420p`, `high` | false |
+| `hevc` | `TONEMAP` | `yuv420p`, `main` | false |
+| `hevc-hdr`, `av1-hdr` | `PASSTHROUGH_OR_TONEMAP` | empty: 10 bits where HDR is kept | true |
+
+`skip_if_source_smaller` is true for every size but `480p`, which every source gets (of an HDR ladder, every HDR source). No video profile names an encoder (the software one, or the GPU's under hardware acceleration), and all have preset `medium`, no CRF and per-segment files. The HDR ladders do not use `PRESERVE`, which would fail a source whose Dolby Vision signal ffmpeg cannot carry instead of keeping the HDR10 beneath it.
 
 | ID | Display name | Encoding | `skip_if_source_smaller` |
 |---|---|---|---|
-| `1080p-h264` | 1080p H.264 | 1920×1080, 6 Mb/s, at most 9 Mb/s | true |
-| `720p-h264` | 720p H.264 | 1280×720, 3 Mb/s, at most 4.5 Mb/s | true |
-| `480p-h264` | 480p H.264 | 854×480, 1.2 Mb/s, at most 1.8 Mb/s | false: every source gets a rendition |
-| `aac-stereo` | AAC stereo | AAC (`aac`), 160 kb/s, 2 channels, 48 kHz; `audio_tracks: { mode: ALL }`, commentary excluded | false |
+| `aac-stereo` | AAC stereo | AAC (`aac`), 160 kb/s, 2 channels, 48 kHz | false |
+| `aac-surround` | AAC 5.1 surround | AAC (`aac`), 384 kb/s, 6 channels, 48 kHz | true: tracks of fewer than 6 channels are skipped |
 
-The video profiles name no encoder (`libx264` in software, the GPU's under hardware acceleration) and have preset `medium`, profile `high`, pixel format `yuv420p`, no CRF, per-segment files, and `dynamic_range_handling: TONEMAP`: an SDR H.264 ladder.
+Both have `audio_tracks: { mode: ALL }`, so commentary is excluded.
 
 ### 7.9 Filesystem inspection
 
@@ -2957,11 +2975,12 @@ message TranscodeJob {
   string storage_location_id  = 7 [(google.api.field_behavior) = IMMUTABLE];
 
   // A rough estimate of total rendition size, computed at creation from each
-  // included profile's target bitrate × source duration, plus a small
-  // constant for trickplay and transcript output. Used to rank storage
-  // locations during placement (§7.2.2) and contributes to that location's
-  // pending_bytes until the job leaves QUEUED/RUNNING. Not a guarantee —
-  // PlaybackInfo.total_size_bytes (§4.1) is the measured figure afterward.
+  // included profile's target bitrate (lowered as the source limits it, §8.5)
+  // × source duration, plus a small constant for trickplay and transcript
+  // output. Used to rank storage locations during placement (§7.2.2) and
+  // contributes to that location's pending_bytes until the job leaves
+  // QUEUED/RUNNING. Not a guarantee — PlaybackInfo.total_size_bytes (§4.1) is
+  // the measured figure afterward.
   int64 estimated_output_bytes = 26 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // Assigned automatically by the scheduler the first time a task of this
@@ -3161,6 +3180,10 @@ message ProfileSpec {
   HardwareAccelerationSettings hardware_acceleration = 8; // override, else server setting
   map<string, string> worker_selector = 9;
   google.protobuf.Duration segment_duration = 10;
+  bool skip_if_source_sdr = 11; // VIDEO only
+  // The most this source justifies as an average; video's bitrates are lowered
+  // to fit it (§8.5). VIDEO only. 0 = no limit.
+  int64 source_bitrate_limit_bps = 12;
 }
 
 message TranscriptSummary {
@@ -3246,7 +3269,9 @@ Convenience forms:
 
 - With no `profileIds` a job takes the default video and audio profiles, leaving out disabled ones. A disabled profile named in the request is `FAILED_PRECONDITION` (violation `PROFILE_DISABLED`), and an unknown one `INVALID_ARGUMENT`.
 - An `include…` flag left unset follows its `…_by_default` setting, and is off while the feature is disabled in settings. A flag set in the request wins.
-- A profile with `skip_if_source_smaller` is `SKIPPED` (`SOURCE_SMALLER_THAN_PROFILE`) when the source is narrower and lower than the profile's box, so that a 1920×800 film still gets its 1080p rung.
+- A profile with `skip_if_source_smaller` is `SKIPPED` (`SOURCE_SMALLER_THAN_PROFILE`) when the source is narrower and lower than the profile's box, so that a 1920×800 film still gets its 1080p rung. An audio profile's task is skipped likewise for each track with fewer channels than the profile's `channels`; 0 channels, on either side, skips nothing.
+- A video profile with `skip_if_source_sdr` is `SKIPPED` (`SOURCE_NOT_HDR`) when the source is SDR.
+- A rendition is not given more bits than the source justifies. Each video task carries `source_bitrate_limit_bps`: the source's video bitrate × the codec factor of the profile ÷ that of the source × 1.25 × s^1.5, and at least 100 kb/s. s is how much the picture is shrunk to fit the profile's box (1 if it is not), so a rung with fewer pixels than the source gets their share to the power of 0.75 and a ladder stays spaced. The codec factor is the bits needed for the same quality: H.264 1, HEVC and VP9 0.67, AV1 0.5, VC-1 and WMV3 1.2, MPEG-4 part 2 and older WMV 1.4, MPEG-2 2, any other 1. The source's video bitrate is the stream's, unless the file does not give it or gives more than the whole file averages; it is then the file's average less the audio bitrates it does give. Below 50 kb/s it counts as unknown and the limit is 0. Where the limit is lower than what the profile aims for (`bitrate_bps`; without one two thirds of `max_bitrate_bps`; without either a guess from the box), the worker lowers `bitrate_bps` and `max_bitrate_bps` by the same factor, and gives constant quality with no cap a cap of 1.5 × the limit. The task's `video` stays the profile's, so a limited rendition is not `STALE`. Audio is not limited.
 - Commentary and descriptive tracks are known by their title. When `BY_LANGUAGE` matches no track, the default track is encoded, so that no rendition is silent.
 - A request that leaves nothing to do is `FAILED_PRECONDITION` (violation `NOTHING_TO_DO`). A job whose tasks are all skipped is `SUCCEEDED` at once.
 - Placement failures (§7.2.2) carry the violation `NO_STORAGE_LOCATION`, or `STORAGE_LOCATION_UNAVAILABLE` for a named or fixed location. A location that unfinished jobs are placed on cannot be deleted (`STORAGE_LOCATION_IN_USE`).
@@ -3674,7 +3699,7 @@ The manifest is served from **inside** the same `dash/` prefix as the segments i
 
 It also assembles, on read:
 
-- **Audio `AdaptationSet`s per language**, with `@lang`, a `Role` of `main`, `alternate`, `commentary`, or `description`, and `Label` from `display_label`. A set holds one source track in one codec, so a language has more than one when it has a commentary, a second track or a second codec, which are not interchangeable. The role is `commentary` or `description` when the source track's title says so; otherwise the first track of a language, the default one before the others, is `main` and the rest are `alternate`. Because audio is produced independently of the video ladder (§4.1), every video `Representation` plays against every audio one, and a player switching language does not switch rung.
+- **Audio `AdaptationSet`s per language**, with `@lang`, a `Role` of `main`, `alternate`, `commentary`, or `description`, and `Label` from `display_label`. A set holds one source track in one codec and number of channels, so a language has more than one when it has a commentary, a second track, a second codec or a surround mix beside stereo, which are not interchangeable. Of a track's sets, fewer channels come first, so that a player that takes the first plays stereo. The role is `commentary` or `description` when the source track's title says so; otherwise the first track of a language, the default one before the others, is `main` and the rest are `alternate`. Because audio is produced independently of the video ladder (§4.1), every video `Representation` plays against every audio one, and a player switching language does not switch rung.
 - **Video `AdaptationSet`s** by codec and dynamic range, since a player cannot switch across either: HDR before SDR, then AV1, HEVC, H.264.
 - **Dynamic-range signalling** on video sets: correct `@codecs` strings, plus the `EssentialProperty` and `SupplementalProperty` descriptors for HDR10, HLG, and Dolby Vision. An SDR rung tonemapped from HDR is signalled as plain SDR — it *is* SDR — with the provenance available on `VideoRendition.tonemapped` for a UI that wants to say so.
 - **An image `AdaptationSet` for trickplay** (§6.8) when a set exists, so players implementing DASH-IF trickplay get scrubber thumbnails with no client-side work.
@@ -4123,7 +4148,7 @@ GET   /v1/filesystem:browse?path=/mnt
 GET   /v1/filesystem:validate?path=/mnt/fast/transcodes&purpose=STORAGE_LOCATION
 POST  /v1/storageLocations?id=ssd-cache
 POST  /v1/storageLocations?id=archive-hdd
-POST  /v1/transcodeProfiles?id=2160p-hevc          # beside the seeded 1080p/720p/480p and aac-stereo
+POST  /v1/transcodeProfiles?id=1440p-hevc          # a rung of one's own, beside the seeded profiles
 PATCH /v1/settings?updateMask=tmdbApiKey,transcription.model,transcription.wordTimestamps
 POST  /v1/libraries?id=tv-main
 ```

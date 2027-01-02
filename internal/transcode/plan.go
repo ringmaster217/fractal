@@ -79,6 +79,7 @@ func outputPath(itemID string, t plannedTask) string {
 // The reasons a task is skipped.
 const (
 	skipSmaller = "SOURCE_SMALLER_THAN_PROFILE"
+	skipNotHDR  = "SOURCE_NOT_HDR"
 	skipNoVideo = "NO_VIDEO_STREAM"
 	skipTooLong = "SOURCE_TOO_LONG"
 )
@@ -158,14 +159,20 @@ func plan(ctx context.Context, tx *sql.Tx, st *fractalv1.Settings, v catalog.Vie
 		out.profileIDs = append(out.profileIDs, p.Id)
 		spec := profileSpec(p, t)
 		if p.Kind == fractalv1.TranscodeProfile_VIDEO {
+			average := videoBitrate(p.Video)
+			if limit := bitrateLimit(source, p.Video); limit > 0 {
+				spec.SourceBitrateLimitBps, average = limit, min(average, limit)
+			}
 			task := plannedTask{
 				typ: fractalv1.TranscodeTask_RENDITION, profileID: p.Id, profileName: p.DisplayName,
 				serverHardware: p.HardwareAccelerationOverride == nil,
-				spec:           &fractalv1.TranscodeTask{ProfileSpec: spec}, bytes: size(videoBitrate(p.Video)),
+				spec:           &fractalv1.TranscodeTask{ProfileSpec: spec}, bytes: size(average),
 			}
 			switch video := source.GetVideo(); {
 			case video == nil:
 				task.skip = skipNoVideo
+			case p.SkipIfSourceSdr && !hdr(video.DynamicRange):
+				task.skip = skipNotHDR
 			case p.SkipIfSourceSmaller && video.Width < p.Video.GetWidth() && video.Height < p.Video.GetHeight():
 				task.skip = skipSmaller
 			}
@@ -183,11 +190,16 @@ func plan(ctx context.Context, tx *sql.Tx, st *fractalv1.Settings, v catalog.Vie
 			if bitrate == 0 {
 				bitrate = 192_000
 			}
-			out.tasks = append(out.tasks, plannedTask{
+			task := plannedTask{
 				typ: fractalv1.TranscodeTask_AUDIO_RENDITION, profileID: p.Id, profileName: p.DisplayName,
 				stream: stream.StreamIndex, spec: &fractalv1.TranscodeTask{ProfileSpec: spec}, bytes: size(bitrate),
 				serverHardware: p.HardwareAccelerationOverride == nil,
-			})
+			}
+			// A stream that does not say how many channels it has is encoded.
+			if p.SkipIfSourceSmaller && stream.Channels > 0 && stream.Channels < p.Audio.GetChannels() {
+				task.skip = skipSmaller
+			}
+			out.tasks = append(out.tasks, task)
 		}
 	}
 	if out.transcription && len(source.GetAudio()) > 0 {
@@ -245,7 +257,7 @@ func profileSpec(p *fractalv1.TranscodeProfile, t *fractalv1.TranscodingSettings
 	}
 	return proto.CloneOf(&fractalv1.ProfileSpec{
 		Kind: p.Kind, Video: p.Video, Audio: p.Audio, AudioTracks: p.AudioTracks, Packaging: p.Packaging,
-		SkipIfSourceSmaller: p.SkipIfSourceSmaller, DynamicRangeHandling: p.DynamicRangeHandling,
+		SkipIfSourceSmaller: p.SkipIfSourceSmaller, SkipIfSourceSdr: p.SkipIfSourceSdr, DynamicRangeHandling: p.DynamicRangeHandling,
 		HardwareAcceleration: hw, WorkerSelector: p.WorkerSelector, SegmentDuration: t.GetSegmentDuration(),
 	})
 }
