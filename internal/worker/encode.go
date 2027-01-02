@@ -44,13 +44,14 @@ func DefaultHandlers() Handlers {
 	}
 }
 
-// encoders remembers what each ffmpeg can encode with, and counts the sessions
-// open on each accelerator.
+// encoders remembers what each ffmpeg can encode with, and counts the tasks on
+// each device and the encoding sessions open there.
 type encoders struct {
 	mu       sync.Mutex
 	have     map[string][]string // by program
-	sessions map[backend]int
-	freed    chan struct{} // closed when a session ends
+	tasks    map[string]int      // by deviceID
+	sessions map[sessionKey]int
+	freed    chan struct{} // closed when a device is given back
 }
 
 // pick returns the encoder a profile names, or the first of the choices that
@@ -382,10 +383,10 @@ func (e *encoders) video(ctx context.Context, job *Job) (*fractalv1.CompleteLeas
 	if !ok {
 		return nil, Permanent(errors.New("the profile names no video codec this worker knows"))
 	}
-	use := chooseAccelerator(job, spec)
+	onDevices, without := chooseAccelerators(job, spec)
 	// The software encoder, for the attempts that use it.
 	software := ""
-	if use.software {
+	if without.software || slices.ContainsFunc(onDevices, func(u use) bool { return u.software }) {
 		named := spec.Video.Encoder
 		if _, _, hardware := hardwareEncoder(named); hardware {
 			named = ""
@@ -417,7 +418,7 @@ func (e *encoders) video(ctx context.Context, job *Job) (*fractalv1.CompleteLeas
 			spec.SourceBitrateLimitBps, limited.Video.BitrateBps, limited.Video.MaxBitrateBps,
 			spec.Video.BitrateBps, spec.Video.MaxBitrateBps)
 	}
-	attempts, err := pipelines(limited, src.Video, picture, use, software, dolby, job.Tools.Device)
+	attempts, err := waysOf(job, limited, src.Video, picture, software, dolby)
 	if err != nil {
 		return nil, err
 	}
@@ -484,41 +485,56 @@ func limitBitrate(spec *fractalv1.ProfileSpec) *fractalv1.ProfileSpec {
 }
 
 // encode tries each way of making a rendition until one works, and returns the
-// one that did, or the last tried.
-func (e *encoders) encode(ctx context.Context, job *Job, dir, file string, total time.Duration, attempts []*pipeline,
+// one that did, or the last tried. A device is held while it is tried.
+func (e *encoders) encode(ctx context.Context, job *Job, dir, file string, total time.Duration, attempts ways,
 ) (*pipeline, error) {
-	spec := job.Lease.GetTask().GetProfileSpec()
-	limit := int(spec.GetHardwareAcceleration().GetMaxConcurrentSessions())
 	var (
 		last    *pipeline
 		failure = errors.New("this worker has no accelerator that can make this rendition")
 	)
-	for i, p := range attempts {
-		release := func() {}
-		if p.session != 0 {
-			// With another way to go, a full accelerator is not waited for.
-			wait := !slices.ContainsFunc(attempts[i+1:], func(q *pipeline) bool { return q.session == 0 })
-			var err error
-			if release, err = e.session(ctx, p.session, sessionLimit(job, p.session, limit), wait); err != nil {
-				return last, err
-			}
-			if release == nil {
-				job.Logf("%s has all its sessions in use", p.session.String())
-				continue
-			}
-		}
+	// try reports whether there is no point in trying anything else.
+	try := func(p *pipeline, on string) bool {
 		args := slices.Concat([]string{"-y"}, p.input, []string{"-i", media.FileArg(file), "-map", "0:V:0", "-an", "-sn", "-dn"})
 		args = append(args, "-vf", strings.Join(p.filters, ","))
 		args = append(args, p.output...)
-		job.Logf("encoding with %s", p.name)
-		last, failure = p, job.RunFFmpeg(ctx, dir, total, append(args, hls(spec)...)...)
-		release()
+		if on != "" {
+			on = " (GPU " + on + ")"
+		}
+		job.Logf("encoding with %s%s", p.name, on)
+		last, failure = p, job.RunFFmpeg(ctx, dir, total, append(args, hls(job.Lease.GetTask().GetProfileSpec())...)...)
 		if failure == nil || ctx.Err() != nil {
+			return true
+		}
+		job.Logf("%s%s failed", p.name, on)
+		if err := empty(dir); err != nil {
+			failure = err
+			return true
+		}
+		return false
+	}
+	tryDevice := func(d *onDevice, release func()) bool {
+		defer release()
+		return slices.ContainsFunc(d.pipelines, func(p *pipeline) bool { return try(p, d.device) })
+	}
+
+	for left := slices.Clone(attempts.devices); len(left) > 0; {
+		// With another way to go, full devices are not waited for.
+		d, release, err := e.claim(ctx, left, len(attempts.without) == 0)
+		if err != nil {
+			return last, err
+		}
+		if d == nil {
+			job.Logf("the accelerators have all their sessions in use")
+			break
+		}
+		if tryDevice(d, release) {
 			return last, failure
 		}
-		job.Logf("%s failed", p.name)
-		if err := empty(dir); err != nil {
-			return last, err
+		left = slices.DeleteFunc(left, func(other *onDevice) bool { return other == d })
+	}
+	for _, p := range attempts.without {
+		if try(p, "") {
+			break
 		}
 	}
 	return last, failure

@@ -145,7 +145,8 @@
           <dd>
             @for (a of c.accelerators; track $index) {
               <p>
-                {{ a.name || backend(a.backend) }} ({{ backend(a.backend) }}): encodes
+                {{ a.name || backend(a.backend) }} ({{ backend(a.backend)
+                }}{{ a.device ? ', ' + a.device : '' }}): encodes
                 {{ a.encodeCodecs.join(', ') || 'nothing' }}, decodes
                 {{ a.decodeCodecs.join(', ') || 'nothing' }}
               </p>

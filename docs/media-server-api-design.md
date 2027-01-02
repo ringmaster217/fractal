@@ -2143,9 +2143,10 @@ message HardwareAccelerationSettings {
   // Empty = any backend the worker reports.
   repeated Backend allowed_backends = 2;
 
-  // Device selector, interpreted per backend: "/dev/dri/renderD128" for VAAPI,
-  // a CUDA ordinal for NVENC. Only meaningful for the built-in worker; remote
-  // workers configure their own device locally.
+  // The GPUs to use, separated by commas, the preferred first: render nodes such
+  // as "/dev/dri/renderD128" for VAAPI and QSV, CUDA ordinals for NVENC. Empty =
+  // every render node and CUDA device 0. Only meaningful for the built-in worker;
+  // remote workers configure their own devices locally.
   string device = 3;
 
   bool hardware_decode = 4;           // default true
@@ -2168,7 +2169,7 @@ The same message appears on `TranscodeProfile.hardware_acceleration_override`, w
 
 **Mode semantics are scheduling semantics, not just encoder flags.** With `REQUIRED`, the scheduler filters candidate workers to those reporting a matching accelerator; if none exist the task stays `QUEUED` with `scheduling_reason: NO_MATCHING_WORKER` rather than failing or silently running in software. With `PREFERRED` and `allow_software_fallback`, any worker may take it and chooses hardware if it has it. Making this explicit avoids the classic surprise of a "hardware transcode" quietly consuming a CPU for six hours.
 
-**What a worker does.** NVENC, VAAPI and QSV decode, scale, tonemap (`tonemapOnGpu`) and encode; an attempt that fails is retried with less on the device, and in software where the mode allows. `maxConcurrentSessions` is counted by each worker for each backend: a full accelerator is passed over for software where allowed, and waited for otherwise. A profile that names a software `encoder` is encoded with it, using hardware only to decode. `VIDEOTOOLBOX`, `AMF`, `V4L2M2M` and `RKMPP` are **untested**: their commands are built but have never been run on such hardware. Of the other three, only VAAPI (on an AMD GPU) has been run.
+**What a worker does.** NVENC, VAAPI and QSV decode, scale, tonemap (`tonemapOnGpu`) and encode; an attempt that fails is retried with less on the device, and in software where the mode allows. A worker reports one accelerator for each backend and GPU that works, and holds one GPU for each rendition: of those that can make it and have a session free, the one with the fewest tasks, and the first listed of equals. A GPU reached by two backends is used through one. What fails on one GPU is tried on the next before software. `maxConcurrentSessions` is counted by each worker for each backend on each GPU: with every GPU full a task goes to software where allowed, and waits otherwise. A profile that names a software `encoder` is encoded with it, using hardware only to decode. `VIDEOTOOLBOX`, `AMF`, `V4L2M2M` and `RKMPP` are **untested**: their commands are built but have never been run on such hardware. Of the other three, only VAAPI (on an AMD GPU) has been run, and never on two GPUs at once.
 
 **Capability discovery.** Operators need to know what is actually available before configuring any of this:
 

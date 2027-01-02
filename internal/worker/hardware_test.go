@@ -2,8 +2,10 @@ package worker
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -45,11 +47,15 @@ func described(t *testing.T, job *Job, spec *fractalv1.ProfileSpec, source strin
 	if hdr {
 		src.DynamicRange = fractalv1.VideoStream_HDR10
 	}
-	out, err := pipelines(spec, src, picture, chooseAccelerator(job, spec), "libx264", false, job.Tools.Device)
+	found, err := waysOf(job, spec, src, picture, "libx264", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return out
+	var out []*pipeline
+	for _, d := range found.devices {
+		out = append(out, d.pipelines...)
+	}
+	return append(out, found.without...)
 }
 
 func names(pipelines []*pipeline) string {
@@ -144,9 +150,10 @@ func TestHardwareCommands(t *testing.T) {
 		{v4l2m2m, "", false, []string{" -i IN", "format=nv12 -c:v h264_v4l2m2m -b:v 3000000 -maxrate"}},
 		{rkmpp, "", false, []string{"-hwaccel rkmpp -i", "-c:v h264_rkmpp -rc_mode VBR -b:v 3000000"}},
 	} {
+		have := on(c.backend, "h264")
+		have.Device = c.device
 		job, spec := hwJob(&hwSettings{Mode: preferred, HardwareDecode: true, HardwareEncode: true, TonemapOnGpu: true},
-			fractalv1.VideoEncodeSpec_H264, "", on(c.backend, "h264"))
-		job.Tools.Device = c.device
+			fractalv1.VideoEncodeSpec_H264, "", have)
 		got := described(t, job, spec, "h264", sd, c.hdr)
 		if len(got) == 0 {
 			t.Fatalf("%v: nothing", c.backend)
@@ -201,43 +208,189 @@ func TestHardwareCommands(t *testing.T) {
 	}
 }
 
-func TestHardwareSessions(t *testing.T) {
+func TestHardwareDevices(t *testing.T) {
+	defer func(was string) { renderNodes = was }(renderNodes)
+	dir := t.TempDir()
+	renderNodes = filepath.Join(dir, "renderD*")
+	if got := devices(vaapi, ""); !slices.Equal(got, []string{defaultRenderNode}) {
+		t.Errorf("no nodes: %v", got)
+	}
+	first, second := filepath.Join(dir, "renderD128"), filepath.Join(dir, "renderD129")
+	for _, node := range []string{second, first} {
+		if err := os.WriteFile(node, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		backend    backend
+		configured string
+		want       []string
+	}{
+		{vaapi, "", []string{first, second}},
+		{qsv, "1", []string{first, second}},
+		{vaapi, " /dev/b , /dev/a,/dev/b,", []string{"/dev/b", "/dev/a"}},
+		{nvenc, "", []string{""}},
+		{nvenc, "/dev/a", []string{""}},
+		{nvenc, "1,/dev/a,0", []string{"1", "0"}},
+		{amf, "1,/dev/a", []string{""}},
+	} {
+		if got := devices(c.backend, c.configured); !slices.Equal(got, c.want) {
+			t.Errorf("%v of %q: %v, want %v", c.backend, c.configured, got, c.want)
+		}
+	}
+}
+
+// at is an accelerator on a device.
+func at(b backend, device string, codecs ...string) *fractalv1.Accelerator {
+	a := on(b, codecs...)
+	a.Device = device
+	return a
+}
+
+// A task has a way on each device that suits it, the preferred first.
+func TestHardwareChoice(t *testing.T) {
+	job, spec := hwJob(&hwSettings{Mode: preferred, HardwareDecode: true, HardwareEncode: true, AllowSoftwareFallback: true},
+		fractalv1.VideoEncodeSpec_H264, "",
+		at(vaapi, "/dev/a", "h264"), at(vaapi, "/dev/b", "h264"), at(vaapi, "/dev/c", "hevc"), at(qsv, "/dev/a", "h264"))
+	picture := &media.Picture{Width: 1920, Height: 1080, SampleAspect: 1, FrameRate: 24}
+	src := &fractalv1.VideoStream{Codec: "h264", DynamicRange: fractalv1.VideoStream_SDR}
+	for configured, want := range map[string][]string{
+		"":              {"/dev/a", "/dev/b"},
+		"/dev/b,/dev/a": {"/dev/b", "/dev/a"},
+	} {
+		job.Tools.Device = configured
+		found, err := waysOf(job, spec, src, picture, "libx264", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, d := range found.devices {
+			got = append(got, d.device)
+			for _, p := range d.pipelines {
+				if !strings.Contains(command(p), "-vaapi_device "+d.device+" ") {
+					t.Errorf("%s: %s", d.device, command(p))
+				}
+			}
+		}
+		if !slices.Equal(got, want) || names(found.without) != "libx264" {
+			t.Errorf("%q: %v and %s, want %v", configured, got, names(found.without), want)
+		}
+	}
+}
+
+func TestHardwareClaims(t *testing.T) {
 	e := &encoders{}
-	release, err := e.session(t.Context(), nvenc, 1, true)
-	if err != nil || release == nil {
-		t.Fatal(err)
+	gpu := func(id string, limit int) *onDevice { return &onDevice{id: id, session: vaapi, limit: limit} }
+	claim := func(wait bool, from ...*onDevice) (string, func()) {
+		t.Helper()
+		d, release, err := e.claim(t.Context(), from, wait)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d == nil {
+			return "", nil
+		}
+		return d.id, release
 	}
-	// Full: not waited for where there is another way, and waited for otherwise.
-	if again, err := e.session(t.Context(), nvenc, 1, false); err != nil || again != nil {
-		t.Errorf("full: %v", err)
+	expect := func(want string, from ...*onDevice) func() {
+		t.Helper()
+		got, release := claim(false, from...)
+		if got != want {
+			t.Errorf("claimed %q, want %q", got, want)
+		}
+		return release
 	}
-	if other, _ := e.session(t.Context(), vaapi, 1, false); other == nil {
-		t.Error("another accelerator is full too")
-	}
+
+	// Spread evenly, the first listed where there is nothing to choose.
+	a, b := gpu("a", 0), gpu("b", 0)
+	first := expect("a", a, b)
+	second := expect("b", a, b)
+	third := expect("a", a, b)
+	second()
+	expect("b", a, b)()
+	first()
+	third()
+	expect("a", a, b)()
+
+	// The limit is each device's own, and a full one is passed over.
+	a, b = gpu("a", 1), gpu("b", 2)
+	held := expect("a", a, b)
+	other := expect("b", a, b)
+	more := expect("b", a, b)
+	expect("", a, b)
+	// Decoding takes no session.
+	expect("a", &onDevice{id: "a"})()
+
 	short, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
 	defer cancel()
-	if _, err := e.session(short, nvenc, 1, true); err == nil {
+	if _, _, err := e.claim(short, []*onDevice{a, b}, true); err == nil {
 		t.Error("no waiting")
 	}
-	waited := make(chan func())
+	waited := make(chan string)
 	go func() {
-		next, _ := e.session(t.Context(), nvenc, 1, true)
-		waited <- next
+		d, _, err := e.claim(t.Context(), []*onDevice{a, b}, true)
+		if err != nil {
+			waited <- err.Error()
+			return
+		}
+		waited <- d.id
 	}()
 	time.Sleep(10 * time.Millisecond)
-	release()
+	held()
 	select {
-	case next := <-waited:
-		if next == nil {
-			t.Error("not given the session")
+	case got := <-waited:
+		if got != "a" {
+			t.Errorf("waited for %q", got)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("still waiting")
 	}
-	job := &Job{Accelerators: []*fractalv1.Accelerator{{Backend: nvenc, MaxSessions: 3}}}
+	other()
+	more()
+
+	job := &Job{Accelerators: []*fractalv1.Accelerator{{Backend: nvenc, Device: "1", MaxSessions: 3}}}
 	for limit, want := range map[int]int{0: 3, 2: 2, 8: 3} {
-		if got := sessionLimit(job, nvenc, limit); got != want {
+		if got := sessionLimit(job, nvenc, "1", limit); got != want {
 			t.Errorf("limit %d: %d", limit, got)
+		}
+	}
+	if got := sessionLimit(job, nvenc, "0", 8); got != 8 {
+		t.Errorf("another device: %d", got)
+	}
+}
+
+// What fails on one device is tried on the next, and then without any.
+func TestHardwareFailover(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("stands a shell script in for ffmpeg")
+	}
+	// An ffmpeg that fails on the devices named in FAIL.
+	program := filepath.Join(t.TempDir(), "ffmpeg")
+	script := "#!/bin/sh\nfor a; do case \" $FAIL \" in *\" $a \"*) exit 1;; esac; done\n"
+	if err := os.WriteFile(program, []byte(script), 0o700); err != nil { //nolint:gosec // It is to be run.
+		t.Fatal(err)
+	}
+	way := func(name string) *pipeline {
+		return &pipeline{name: name, input: []string{name}, filters: []string{"null"}, plan: &videoPlan{}}
+	}
+	attempts := ways{
+		devices: []*onDevice{
+			{id: "a", device: "a", pipelines: []*pipeline{way("a1"), way("a2")}},
+			{id: "b", device: "b", pipelines: []*pipeline{way("b1")}},
+		},
+		without: []*pipeline{way("cpu")},
+	}
+	for fail, want := range map[string]string{"": "a1", "a1": "a2", "a1 a2": "b1", "a1 a2 b1": "cpu"} {
+		t.Setenv("FAIL", fail)
+		_, spec := hwJob(nil, fractalv1.VideoEncodeSpec_H264, "")
+		job := &Job{Lease: &fractalv1.TaskLease{Task: &fractalv1.TranscodeTask{ProfileSpec: spec}}, Tools: Tools{FFmpeg: program}}
+		e := &encoders{}
+		used, err := e.encode(t.Context(), job, t.TempDir(), "in", time.Second, attempts)
+		if err != nil || used.name != want {
+			t.Errorf("failing %q: %v %v, want %s", fail, used, err, want)
+		}
+		if e.tasks["a"] != 0 || e.tasks["b"] != 0 {
+			t.Errorf("failing %q: still held: %v", fail, e.tasks)
 		}
 	}
 }
@@ -263,12 +416,11 @@ func TestHardwareEncode(t *testing.T) {
 	hdr := make("hdr.mkv", "-vf", "format=yuv420p10le", "-c:v", "libx265", "-preset", "ultrafast", "-x265-params",
 		"colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:log-level=error")
 	for _, a := range found {
-		t.Logf("%v: encodes %v, decodes %v", a.Backend, a.EncodeCodecs, a.DecodeCodecs)
+		t.Logf("%v %s: encodes %v, decodes %v", a.Backend, a.Device, a.EncodeCodecs, a.DecodeCodecs)
 		for _, codec := range a.EncodeCodecs {
 			for _, source := range []string{sdr, hdr} {
 				n := map[string]fractalv1.VideoEncodeSpec_Codec{"h264": 1, "hevc": 2, "av1": 3}[codec]
-				job, spec := hwJob(&hwSettings{Mode: required, HardwareDecode: true, HardwareEncode: true, TonemapOnGpu: true,
-					AllowedBackends: []backend{a.Backend}}, n, "", found...)
+				job, spec := hwJob(&hwSettings{Mode: required, HardwareDecode: true, HardwareEncode: true, TonemapOnGpu: true}, n, "", a)
 				spec.Video.Width, spec.Video.Height = 640, 360
 				spec.SegmentDuration = nil
 				probed, err := media.Probe(ctx, "ffprobe", source)
@@ -279,7 +431,7 @@ func TestHardwareEncode(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				attempts, err := pipelines(spec, probed.Source.Video, picture, chooseAccelerator(job, spec), "", false, "")
+				attempts, err := waysOf(job, spec, probed.Source.Video, picture, "", false)
 				if err != nil {
 					t.Fatal(err)
 				}

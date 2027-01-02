@@ -245,9 +245,10 @@ type HardwareAccelerationSettings struct {
 	Mode HardwareAccelerationSettings_Mode `protobuf:"varint,1,opt,name=mode,proto3,enum=fractal.v1.HardwareAccelerationSettings_Mode" json:"mode,omitempty"`
 	// Empty = any backend the worker reports.
 	AllowedBackends []HardwareAccelerationSettings_Backend `protobuf:"varint,2,rep,packed,name=allowed_backends,json=allowedBackends,proto3,enum=fractal.v1.HardwareAccelerationSettings_Backend" json:"allowed_backends,omitempty"`
-	// Device selector, interpreted per backend: "/dev/dri/renderD128" for VAAPI,
-	// a CUDA ordinal for NVENC. Only meaningful for the built-in worker; remote
-	// workers configure their own device locally.
+	// The GPUs to use, separated by commas, the preferred first: render nodes such
+	// as "/dev/dri/renderD128" for VAAPI and QSV, CUDA ordinals for NVENC. Empty =
+	// every render node and CUDA device 0. Only meaningful for the built-in worker;
+	// remote workers configure their own devices locally.
 	Device                string `protobuf:"bytes,3,opt,name=device,proto3" json:"device,omitempty"`
 	HardwareDecode        bool   `protobuf:"varint,4,opt,name=hardware_decode,json=hardwareDecode,proto3" json:"hardware_decode,omitempty"`                        // default true
 	HardwareEncode        bool   `protobuf:"varint,5,opt,name=hardware_encode,json=hardwareEncode,proto3" json:"hardware_encode,omitempty"`                        // default true

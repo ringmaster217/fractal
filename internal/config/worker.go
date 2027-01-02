@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -26,7 +27,7 @@ type Worker struct {
 	FFprobePath    string
 	WhisperCLIPath string
 	FpcalcPath     string
-	VAAPIDevice    string
+	GPUDevices     string // render nodes and CUDA numbers, comma-separated; "" = all
 	AutoUpdate     bool   // move to the server's release
 	UpdateURL      string // of the releases; "" = Fractal's on GitHub
 	LogLevel       slog.Level
@@ -69,7 +70,8 @@ func ParseWorker(args []string, lookupEnv func(string) (string, bool), out io.Wr
 	define("ffprobe-path", "ffprobe `program`", &stringValue{&cfg.FFprobePath, checkNotEmpty})
 	define("whisper-cli-path", "whisper.cpp `program`", &stringValue{&cfg.WhisperCLIPath, checkNotEmpty})
 	define("fpcalc-path", "Chromaprint fpcalc `program`", &stringValue{&cfg.FpcalcPath, checkNotEmpty})
-	define("vaapi-device", "VAAPI render `node` (default /dev/dri/renderD128)", &stringValue{&cfg.VAAPIDevice, checkNotEmpty})
+	define("gpu-devices", "GPUs to use, preferred first: a comma-separated `list` of render nodes and CUDA numbers (default every render node and CUDA device 0)",
+		&stringValue{&cfg.GPUDevices, checkDevices})
 	define("log-level", "minimum `level` to log: debug, info, warn or error", &levelValue{&cfg.LogLevel})
 	define("log-format", "log `format`: text or json", &stringValue{&cfg.LogFormat, checkLogFormat})
 
@@ -136,6 +138,16 @@ func defaultWorkDir(lookupEnv func(string) (string, bool)) (string, error) {
 		return filepath.Join(home, ".cache", "fractal-worker"), nil
 	}
 	return "", errors.New("no default work directory: HOME is not set; use --work-dir or FRACTAL_WORK_DIR")
+}
+
+func checkDevices(s string) error {
+	for _, d := range strings.Split(s, ",") {
+		d = strings.TrimSpace(d)
+		if _, err := strconv.ParseUint(d, 10, 16); err != nil && !strings.HasPrefix(d, "/") {
+			return fmt.Errorf("%q is neither a render node such as /dev/dri/renderD128 nor a CUDA device number", d)
+		}
+	}
+	return nil
 }
 
 // checkServer does not quote the URL in its error, which may hold a password.

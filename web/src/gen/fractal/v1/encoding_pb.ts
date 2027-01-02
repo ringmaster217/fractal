@@ -32,9 +32,10 @@ export type HardwareAccelerationSettings = Message<"fractal.v1.HardwareAccelerat
   allowedBackends: HardwareAccelerationSettings_Backend[];
 
   /**
-   * Device selector, interpreted per backend: "/dev/dri/renderD128" for VAAPI,
-   * a CUDA ordinal for NVENC. Only meaningful for the built-in worker; remote
-   * workers configure their own device locally.
+   * The GPUs to use, separated by commas, the preferred first: render nodes such
+   * as "/dev/dri/renderD128" for VAAPI and QSV, CUDA ordinals for NVENC. Empty =
+   * every render node and CUDA device 0. Only meaningful for the built-in worker;
+   * remote workers configure their own devices locally.
    *
    * @generated from field: string device = 3;
    */

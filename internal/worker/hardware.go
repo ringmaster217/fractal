@@ -2,7 +2,9 @@ package worker
 
 // Encoding and decoding on accelerators (spec section 7.5). A rendition is made
 // by the first of a list of pipelines that works: the whole way on the GPU,
-// then with less of it on the GPU, and at last, where allowed, in software.
+// then with less of it on the GPU, and at last, where allowed, in software. A
+// worker with several GPUs shares its tasks among them, and one that fails on a
+// GPU is tried on the next.
 //
 // NVENC, VAAPI and QSV decode, scale, tonemap and encode. VideoToolbox, AMF,
 // V4L2 and RKMPP have only their commands built here; they have never been run.
@@ -35,6 +37,9 @@ const (
 )
 
 const defaultRenderNode = "/dev/dri/renderD128"
+
+// renderNodes matches those of the machine; tests replace it.
+var renderNodes = "/dev/dri/renderD*"
 
 // accelerator is how ffmpeg is told of a backend.
 type accelerator struct {
@@ -86,6 +91,46 @@ func cudaDevice(device string) string {
 		return ""
 	}
 	return device
+}
+
+// deviceList is the devices configured, the preferred first.
+func deviceList(configured string) []string {
+	var out []string
+	for _, d := range strings.Split(configured, ",") {
+		if d = strings.TrimSpace(d); d != "" && !slices.Contains(out, d) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// devices are those a backend is to be tried on: of the render nodes or CUDA
+// numbers configured, or else every render node and the first CUDA device.
+func devices(b backend, configured string) []string {
+	var nodes, numbers []string
+	for _, d := range deviceList(configured) {
+		switch {
+		case strings.HasPrefix(d, "/"):
+			nodes = append(nodes, d)
+		case cudaDevice(d) != "":
+			numbers = append(numbers, d)
+		}
+	}
+	switch b {
+	case vaapi, qsv:
+		if len(nodes) == 0 {
+			nodes, _ = filepath.Glob(renderNodes)
+		}
+		if len(nodes) == 0 {
+			return []string{defaultRenderNode}
+		}
+		return nodes
+	case nvenc:
+		if len(numbers) > 0 {
+			return numbers
+		}
+	}
+	return []string{""}
 }
 
 // setup are the arguments, ahead of the input, that open the device for
@@ -142,6 +187,7 @@ func (a accelerator) upload(tenBit bool) []string {
 type use struct {
 	found    bool
 	with     accelerator
+	device   string   // its render node or CUDA number; "" is the first
 	decodes  []string // the codecs it decodes
 	encode   bool     // encode on it
 	decode   bool     // decode on it
@@ -150,8 +196,10 @@ type use struct {
 	tonemap  bool     // tonemap on it
 }
 
-// chooseAccelerator applies the task's hardware settings to what the worker has.
-func chooseAccelerator(job *Job, spec *fractalv1.ProfileSpec) use {
+// chooseAccelerators applies the task's hardware settings to what the worker
+// has. It returns a use for each device that suits, the preferred first, and
+// what may be done without any.
+func chooseAccelerators(job *Job, spec *fractalv1.ProfileSpec) (onDevices []use, without use) {
 	hw := spec.GetHardwareAcceleration()
 	codec := videoEncoders[spec.GetVideo().GetCodec()].name
 	mode := hw.GetMode()
@@ -160,14 +208,15 @@ func chooseAccelerator(job *Job, spec *fractalv1.ProfileSpec) use {
 	}
 	fallback := mode != fractalv1.HardwareAccelerationSettings_REQUIRED &&
 		(mode != fractalv1.HardwareAccelerationSettings_PREFERRED || hw.GetAllowSoftwareFallback())
-	out := use{software: fallback, without: fallback}
+	without = use{software: fallback, without: fallback}
 	if mode != fractalv1.HardwareAccelerationSettings_REQUIRED && mode != fractalv1.HardwareAccelerationSettings_PREFERRED {
-		return out
+		return nil, without
 	}
 	// A profile that names an encoder is encoded with that one.
 	named := spec.GetVideo().GetEncoder()
 	_, only, hardware := hardwareEncoder(named)
 	encode := hw.GetHardwareEncode() && (named == "" || hardware)
+	taken := map[string]bool{}
 	for _, a := range job.Accelerators {
 		if len(hw.GetAllowedBackends()) > 0 && !slices.Contains(hw.GetAllowedBackends(), a.Backend) {
 			continue
@@ -175,17 +224,35 @@ func chooseAccelerator(job *Job, spec *fractalv1.ProfileSpec) use {
 		if encode && (!slices.Contains(a.EncodeCodecs, codec) || (hardware && a.Backend != only)) {
 			continue
 		}
-		out.found, out.with, out.decodes = true, backendOf(a.Backend), a.DecodeCodecs
-		out.encode, out.decode, out.tonemap = encode, hw.GetHardwareDecode(), hw.GetTonemapOnGpu()
-		break
+		// A device that more than one backend reaches is used by the first.
+		if id := deviceID(a.Backend, a.Device); taken[id] {
+			continue
+		} else {
+			taken[id] = true
+		}
+		u := use{
+			found: true, with: backendOf(a.Backend), device: a.Device, decodes: a.DecodeCodecs,
+			encode: encode, decode: hw.GetHardwareDecode(), tonemap: hw.GetTonemapOnGpu(),
+		}
+		// Encoding in software with a device that only decodes is still the use
+		// of hardware that was asked for.
+		u.software = !u.encode && u.decode
+		onDevices = append(onDevices, u)
 	}
-	// Encoding in software with a device that only decodes is still the use of
-	// hardware that was asked for.
-	if out.found && !out.encode && out.decode {
-		out.software = true
+	order := deviceList(job.Tools.Device)
+	rank := func(u use) int {
+		if i := slices.Index(order, u.device); i >= 0 {
+			return i
+		}
+		return len(order)
 	}
-	return out
+	slices.SortStableFunc(onDevices, func(a, b use) int { return rank(a) - rank(b) })
+	return onDevices, without
 }
+
+// deviceID tells devices apart: by path or number, and where there is neither,
+// by backend.
+func deviceID(b backend, device string) string { return cmp.Or(device, b.String()) }
 
 // pipeline is one way of making a rendition.
 type pipeline struct {
@@ -194,7 +261,6 @@ type pipeline struct {
 	filters []string
 	output  []string
 	plan    *videoPlan
-	session backend // the accelerator whose encoding session it takes; 0 none
 }
 
 // fit is the size of the picture scaled into the profile's box, as the scale
@@ -282,8 +348,8 @@ func hardwarePlan(spec *fractalv1.ProfileSpec, src *fractalv1.VideoStream, pictu
 // pipelines lists the ways to make a rendition, the best first. software is the
 // encoder of those that encode in software.
 func pipelines(spec *fractalv1.ProfileSpec, src *fractalv1.VideoStream, picture *media.Picture, u use, software string, dolby bool,
-	device string,
 ) ([]*pipeline, error) {
+	device := u.device
 	codec := videoEncoders[spec.GetVideo().GetCodec()].name
 	// Whether the source can be decoded on the device. ffmpeg falls back by
 	// itself for what of a codec the device lacks.
@@ -295,9 +361,7 @@ func pipelines(spec *fractalv1.ProfileSpec, src *fractalv1.VideoStream, picture 
 			tenBit := strings.Contains(plan.pixelFormat, "10")
 			output := hardwareArgs(u.with, codec, spec, plan, device)
 			add := func(name string, input, filters []string) {
-				out = append(out, &pipeline{
-					name: codec + u.with.suffix + name, input: input, filters: filters, output: output, plan: plan, session: u.with.backend,
-				})
+				out = append(out, &pipeline{name: codec + u.with.suffix + name, input: input, filters: filters, output: output, plan: plan})
 			}
 			gpu := plan.tonemapped && u.tonemap
 			// Frames that never leave the device. A turned picture is turned in
@@ -479,32 +543,90 @@ func videoBitrate(v *fractalv1.VideoEncodeSpec) int64 {
 	return 4_000_000
 }
 
+// onDevice is the ways to make a rendition on one device.
+type onDevice struct {
+	id        string  // of the device, as deviceID gives it
+	device    string  // its render node or CUDA number, or ""
+	session   backend // the accelerator whose encoding session it takes; 0 none
+	limit     int     // the most of those sessions at once; 0 has no limit
+	pipelines []*pipeline
+}
+
+// ways are how a rendition may be made: on one of the devices, and at last
+// without any.
+type ways struct {
+	devices []*onDevice // the preferred first
+	without []*pipeline
+}
+
+// waysOf lists them. software is the encoder of those that encode in software.
+func waysOf(job *Job, spec *fractalv1.ProfileSpec, src *fractalv1.VideoStream, picture *media.Picture, software string, dolby bool,
+) (ways, error) {
+	var out ways
+	onDevices, without := chooseAccelerators(job, spec)
+	for _, u := range onDevices {
+		found, err := pipelines(spec, src, picture, u, software, dolby)
+		if err != nil {
+			return ways{}, err
+		}
+		if len(found) == 0 {
+			continue
+		}
+		d := &onDevice{id: deviceID(u.with.backend, u.device), device: u.device, pipelines: found}
+		if u.encode {
+			limit := int(spec.GetHardwareAcceleration().GetMaxConcurrentSessions())
+			d.session, d.limit = u.with.backend, sessionLimit(job, u.with.backend, u.device, limit)
+		}
+		out.devices = append(out.devices, d)
+	}
+	var err error
+	out.without, err = pipelines(spec, src, picture, without, software, dolby)
+	return out, err
+}
+
 // sessionLimit is the most sessions at once on an accelerator: the lesser of the
 // settings' cap and the device's, where either is set.
-func sessionLimit(job *Job, b backend, limit int) int {
+func sessionLimit(job *Job, b backend, device string, limit int) int {
 	for _, a := range job.Accelerators {
-		if a.Backend == b && a.MaxSessions > 0 && (limit == 0 || int(a.MaxSessions) < limit) {
+		if a.Backend == b && a.Device == device && a.MaxSessions > 0 && (limit == 0 || int(a.MaxSessions) < limit) {
 			limit = int(a.MaxSessions)
 		}
 	}
 	return limit
 }
 
-// session takes one of an accelerator's sessions, returning how to give it
-// back. With all in use it waits, or returns nil.
-func (e *encoders) session(ctx context.Context, b backend, limit int, wait bool) (func(), error) {
+// sessionKey is whose encoding sessions are counted.
+type sessionKey struct {
+	backend backend
+	device  string
+}
+
+// claim takes a place on one of the devices: of those with a session free, the
+// one with the fewest tasks, and the first of equals. It returns how to give the
+// place back. With all full it waits, or returns nil.
+func (e *encoders) claim(ctx context.Context, from []*onDevice, wait bool) (*onDevice, func(), error) {
 	for {
 		e.mu.Lock()
-		if limit <= 0 || e.sessions[b] < limit {
-			if e.sessions == nil {
-				e.sessions = map[backend]int{}
+		var best *onDevice
+		for _, d := range from {
+			full := d.session != 0 && d.limit > 0 && e.sessions[sessionKey{d.session, d.id}] >= d.limit
+			if !full && (best == nil || e.tasks[d.id] < e.tasks[best.id]) {
+				best = d
 			}
-			e.sessions[b]++
+		}
+		if best != nil {
+			if e.tasks == nil {
+				e.tasks, e.sessions = map[string]int{}, map[sessionKey]int{}
+			}
+			key := sessionKey{best.session, best.id}
+			e.tasks[best.id]++
+			e.sessions[key]++
 			e.mu.Unlock()
-			return func() {
+			return best, func() {
 				e.mu.Lock()
 				defer e.mu.Unlock()
-				e.sessions[b]--
+				e.tasks[best.id]--
+				e.sessions[key]--
 				if e.freed != nil {
 					close(e.freed)
 					e.freed = nil
@@ -513,7 +635,7 @@ func (e *encoders) session(ctx context.Context, b backend, limit int, wait bool)
 		}
 		if !wait {
 			e.mu.Unlock()
-			return nil, nil
+			return nil, nil, nil
 		}
 		if e.freed == nil {
 			e.freed = make(chan struct{})
@@ -522,7 +644,7 @@ func (e *encoders) session(ctx context.Context, b backend, limit int, wait bool)
 		e.mu.Unlock()
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, nil, ctx.Err()
 		case <-freed:
 		}
 	}
@@ -554,55 +676,59 @@ func detectAccelerators(ctx context.Context, tools Tools, present []string) []*f
 
 	var out []*fractalv1.Accelerator
 	for _, a := range accelerators {
-		found := &fractalv1.Accelerator{Backend: a.backend, Name: a.backend.String()}
-		for _, codec := range []string{"h264", "hevc", "av1"} {
-			if slices.Contains(present, codec+a.suffix) && tryEncode(ctx, tools, a, codec+a.suffix) {
-				found.EncodeCodecs = append(found.EncodeCodecs, codec)
-			}
-		}
-		if a.frames != "" {
-			for _, codec := range []string{"h264", "hevc", "av1", "vp9"} {
-				if samples[codec] != "" && tryDecode(ctx, tools, a, samples[codec]) {
-					found.DecodeCodecs = append(found.DecodeCodecs, codec)
+		for _, device := range devices(a.backend, tools.Device) {
+			found := &fractalv1.Accelerator{Backend: a.backend, Name: a.backend.String(), Device: device}
+			for _, codec := range []string{"h264", "hevc", "av1"} {
+				if slices.Contains(present, codec+a.suffix) && tryEncode(ctx, tools, a, device, codec+a.suffix) {
+					found.EncodeCodecs = append(found.EncodeCodecs, codec)
 				}
 			}
-		}
-		if len(found.EncodeCodecs) == 0 && len(found.DecodeCodecs) == 0 {
-			continue
-		}
-		switch a.backend {
-		case nvenc:
-			args := []string{"--query-gpu=name", "--format=csv,noheader"}
-			if n := cudaDevice(tools.Device); n != "" {
-				args = append(args, "--id="+n)
+			if a.frames != "" {
+				for _, codec := range []string{"h264", "hevc", "av1", "vp9"} {
+					if samples[codec] != "" && tryDecode(ctx, tools, a, device, samples[codec]) {
+						found.DecodeCodecs = append(found.DecodeCodecs, codec)
+					}
+				}
 			}
-			if name, err := output(ctx, "nvidia-smi", args...); err == nil {
-				found.Name, _, _ = strings.Cut(strings.TrimSpace(name), "\n")
+			if len(found.EncodeCodecs) == 0 && len(found.DecodeCodecs) == 0 {
+				continue
 			}
-		case vaapi, qsv:
-			found.Device = renderNode(tools.Device)
+			if a.backend == nvenc {
+				args := []string{"--query-gpu=name", "--format=csv,noheader"}
+				if device != "" {
+					args = append(args, "--id="+device)
+				}
+				if name, err := output(ctx, "nvidia-smi", args...); err == nil {
+					found.Name, _, _ = strings.Cut(strings.TrimSpace(name), "\n")
+				}
+			}
+			out = append(out, found)
 		}
-		out = append(out, found)
 	}
 	return out
 }
 
-func tryEncode(ctx context.Context, tools Tools, a accelerator, encoder string) bool {
-	args := append([]string{"-hide_banner", "-nostdin", "-loglevel", "error"}, a.setup(tools.Device)...)
+func tryEncode(ctx context.Context, tools Tools, a accelerator, device, encoder string) bool {
+	args := append([]string{"-hide_banner", "-nostdin", "-loglevel", "error"}, a.setup(device)...)
 	args = append(args, "-f", "lavfi", "-i", "color=black:s=640x360:r=25:d=0.2")
 	if a.backend == vaapi || a.backend == qsv {
 		args = append(args, "-vf", strings.Join(a.upload(false), ","))
 	}
-	args = append(args, "-c:v", encoder, "-f", "null", "-")
+	args = append(args, "-c:v", encoder)
+	// NVENC picks its device with an option of the encoder.
+	if n := cudaDevice(device); a.backend == nvenc && n != "" {
+		args = append(args, "-gpu", n)
+	}
+	args = append(args, "-f", "null", "-")
 	_, err := output(ctx, tools.FFmpeg, args...)
 	return err == nil
 }
 
 // tryDecode asks for frames left on the device and takes them off it, which
 // fails if ffmpeg decoded them in software instead.
-func tryDecode(ctx context.Context, tools Tools, a accelerator, file string) bool {
-	args := append([]string{"-hide_banner", "-nostdin", "-loglevel", "error"}, a.setup(tools.Device)...)
-	args = append(args, a.decode(tools.Device, true)...)
+func tryDecode(ctx context.Context, tools Tools, a accelerator, device, file string) bool {
+	args := append([]string{"-hide_banner", "-nostdin", "-loglevel", "error"}, a.setup(device)...)
+	args = append(args, a.decode(device, true)...)
 	args = append(args, "-i", file, "-vf", "hwdownload,format=nv12", "-f", "null", "-")
 	_, err := output(ctx, tools.FFmpeg, args...)
 	return err == nil

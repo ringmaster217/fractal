@@ -18,8 +18,9 @@ type Tools struct {
 	ModelsDir                           string // holds whisper.cpp models, ggml-{name}.bin
 	// Downloads fetches the models that are not in ModelsDir; nil fetches none.
 	Downloads *Downloader
-	// Device selects the hardware: a render node such as /dev/dri/renderD128 for
-	// VAAPI and QSV, or the number of a CUDA device. "" is the first.
+	// Device lists the GPUs to use, separated by commas, the preferred first:
+	// render nodes such as /dev/dri/renderD128 for VAAPI and QSV, and numbers of
+	// CUDA devices. "" is every render node and the first CUDA device.
 	Device string
 }
 

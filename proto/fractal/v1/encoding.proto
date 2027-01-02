@@ -26,9 +26,10 @@ message HardwareAccelerationSettings {
   // Empty = any backend the worker reports.
   repeated Backend allowed_backends = 2;
 
-  // Device selector, interpreted per backend: "/dev/dri/renderD128" for VAAPI,
-  // a CUDA ordinal for NVENC. Only meaningful for the built-in worker; remote
-  // workers configure their own device locally.
+  // The GPUs to use, separated by commas, the preferred first: render nodes such
+  // as "/dev/dri/renderD128" for VAAPI and QSV, CUDA ordinals for NVENC. Empty =
+  // every render node and CUDA device 0. Only meaningful for the built-in worker;
+  // remote workers configure their own devices locally.
   string device = 3;
 
   bool hardware_decode = 4; // default true

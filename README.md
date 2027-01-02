@@ -206,7 +206,7 @@ Most settings are in the web app, under *Admin > Server Settings*. What the prog
 | `FRACTAL_DOWNLOAD_MODELS` | `--download-models` | on | Off never downloads a model. |
 | `FRACTAL_NAME` | `--name` | host name | Name of a pool's worker. |
 | `FRACTAL_TAKEOVER` | `--takeover` | off | Replace a session the server thinks is alive. |
-| `FRACTAL_VAAPI_DEVICE` | `--vaapi-device` | `/dev/dri/renderD128` | |
+| `FRACTAL_GPU_DEVICES` | `--gpu-devices` | every GPU (of NVIDIA's, the first) | Which [GPUs](#several-gpus) to use, preferred first. |
 | `FRACTAL_AUTO_UPDATE` | `--auto-update` | on | Move to the server's version. |
 | `FRACTAL_UPDATE_URL` | `--update-url` | Fractal's GitHub releases | For a mirror of the releases. |
 
@@ -216,9 +216,23 @@ The program paths and log settings are the server's.
 
 Fractal transcodes in software until told otherwise. Give the server or worker a GPU, then set *Admin > Server Settings > Transcoding > Use of hardware* to **Hardware where there is some**. *Jobs > Capabilities* shows what each worker found, which it works out by encoding and decoding a test picture.
 
-**AMD and Intel (VAAPI, Quick Sync).** Pass the render device to the container, with the group that owns it: uncomment `devices` and `group_add` in [`deploy/compose.yaml`](deploy/compose.yaml), using the number from `stat -c %g /dev/dri/renderD128`. Without Docker, add the server's user to the `render` group and install your GPU's VAAPI driver. With several GPUs, name one under *Device of the built-in worker*.
+**AMD and Intel (VAAPI, Quick Sync).** Pass the render device to the container, with the group that owns it: uncomment `devices` and `group_add` in [`deploy/compose.yaml`](deploy/compose.yaml), using the number from `stat -c %g /dev/dri/renderD128`. Without Docker, add the server's user to the `render` group and install your GPU's VAAPI driver.
 
 **NVIDIA (NVENC).** Install the driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), then give the container the GPU, as the worker in [`deploy/compose.gpu-worker.yaml`](deploy/compose.gpu-worker.yaml) does: the `deploy` section and `NVIDIA_DRIVER_CAPABILITIES`.
+
+### Several GPUs
+
+A worker uses every AMD and Intel GPU it finds, and the first NVIDIA one, and shares the tasks it runs at once evenly among them. **It needs to run more than one task at once**: set `--max-tasks` (the built-in worker: *Admin > Server Settings > Workers*) to at least the number of GPUs. Each GPU gets one video rendition at a time before any gets a second.
+
+To choose which are used, or which is preferred, which gets a task when they are equally busy, list them with `--gpu-devices` (the built-in worker: *Admin > Server Settings > Transcoding > GPUs of the built-in worker*), separated by commas. An AMD or Intel GPU is a render node; `ls -l /dev/dri/by-path` shows which is which, and the names there, unlike `renderD128`, do not change between boots:
+
+```
+--gpu-devices /dev/dri/by-path/pci-0000:03:00.0-render,/dev/dri/by-path/pci-0000:0a:00.0-render
+```
+
+NVIDIA GPUs are numbers, as `nvidia-smi` counts them: `--gpu-devices 0,1`.
+
+Transcription and the tonemapping of HDR through Vulkan choose a GPU by themselves. Several GPUs have been tried only in tests, not on real hardware.
 
 VAAPI has been tested on AMD. NVENC and Quick Sync have not been tried on real hardware yet: if a job fails on them, *Fall back to software* (on by default) keeps work moving, and the task's log says what ffmpeg objected to.
 
