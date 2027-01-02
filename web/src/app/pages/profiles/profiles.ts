@@ -15,7 +15,7 @@ import { Actions, type MenuAction } from '../../shared/menu';
 import { Toasts } from '../../shared/toasts';
 import { Toggle } from '../../shared/toggle';
 import { Loaded } from '../detail/resource';
-import { kindName, summary } from './profile-data';
+import { compareProfiles, kindName, summary } from './profile-data';
 
 const MENU: MenuAction[] = [
   { id: 'edit', label: 'Edit' },
@@ -52,7 +52,7 @@ export class Profiles {
         '/v1/transcodeProfiles',
         { query: { pageSize: 500 } },
       );
-      return response.transcodeProfiles;
+      return response.transcodeProfiles.sort(compareProfiles);
     });
   }
 

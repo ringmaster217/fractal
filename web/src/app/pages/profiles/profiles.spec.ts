@@ -77,6 +77,32 @@ describe('transcode profiles', () => {
     return { page, settle, text, button, field, set, chosen };
   }
 
+  it('lists profiles by codec, then resolution', async () => {
+    const video = (displayName: string, codec: string, height: number) => ({
+      ...NVENC,
+      id: displayName,
+      displayName,
+      video: { ...NVENC.video, codec, height },
+    });
+    const audio = { id: 'aac', displayName: 'AAC', kind: 'AUDIO', audio: { codec: 'AAC' } };
+    server.on('GET /v1/transcodeProfiles', {
+      body: {
+        transcodeProfiles: [
+          audio,
+          video('HEVC 720', 'HEVC', 720),
+          video('H.264 1080', 'H264', 1080),
+          video('AV1 480', 'AV1', 480),
+          video('H.264 480', 'H264', 480),
+        ],
+      },
+    });
+    const app = await open('/jobs/profiles');
+    const names = [...app.page.querySelectorAll('[data-testid=profile] a')].map((a) =>
+      a.textContent!.trim(),
+    );
+    expect(names).toEqual(['H.264 480', 'H.264 1080', 'HEVC 720', 'AV1 480', 'AAC']);
+  });
+
   it('keeps an encoder that no worker has now chosen and named, through a save', async () => {
     server.on('PATCH /v1/transcodeProfiles/uhd', (call) => ({
       body: { ...NVENC, ...(call.body as object), renditionCount: 12, etag: 'e2' },
