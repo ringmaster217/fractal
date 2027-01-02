@@ -242,7 +242,7 @@ export const TABS: SettingsTab[] = [
             path: 'transcoding.hardwareAcceleration.device',
             label: 'GPUs of the built-in worker',
             kind: 'text',
-            hint: 'Empty uses every GPU. Or list them, preferred first, separated by commas: paths such as /dev/dri/renderD128, and numbers for NVENC.',
+            hint: 'Empty uses every GPU. Or list them, preferred first, separated by commas: paths such as /dev/dri/renderD128, numbers for NVENC, and amd:0, amd:1 and so on for AMD adapters on Windows.',
           },
           {
             path: 'transcoding.hardwareAcceleration.maxConcurrentSessions',

@@ -3,7 +3,9 @@ package worker
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,6 +38,7 @@ func output(ctx context.Context, program string, args ...string) (string, error)
 type DetectOptions struct {
 	Tools   Tools
 	Version string
+	Log     *slog.Logger // nil discards
 }
 
 // listEncoders names the encoders an ffmpeg has.
@@ -90,7 +93,7 @@ func Detect(ctx context.Context, opts DetectOptions) *fractalv1.WorkerCapabiliti
 			c.AudioEncoders = append(c.AudioEncoders, e)
 		}
 	}
-	c.Accelerators = detectAccelerators(ctx, opts.Tools, present)
+	c.Accelerators = detectAccelerators(ctx, opts.Tools, present, cmp.Or(opts.Log, slog.New(slog.DiscardHandler)))
 	for _, a := range c.Accelerators {
 		for _, codec := range a.EncodeCodecs {
 			// Once, however many devices have it.

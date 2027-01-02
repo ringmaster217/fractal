@@ -88,7 +88,7 @@ func runWorker(ctx context.Context, args []string, lookupEnv func(string) (strin
 	}
 	h := handlers()
 	capabilities := worker.Supports(worker.Detect(ctx, worker.DetectOptions{
-		Tools: tools, Version: version,
+		Tools: tools, Version: version, Log: log,
 	}), h)
 	hostname, _ := os.Hostname()
 	log.Info("worker started", "version", version, "server", cfg.Server, "work_dir", cfg.WorkDir,

@@ -33,9 +33,12 @@ export type HardwareAccelerationSettings = Message<"fractal.v1.HardwareAccelerat
 
   /**
    * The GPUs to use, separated by commas, the preferred first: render nodes such
-   * as "/dev/dri/renderD128" for VAAPI and QSV, CUDA ordinals for NVENC. Empty =
-   * every render node and CUDA device 0. Only meaningful for the built-in worker;
-   * remote workers configure their own devices locally.
+   * as "/dev/dri/renderD128" for VAAPI and QSV, CUDA ordinals such as "1" for
+   * NVENC, and "amd:N" for the AMD adapter N on Windows (AMF), as DXGI numbers
+   * them. A bare number is always a CUDA device. Empty = every render node and
+   * AMD adapter, and CUDA device 0; so is a kind the list names none of. Only
+   * meaningful for the built-in worker; remote workers configure their own
+   * devices locally.
    *
    * @generated from field: string device = 3;
    */
