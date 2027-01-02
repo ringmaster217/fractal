@@ -19,8 +19,10 @@ type Tools struct {
 	// Downloads fetches the models that are not in ModelsDir; nil fetches none.
 	Downloads *Downloader
 	// Device lists the GPUs to use, separated by commas, the preferred first:
-	// render nodes such as /dev/dri/renderD128 for VAAPI and QSV, and numbers of
-	// CUDA devices. "" is every render node and the first CUDA device.
+	// render nodes such as /dev/dri/renderD128 for VAAPI and QSV, numbers of
+	// CUDA devices for NVENC, and "amd:N" for the AMD adapter N of Windows (AMF).
+	// "" is every render node and AMD adapter, and the first CUDA device. A list
+	// that names none of a kind leaves all of that kind in use.
 	Device string
 }
 

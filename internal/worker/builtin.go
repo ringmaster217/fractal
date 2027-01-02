@@ -41,6 +41,7 @@ func RunBuiltin(ctx context.Context, opts BuiltinOptions) {
 		if found[device] == nil {
 			detect := opts.Detect
 			detect.Tools.Device = device
+			detect.Log = log
 			found[device] = Supports(Detect(ctx, detect), opts.Handlers)
 		}
 		return found[device]

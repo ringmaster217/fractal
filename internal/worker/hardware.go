@@ -6,13 +6,22 @@ package worker
 // worker with several GPUs shares its tasks among them, and one that fails on a
 // GPU is tried on the next.
 //
-// NVENC, VAAPI and QSV decode, scale, tonemap and encode. VideoToolbox, AMF,
-// V4L2 and RKMPP have only their commands built here; they have never been run.
+// NVENC, VAAPI and QSV decode, scale, tonemap and encode. AMF on Windows
+// encodes, and decodes with Direct3D 11, on each AMD adapter by itself (see
+// hardware_amd.go); its frames go through memory, and the scaling and tonemapping
+// are not done on the adapter. VideoToolbox, AMF elsewhere, V4L2 and RKMPP have
+// only their commands built here; they have never been run.
+//
+// A device is a render node ("/dev/dri/renderD128") for VAAPI and QSV, the
+// number of a CUDA device ("1") for NVENC, and "amd:1" for the AMD adapter of
+// that number on Windows. A bare number is never an AMD adapter, so that a
+// machine with NVIDIA and AMD cards keeps the meaning it had.
 
 import (
 	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
@@ -141,6 +150,10 @@ func (a accelerator) setup(device string) []string {
 		return []string{"-vaapi_device", renderNode(device)}
 	case qsv:
 		return []string{"-init_hw_device", "qsv=hw,child_device=" + renderNode(device), "-filter_hw_device", "hw"}
+	case amf:
+		if n, ok := amdAdapter(device); ok {
+			return []string{"-init_hw_device", "d3d11va=dx:" + n, "-filter_hw_device", "dx"}
+		}
 	}
 	return nil
 }
@@ -153,6 +166,11 @@ func (a accelerator) decode(device string, keep bool) []string {
 	}
 	args := []string{"-hwaccel", a.hwaccel}
 	switch a.backend {
+	case amf:
+		// By the number, so that it needs no setup.
+		if n, ok := amdAdapter(device); ok {
+			args = []string{"-hwaccel", "d3d11va", "-hwaccel_device", n}
+		}
 	case vaapi:
 		args = append(args, "-hwaccel_device", renderNode(device))
 	case qsv:
@@ -162,14 +180,20 @@ func (a accelerator) decode(device string, keep bool) []string {
 			args = append(args, "-hwaccel_device", n)
 		}
 	}
-	if keep {
+	if keep && a.frames != "" {
 		args = append(args, "-hwaccel_output_format", a.frames)
 	}
 	return args
 }
 
+// uploads is whether the frames are taken to the device before the encoder.
+func (a accelerator) uploads(device string) bool {
+	_, adapter := amdAdapter(device)
+	return a.backend == vaapi || a.backend == qsv || (a.backend == amf && adapter)
+}
+
 // upload are the filters that take frames in memory to the encoder.
-func (a accelerator) upload(tenBit bool) []string {
+func (a accelerator) upload(device string, tenBit bool) []string {
 	format := "nv12"
 	if tenBit {
 		format = "p010le"
@@ -179,6 +203,10 @@ func (a accelerator) upload(tenBit bool) []string {
 		return []string{"format=" + format, "hwupload"}
 	case qsv:
 		return []string{"format=" + format, "hwupload=extra_hw_frames=64"}
+	case amf:
+		if a.uploads(device) {
+			return []string{"format=" + format, "hwupload"}
+		}
 	}
 	return []string{"format=" + format}
 }
@@ -187,7 +215,7 @@ func (a accelerator) upload(tenBit bool) []string {
 type use struct {
 	found    bool
 	with     accelerator
-	device   string   // its render node or CUDA number; "" is the first
+	device   string   // its render node, CUDA number or "amd:N"; "" is the first
 	decodes  []string // the codecs it decodes
 	encode   bool     // encode on it
 	decode   bool     // decode on it
@@ -383,9 +411,9 @@ func pipelines(spec *fractalv1.ProfileSpec, src *fractalv1.VideoStream, picture 
 			for _, in := range inputs {
 				if gpu {
 					add(in.name+", tonemapping with libplacebo", in.args,
-						append(placeboFilters(plan, picture, spec.Video), u.with.upload(tenBit)...))
+						append(placeboFilters(plan, picture, spec.Video), u.with.upload(device, tenBit)...))
 				}
-				add(in.name, in.args, slices.Concat(plan.filters, u.with.upload(tenBit)))
+				add(in.name, in.args, slices.Concat(plan.filters, u.with.upload(device, tenBit)))
 			}
 		}
 	}
@@ -484,7 +512,12 @@ func hardwareArgs(a accelerator, codec string, spec *fractalv1.ProfileSpec, plan
 	case amf:
 		add("-quality", "balanced")
 		if quality {
-			add("-rc", "cqp", "-qp_i", strconv.Itoa(crf), "-qp_p", strconv.Itoa(crf))
+			qp := crf
+			if codec == "av1" {
+				// AV1 counts its quantizer to 255.
+				qp = min(255, max(1, crf*4))
+			}
+			add("-rc", "cqp", "-qp_i", strconv.Itoa(qp), "-qp_p", strconv.Itoa(qp))
 		} else {
 			add("-rc", "vbr_peak")
 			rate()
@@ -546,7 +579,7 @@ func videoBitrate(v *fractalv1.VideoEncodeSpec) int64 {
 // onDevice is the ways to make a rendition on one device.
 type onDevice struct {
 	id        string  // of the device, as deviceID gives it
-	device    string  // its render node or CUDA number, or ""
+	device    string  // its render node, CUDA number or "amd:N", or ""
 	session   backend // the accelerator whose encoding session it takes; 0 none
 	limit     int     // the most of those sessions at once; 0 has no limit
 	pipelines []*pipeline
@@ -652,7 +685,7 @@ func (e *encoders) claim(ctx context.Context, from []*onDevice, wait bool) (*onD
 
 // detectAccelerators tries what ffmpeg was built with on the machine: an
 // encoder or decoder it has says nothing of the hardware.
-func detectAccelerators(ctx context.Context, tools Tools, present []string) []*fractalv1.Accelerator {
+func detectAccelerators(ctx context.Context, tools Tools, present []string, log *slog.Logger) []*fractalv1.Accelerator {
 	dir, err := os.MkdirTemp("", "fractal-detect-*")
 	if err != nil {
 		return nil
@@ -676,7 +709,23 @@ func detectAccelerators(ctx context.Context, tools Tools, present []string) []*f
 
 	var out []*fractalv1.Accelerator
 	for _, a := range accelerators {
-		for _, device := range devices(a.backend, tools.Device) {
+		// An adapter of AMD's is found by asking Direct3D, where there is one.
+		var adapters, chosen []adapter
+		var named bool
+		targets := devices(a.backend, tools.Device)
+		if a.backend == amf && direct3D {
+			adapters = listAdapters(ctx, func(ctx context.Context, args ...string) (string, error) {
+				return outputAll(ctx, tools.FFmpeg, args...)
+			})
+			if chosen, named = chooseAdapters(adapters, tools.Device); len(adapters) > 0 {
+				targets = nil
+				for _, c := range chosen {
+					targets = append(targets, c.device())
+				}
+			}
+		}
+		var group []*fractalv1.Accelerator
+		for _, device := range targets {
 			found := &fractalv1.Accelerator{Backend: a.backend, Name: a.backend.String(), Device: device}
 			for _, codec := range []string{"h264", "hevc", "av1"} {
 				if slices.Contains(present, codec+a.suffix) && tryEncode(ctx, tools, a, device, codec+a.suffix) {
@@ -702,8 +751,25 @@ func detectAccelerators(ctx context.Context, tools Tools, present []string) []*f
 					found.Name, _, _ = strings.Cut(strings.TrimSpace(name), "\n")
 				}
 			}
-			out = append(out, found)
+			if i := slices.IndexFunc(adapters, func(c adapter) bool { return c.device() == device }); i >= 0 {
+				found.Name = adapters[i].name
+			}
+			group = append(group, found)
 		}
+		if len(adapters) > 0 {
+			// Those chosen are in the order chosen; else the more capable first.
+			if !named {
+				byCodecs(group)
+			}
+			byAdapter := map[int]*fractalv1.Accelerator{}
+			for _, f := range group {
+				n, _ := amdAdapter(f.Device)
+				index, _ := strconv.Atoi(n)
+				byAdapter[index] = f
+			}
+			logAdapters(log, adapters, chosen, byAdapter)
+		}
+		out = append(out, group...)
 	}
 	return out
 }
@@ -711,8 +777,8 @@ func detectAccelerators(ctx context.Context, tools Tools, present []string) []*f
 func tryEncode(ctx context.Context, tools Tools, a accelerator, device, encoder string) bool {
 	args := append([]string{"-hide_banner", "-nostdin", "-loglevel", "error"}, a.setup(device)...)
 	args = append(args, "-f", "lavfi", "-i", "color=black:s=640x360:r=25:d=0.2")
-	if a.backend == vaapi || a.backend == qsv {
-		args = append(args, "-vf", strings.Join(a.upload(false), ","))
+	if a.uploads(device) {
+		args = append(args, "-vf", strings.Join(a.upload(device, false), ","))
 	}
 	args = append(args, "-c:v", encoder)
 	// NVENC picks its device with an option of the encoder.

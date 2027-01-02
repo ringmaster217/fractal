@@ -46,3 +46,16 @@ func TestParseWorkerUpdates(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 }
+
+func TestParseWorkerGPUDevices(t *testing.T) {
+	for devices, ok := range map[string]bool{
+		"0": true, "0,1": true, "/dev/dri/renderD128": true, "amd:0": true, "amd:1, 0,/dev/dri/renderD129": true,
+		"amd:": false, "amd:x": false, "amd:-1": false, "AMD:0": false, "amd": false, "gpu0": false,
+	} {
+		got, err := ParseWorker([]string{"--server", "http://host", "--token", "t", "--gpu-devices", devices},
+			env(map[string]string{"HOME": "/home/u"}), io.Discard)
+		if (err == nil) != ok || (ok && got.GPUDevices != devices) {
+			t.Errorf("%q: %+v, %v", devices, got.GPUDevices, err)
+		}
+	}
+}

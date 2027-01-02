@@ -27,7 +27,7 @@ type Worker struct {
 	FFprobePath    string
 	WhisperCLIPath string
 	FpcalcPath     string
-	GPUDevices     string // render nodes and CUDA numbers, comma-separated; "" = all
+	GPUDevices     string // render nodes, CUDA numbers and amd:N adapters, comma-separated; "" = all
 	AutoUpdate     bool   // move to the server's release
 	UpdateURL      string // of the releases; "" = Fractal's on GitHub
 	LogLevel       slog.Level
@@ -70,7 +70,7 @@ func ParseWorker(args []string, lookupEnv func(string) (string, bool), out io.Wr
 	define("ffprobe-path", "ffprobe `program`", &stringValue{&cfg.FFprobePath, checkNotEmpty})
 	define("whisper-cli-path", "whisper.cpp `program`", &stringValue{&cfg.WhisperCLIPath, checkNotEmpty})
 	define("fpcalc-path", "Chromaprint fpcalc `program`", &stringValue{&cfg.FpcalcPath, checkNotEmpty})
-	define("gpu-devices", "GPUs to use, preferred first: a comma-separated `list` of render nodes and CUDA numbers (default every render node and CUDA device 0)",
+	define("gpu-devices", "GPUs to use, preferred first: a comma-separated `list` of render nodes such as /dev/dri/renderD128, NVIDIA GPU numbers such as 0, and on Windows AMD adapter numbers such as amd:0 (default every render node and AMD adapter, and NVIDIA GPU 0)",
 		&stringValue{&cfg.GPUDevices, checkDevices})
 	define("log-level", "minimum `level` to log: debug, info, warn or error", &levelValue{&cfg.LogLevel})
 	define("log-format", "log `format`: text or json", &stringValue{&cfg.LogFormat, checkLogFormat})
@@ -143,8 +143,14 @@ func defaultWorkDir(lookupEnv func(string) (string, bool)) (string, error) {
 func checkDevices(s string) error {
 	for _, d := range strings.Split(s, ",") {
 		d = strings.TrimSpace(d)
+		if n, amd := strings.CutPrefix(d, "amd:"); amd {
+			if _, err := strconv.ParseUint(n, 10, 8); err != nil {
+				return fmt.Errorf("%q is not an AMD adapter number such as amd:0", "amd:"+n)
+			}
+			continue
+		}
 		if _, err := strconv.ParseUint(d, 10, 16); err != nil && !strings.HasPrefix(d, "/") {
-			return fmt.Errorf("%q is neither a render node such as /dev/dri/renderD128 nor a CUDA device number", d)
+			return fmt.Errorf("%q is not a render node such as /dev/dri/renderD128, an NVIDIA GPU number or an AMD adapter such as amd:0", d)
 		}
 	}
 	return nil

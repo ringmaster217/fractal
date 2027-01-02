@@ -218,11 +218,13 @@ Fractal transcodes in software until told otherwise. Give the server or worker a
 
 **AMD and Intel (VAAPI, Quick Sync).** Pass the render device to the container, with the group that owns it: uncomment `devices` and `group_add` in [`deploy/compose.yaml`](deploy/compose.yaml), using the number from `stat -c %g /dev/dri/renderD128`. Without Docker, add the server's user to the `render` group and install your GPU's VAAPI driver.
 
+**AMD on Windows (AMF).** Install AMD's driver and use an ffmpeg build with AMF and Direct3D 11 (the "full" builds from gyan.dev have both). Nothing else is needed. Fractal finds each AMD adapter by opening it with ffmpeg and tests each one on its own, so a machine with a Radeon card and the processor's integrated graphics reports both, and the card's AV1 is found although the integrated graphics has none. The worker logs every adapter it finds at start (its number, name and the codecs it encodes), which is how to check what a Windows service sees. Only encoding and decoding are done on the adapter; scaling and tonemapping are done by the processor (or by Vulkan, with *Convert HDR to SDR on the GPU*).
+
 **NVIDIA (NVENC).** Install the driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), then give the container the GPU, as the worker in [`deploy/compose.gpu-worker.yaml`](deploy/compose.gpu-worker.yaml) does: the `deploy` section and `NVIDIA_DRIVER_CAPABILITIES`.
 
 ### Several GPUs
 
-A worker uses every AMD and Intel GPU it finds, and the first NVIDIA one, and shares the tasks it runs at once evenly among them. **It needs to run more than one task at once**: set `--max-tasks` (the built-in worker: *Admin > Server Settings > Workers*) to at least the number of GPUs. Each GPU gets one video rendition at a time before any gets a second.
+A worker uses every AMD and Intel GPU it finds on Linux (or every AMD adapter on Windows, see below), and the first NVIDIA one, and shares the tasks it runs at once evenly among them. **It needs to run more than one task at once**: set `--max-tasks` (the built-in worker: *Admin > Server Settings > Workers*) to at least the number of GPUs. Each GPU gets one video rendition at a time before any gets a second.
 
 To choose which are used, or which is preferred, which gets a task when they are equally busy, list them with `--gpu-devices` (the built-in worker: *Admin > Server Settings > Transcoding > GPUs of the built-in worker*), separated by commas. An AMD or Intel GPU is a render node; `ls -l /dev/dri/by-path` shows which is which, and the names there, unlike `renderD128`, do not change between boots:
 
@@ -230,9 +232,11 @@ To choose which are used, or which is preferred, which gets a task when they are
 --gpu-devices /dev/dri/by-path/pci-0000:03:00.0-render,/dev/dri/by-path/pci-0000:0a:00.0-render
 ```
 
-NVIDIA GPUs are numbers, as `nvidia-smi` counts them: `--gpu-devices 0,1`.
+NVIDIA GPUs are numbers, as `nvidia-smi` counts them: `--gpu-devices 0,1`. A bare number is always an NVIDIA GPU.
 
-Transcription and the tonemapping of HDR through Vulkan choose a GPU by themselves. Several GPUs have been tried only in tests, not on real hardware.
+**On Windows**, an AMD GPU is `amd:` and its adapter number: `--gpu-devices amd:0,amd:1`. The numbers are those of ffmpeg's `-init_hw_device d3d11va=dx:N`, which counts every graphics adapter of the machine, integrated graphics and other makes included, so the AMD ones may be 0 and 1, or 1 and 2. The log of the worker at start lists them, each with its number. Without `--gpu-devices` every AMD adapter is used, the one that encodes the most codecs first, so a discrete card comes before integrated graphics; with it, those named are used in the order given. Only adapters of a kind that the list names are limited by it: `--gpu-devices 1` on a machine with NVIDIA and AMD GPUs chooses NVIDIA GPU 1 and leaves every AMD adapter in use, and `--gpu-devices amd:1,0` chooses AMD adapter 1 and NVIDIA GPU 0.
+
+Transcription and the tonemapping of HDR through Vulkan choose a GPU by themselves. Several GPUs have been tried only in tests, not on real hardware; AMF on Windows has been checked only by hand with ffmpeg, not as a service.
 
 VAAPI has been tested on AMD. NVENC and Quick Sync have not been tried on real hardware yet: if a job fails on them, *Fall back to software* (on by default) keeps work moving, and the task's log says what ffmpeg objected to.
 
