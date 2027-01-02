@@ -107,7 +107,7 @@ func TestLeaseLifecycle(t *testing.T) {
 	}
 	l := leases[0]
 	if !strings.HasPrefix(l.Id, "l_") || l.JobId != job.Id || l.DispatchTier != fractalv1.TranscodeTask_UNPINNED ||
-		l.Task.Type != fractalv1.TranscodeTask_RENDITION || l.Task.State != fractalv1.TranscodeTask_LEASED ||
+		l.Task.Type != fractalv1.TranscodeTask_AUDIO_RENDITION || l.Task.State != fractalv1.TranscodeTask_LEASED ||
 		l.Input.Url != "/v1/transcodeJobs/"+job.Id+"/tasks/"+l.TaskId+"/input" || l.Input.SizeBytes == 0 ||
 		l.Output.ExpectedLayout != l.Task.OutputPath || !l.LeaseExpireTime.AsTime().Equal(e.clock.Now().Add(time.Minute)) {
 		t.Errorf("lease: %v", l)
@@ -172,7 +172,7 @@ func TestLeaseLifecycle(t *testing.T) {
 	e.stage(w, l)
 	e.errField(e.post(leasePath(l, "complete"), w.WorkerToken, completion(l, 2)), "segmentDurations")
 	done := decode(e.authEnv, e.post(leasePath(l, "complete"), w.WorkerToken, completion(l, 1)), &fractalv1.TranscodeTask{})
-	if done.State != fractalv1.TranscodeTask_SUCCEEDED || done.RenditionOutput == nil || done.Error != nil ||
+	if done.State != fractalv1.TranscodeTask_SUCCEEDED || done.AudioRenditionOutput == nil || done.Error != nil ||
 		done.EndTime == nil {
 		t.Errorf("done: %v", done)
 	}
@@ -390,7 +390,7 @@ func TestSchedulingReasons(t *testing.T) {
 		}
 	}
 	all := func(rendition, audio, transcription string) string {
-		return fmt.Sprintf("RENDITION:%s AUDIO_RENDITION:%s AUDIO_RENDITION:%s TRANSCRIPTION:%s", rendition, audio, audio, transcription)
+		return fmt.Sprintf("AUDIO_RENDITION:%s AUDIO_RENDITION:%s RENDITION:%s TRANSCRIPTION:%s", audio, audio, rendition, transcription)
 	}
 	const none, queued, busy = "NO_MATCHING_WORKER", "WAITING_IN_QUEUE", "WORKERS_BUSY"
 	want(all(none, none, none))
@@ -405,7 +405,7 @@ func TestSchedulingReasons(t *testing.T) {
 	if got := e.leaseTask(audio, `{"maxTasks":4}`); len(got) != 1 {
 		t.Fatalf("capped at one: %v", got)
 	}
-	want("RENDITION:NO_MATCHING_WORKER AUDIO_RENDITION: AUDIO_RENDITION:WAITING_IN_QUEUE TRANSCRIPTION:MODEL_UNAVAILABLE")
+	want("AUDIO_RENDITION: AUDIO_RENDITION:WAITING_IN_QUEUE RENDITION:NO_MATCHING_WORKER TRANSCRIPTION:MODEL_UNAVAILABLE")
 	e.status(e.patch("/v1/settings?updateMask=transcoding.maxConcurrentTasks,transcoding.maxConcurrentJobs", e.token,
 		`{"transcoding":{"maxConcurrentJobs":1}}`), 200)
 	other := e.queue("B (2000).mkv", "")
@@ -425,7 +425,7 @@ func TestSchedulingReasons(t *testing.T) {
 
 	// A location that cannot be written.
 	e.status(e.patch("/v1/storageLocations/ssd?updateMask=enabled", e.token, `{"enabled":false}`), 200)
-	want("RENDITION:STORAGE_UNAVAILABLE AUDIO_RENDITION: AUDIO_RENDITION: TRANSCRIPTION:STORAGE_UNAVAILABLE")
+	want("AUDIO_RENDITION: AUDIO_RENDITION: RENDITION:STORAGE_UNAVAILABLE TRANSCRIPTION:STORAGE_UNAVAILABLE")
 	cpu := e.agent("cpu", software)
 	if got := e.leaseTask(cpu, `{}`); len(got) != 0 {
 		t.Errorf("leased without storage: %v", got)

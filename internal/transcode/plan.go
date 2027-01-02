@@ -3,6 +3,7 @@ package transcode
 // What a job is made of (spec section 8.5) and where its output goes (7.2.2).
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -157,29 +158,10 @@ func plan(ctx context.Context, tx *sql.Tx, st *fractalv1.Settings, v catalog.Vie
 
 	for _, p := range profiles {
 		out.profileIDs = append(out.profileIDs, p.Id)
-		spec := profileSpec(p, t)
-		if p.Kind == fractalv1.TranscodeProfile_VIDEO {
-			average := videoBitrate(p.Video)
-			if limit := bitrateLimit(source, p.Video); limit > 0 {
-				spec.SourceBitrateLimitBps, average = limit, min(average, limit)
-			}
-			task := plannedTask{
-				typ: fractalv1.TranscodeTask_RENDITION, profileID: p.Id, profileName: p.DisplayName,
-				serverHardware: p.HardwareAccelerationOverride == nil,
-				spec:           &fractalv1.TranscodeTask{ProfileSpec: spec}, bytes: size(average),
-			}
-			switch video := source.GetVideo(); {
-			case video == nil:
-				task.skip = skipNoVideo
-			case p.SkipIfSourceSdr && !hdr(video.DynamicRange):
-				task.skip = skipNotHDR
-			case p.SkipIfSourceSmaller && video.Width < p.Video.GetWidth() && video.Height < p.Video.GetHeight():
-				task.skip = skipSmaller
-			}
-			out.tasks = append(out.tasks, task)
-		}
 	}
-	// Every video rung first, then the audio.
+	// Tasks are leased in the order they are made here (spec section 8.5): the
+	// audio, then the video from the smallest picture, so that the item can be
+	// played as early as possible.
 	for _, p := range profiles {
 		if p.Kind != fractalv1.TranscodeProfile_AUDIO {
 			continue
@@ -197,6 +179,31 @@ func plan(ctx context.Context, tx *sql.Tx, st *fractalv1.Settings, v catalog.Vie
 			}
 			// A stream that does not say how many channels it has is encoded.
 			if p.SkipIfSourceSmaller && stream.Channels > 0 && stream.Channels < p.Audio.GetChannels() {
+				task.skip = skipSmaller
+			}
+			out.tasks = append(out.tasks, task)
+		}
+	}
+	smallestFirst := slices.Clone(profiles)
+	slices.SortStableFunc(smallestFirst, func(a, b *fractalv1.TranscodeProfile) int { return cmp.Compare(pictureSize(a), pictureSize(b)) })
+	for _, p := range smallestFirst {
+		if p.Kind == fractalv1.TranscodeProfile_VIDEO {
+			spec := profileSpec(p, t)
+			average := videoBitrate(p.Video)
+			if limit := bitrateLimit(source, p.Video); limit > 0 {
+				spec.SourceBitrateLimitBps, average = limit, min(average, limit)
+			}
+			task := plannedTask{
+				typ: fractalv1.TranscodeTask_RENDITION, profileID: p.Id, profileName: p.DisplayName,
+				serverHardware: p.HardwareAccelerationOverride == nil,
+				spec:           &fractalv1.TranscodeTask{ProfileSpec: spec}, bytes: size(average),
+			}
+			switch video := source.GetVideo(); {
+			case video == nil:
+				task.skip = skipNoVideo
+			case p.SkipIfSourceSdr && !hdr(video.DynamicRange):
+				task.skip = skipNotHDR
+			case p.SkipIfSourceSmaller && video.Width < p.Video.GetWidth() && video.Height < p.Video.GetHeight():
 				task.skip = skipSmaller
 			}
 			out.tasks = append(out.tasks, task)
@@ -237,6 +244,11 @@ func plan(ctx context.Context, tx *sql.Tx, st *fractalv1.Settings, v catalog.Vie
 		})
 	}
 	return out, nil
+}
+
+// pictureSize is the pixels in the box of a video profile, 0 for an audio one.
+func pictureSize(p *fractalv1.TranscodeProfile) int64 {
+	return int64(p.GetVideo().GetWidth()) * int64(p.GetVideo().GetHeight())
 }
 
 func videoBitrate(v *fractalv1.VideoEncodeSpec) int64 {

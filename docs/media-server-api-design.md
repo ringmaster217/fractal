@@ -2934,10 +2934,10 @@ All three need `SERVER_MANAGE` and return `SoftwareUpdate`.
 
 ```
 TranscodeJob                          one playable item
-  ├─ TranscodeTask (RENDITION)        one video profile applied to that item
-  ├─ TranscodeTask (RENDITION)        …
   ├─ TranscodeTask (AUDIO_RENDITION)  one audio profile × one source audio stream
   ├─ TranscodeTask (AUDIO_RENDITION)  …
+  ├─ TranscodeTask (RENDITION)        one video profile applied to that item
+  ├─ TranscodeTask (RENDITION)        …
   ├─ TranscodeTask (TRANSCRIPTION)    Whisper transcription of that item
   ├─ TranscodeTask (TRICKPLAY)        thumbnail sheets for that item
   └─ TranscodeTask (MARKER_DETECTION) credits analysis + intro fingerprint
@@ -3268,6 +3268,7 @@ Convenience forms:
 **What a job holds.**
 
 - With no `profileIds` a job takes the default video and audio profiles, leaving out disabled ones. A disabled profile named in the request is `FAILED_PRECONDITION` (violation `PROFILE_DISABLED`), and an unknown one `INVALID_ARGUMENT`.
+- A job's tasks are made, listed and leased in this order: the audio renditions, the video renditions from the smallest picture (width × height of the profile) to the largest, then transcription, trickplay and marker detection. An item can so be played as early as possible. Video profiles of one size keep the order they were named in; `profileIds` on the job is as requested.
 - An `include…` flag left unset follows its `…_by_default` setting, and is off while the feature is disabled in settings. A flag set in the request wins.
 - A profile with `skip_if_source_smaller` is `SKIPPED` (`SOURCE_SMALLER_THAN_PROFILE`) when the source is narrower and lower than the profile's box, so that a 1920×800 film still gets its 1080p rung. An audio profile's task is skipped likewise for each track with fewer channels than the profile's `channels`; 0 channels, on either side, skips nothing.
 - A video profile with `skip_if_source_sdr` is `SKIPPED` (`SOURCE_NOT_HDR`) when the source is SDR.
