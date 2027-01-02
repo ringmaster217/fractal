@@ -230,9 +230,9 @@ export const TABS: SettingsTab[] = [
           },
           {
             path: 'transcoding.hardwareAcceleration.device',
-            label: 'Device of the built-in worker',
+            label: 'GPUs of the built-in worker',
             kind: 'text',
-            hint: 'Such as /dev/dri/renderD128 for VAAPI, or a number for NVENC.',
+            hint: 'Empty uses every GPU. Or list them, preferred first, separated by commas: paths such as /dev/dri/renderD128, and numbers for NVENC.',
           },
           {
             path: 'transcoding.hardwareAcceleration.maxConcurrentSessions',

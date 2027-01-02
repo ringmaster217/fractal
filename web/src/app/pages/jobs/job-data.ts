@@ -36,7 +36,9 @@ const REASONS: Record<string, string> = {
 };
 
 const SKIPS: Record<string, string> = {
-  SOURCE_SMALLER_THAN_PROFILE: 'Skipped: the source is smaller than the profile makes.',
+  SOURCE_SMALLER_THAN_PROFILE:
+    'Skipped: the source is smaller, or has fewer channels, than the profile makes.',
+  SOURCE_NOT_HDR: 'Skipped: the source is not HDR.',
   NO_VIDEO_STREAM: 'Skipped: the file has no picture.',
   SOURCE_TOO_LONG: 'Skipped: the source is too long for this.',
 };

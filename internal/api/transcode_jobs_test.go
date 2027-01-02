@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -168,11 +169,11 @@ func TestCreateTranscodeJob(t *testing.T) {
 	}
 
 	job := e.job("/v1/transcodeJobs", body)
-	want := `RENDITION 1080p-h264
-RENDITION 720p-h264
-RENDITION 480p-h264
-AUDIO_RENDITION aac-stereo #1
+	want := `AUDIO_RENDITION aac-stereo #1
 AUDIO_RENDITION aac-stereo #2
+RENDITION 480p-h264
+RENDITION 720p-h264
+RENDITION 1080p-h264
 TRANSCRIPTION
 TRICKPLAY
 MARKER_DETECTION`
@@ -188,11 +189,11 @@ MARKER_DETECTION`
 	if s := tasks[5].TranscriptionSpec; s.GetModel() != fractalv1.TranscriptionSettings_LARGE_V3 || !s.GetWordTimestamps() {
 		t.Errorf("transcription: %v", s)
 	}
-	if s := tasks[0]; s.ProfileSpec.GetVideo().GetWidth() != 1920 || s.ProfileSpec.GetSegmentDuration().GetSeconds() != 6 ||
+	if s := tasks[4]; s.ProfileSpec.GetVideo().GetWidth() != 1920 || s.ProfileSpec.GetSegmentDuration().GetSeconds() != 6 ||
 		s.OutputPath != arrival+"/1080p-h264/" || s.MaxAttempts != 3 {
 		t.Errorf("rendition: %v", s)
 	}
-	if got := tasks[3].OutputPath; got != arrival+"/aac-stereo-a1/" {
+	if got := tasks[0].OutputPath; got != arrival+"/aac-stereo-a1/" {
 		t.Errorf("audio output: %s", got)
 	}
 
@@ -204,11 +205,13 @@ MARKER_DETECTION`
 
 	// Smaller sources skip the rungs that would not add to them.
 	small := e.job("/v1/movies/"+sd+":transcode", `{"includeTrickplay":false,"includeMarkerDetection":false}`)
-	if got := describe(e.tasks(small.Id)); got != `RENDITION 1080p-h264 SKIPPED
-RENDITION 720p-h264 SKIPPED
+	if got := describe(e.tasks(small.Id)); got != `AUDIO_RENDITION aac-stereo #1
+AUDIO_RENDITION aac-stereo #2
+AUDIO_RENDITION aac-surround #1
+AUDIO_RENDITION aac-surround #2
 RENDITION 480p-h264
-AUDIO_RENDITION aac-stereo #1
-AUDIO_RENDITION aac-stereo #2` || small.SkippedTaskCount != 2 {
+RENDITION 720p-h264 SKIPPED
+RENDITION 1080p-h264 SKIPPED` || small.SkippedTaskCount != 2 {
 		t.Errorf("sd:\n%s", got)
 	}
 
@@ -289,6 +292,116 @@ func TestPlacement(t *testing.T) {
 		"STORAGE_LOCATION_UNAVAILABLE")
 }
 
+// Whatever order the profiles are named in, the audio is made first and then the
+// video from the smallest picture, so that there is something to play early.
+func TestTaskOrder(t *testing.T) {
+	e := newJobEnv(t)
+	arrival := e.library("films", "MOVIES", "Arrival (2016).mkv")["Arrival (2016).mkv"]
+	e.location("ssd", 1<<40)
+	job := e.job("/v1/movies/"+arrival+":transcode", `{"profileIds":["1080p-h264","aac-stereo","480p-h264","720p-h264"],
+		"includeTranscription":false,"includeTrickplay":false,"includeMarkerDetection":false}`)
+	if got, want := describe(e.tasks(job.Id)), `AUDIO_RENDITION aac-stereo #1
+AUDIO_RENDITION aac-stereo #2
+RENDITION 480p-h264
+RENDITION 720p-h264
+RENDITION 1080p-h264`; got != want {
+		t.Errorf("tasks:\n%s", got)
+	}
+	if want := []string{"1080p-h264", "aac-stereo", "480p-h264", "720p-h264"}; !slices.Equal(job.ProfileIds, want) {
+		t.Errorf("profiles: %v", job.ProfileIds)
+	}
+}
+
+// A profile that the source is below makes nothing of it: a smaller picture, an
+// SDR one for an HDR profile, fewer channels. The lowest rung takes any size.
+func TestTranscodeSkips(t *testing.T) {
+	root := t.TempDir()
+	disks := &fakeDisks{free: map[string]int64{}, state: map[string]fractalv1.StorageLocation_State{}}
+	probe := func(_ context.Context, path string) (*media.Result, error) {
+		r := twoLanguages(3840, 1600)
+		r.Source.Video.DynamicRange = fractalv1.VideoStream_HDR10
+		if strings.Contains(path, "SD") {
+			r = twoLanguages(720, 480)
+			r.Source.Video.DynamicRange = fractalv1.VideoStream_SDR
+			r.Source.Audio[0].Channels, r.Source.Audio[1].Channels = 2, 8
+		}
+		return r, nil
+	}
+	e := &jobEnv{authEnv: newAuthEnv(t, envOptions{browseRoots: []string{root}, probe: probe, diskProbe: disks.probe}), root: root, disks: disks}
+	e.token = e.setup().AccessToken
+	ids := e.library("films", "MOVIES", "Arrival (2016).mkv", "SD (1999).mkv")
+	e.location("ssd", 1<<40)
+
+	queue := func(movie string) []*fractalv1.TranscodeTask {
+		job := e.job("/v1/movies/"+ids[movie]+":transcode", `{"includeTrickplay":false,"includeMarkerDetection":false}`)
+		return e.tasks(job.Id)
+	}
+	// Enabling a seeded profile is all it takes for jobs to have it.
+	for _, id := range []string{"2160p-hevc", "2160p-av1-hdr", "480p-hevc-hdr"} {
+		e.status(e.patch("/v1/transcodeProfiles/"+id+"?updateMask=enabled", e.token, `{"enabled":true}`), 200)
+	}
+
+	sd := queue("SD (1999).mkv")
+	if got, want := describe(sd), `AUDIO_RENDITION aac-stereo #1
+AUDIO_RENDITION aac-stereo #2
+AUDIO_RENDITION aac-surround #1 SKIPPED
+AUDIO_RENDITION aac-surround #2
+RENDITION 480p-h264
+RENDITION 480p-hevc-hdr SKIPPED
+RENDITION 720p-h264 SKIPPED
+RENDITION 1080p-h264 SKIPPED
+RENDITION 2160p-hevc SKIPPED
+RENDITION 2160p-av1-hdr SKIPPED`; got != want {
+		t.Fatalf("sd:\n%s", got)
+	}
+	for i, reason := range map[int]string{
+		2: "SOURCE_SMALLER_THAN_PROFILE", 5: "SOURCE_NOT_HDR", 8: "SOURCE_SMALLER_THAN_PROFILE", 9: "SOURCE_NOT_HDR",
+	} {
+		if sd[i].SkipReason != reason {
+			t.Errorf("%s: %s", sd[i].ProfileId, sd[i].SkipReason)
+		}
+	}
+	// A wide 4K HDR film with surround sound is enough for all of them.
+	for _, task := range queue("Arrival (2016).mkv") {
+		if task.State != fractalv1.TranscodeTask_QUEUED {
+			t.Errorf("%s: %s %s", task.ProfileId, task.State, task.SkipReason)
+		}
+	}
+}
+
+func TestSourceBitrateLimit(t *testing.T) {
+	root := t.TempDir()
+	disks := &fakeDisks{free: map[string]int64{}, state: map[string]fractalv1.StorageLocation_State{}}
+	probe := func(context.Context, string) (*media.Result, error) {
+		r := twoLanguages(1920, 1080)
+		r.Source.Video.BitrateBps = 3_000_000
+		return r, nil
+	}
+	e := &jobEnv{authEnv: newAuthEnv(t, envOptions{browseRoots: []string{root}, probe: probe, diskProbe: disks.probe}), root: root, disks: disks}
+	e.token = e.setup().AccessToken
+	ids := e.library("films", "MOVIES", "Arrival (2016).mkv")
+	e.location("ssd", 1<<40)
+
+	job := e.job("/v1/movies/"+ids["Arrival (2016).mkv"]+":transcode",
+		`{"profileIds":["1080p-h264","480p-h264","aac-stereo"],"includeTrickplay":false,"includeMarkerDetection":false,
+			"includeTranscription":false}`)
+	limits := map[string]int64{"1080p-h264": 3_750_000, "480p-h264": 1_111_111}
+	for _, task := range e.tasks(job.Id) {
+		spec := task.ProfileSpec
+		if spec.SourceBitrateLimitBps != limits[task.ProfileId] {
+			t.Errorf("%s: a limit of %d", task.ProfileId, spec.SourceBitrateLimitBps)
+		}
+		// The profile's own numbers, or it would be stale once made.
+		if task.ProfileId == "1080p-h264" && spec.Video.BitrateBps != 6_000_000 {
+			t.Errorf("%s: %v", task.ProfileId, spec.Video)
+		}
+	}
+	// The limits and 160 kb/s for each of two audio tracks, for 90 minutes.
+	if want := int64((3_750_000 + 1_111_111 + 2*160_000) * 90 * 60 / 8); job.EstimatedOutputBytes > want+1<<20 {
+		t.Errorf("estimated %d bytes, want about %d", job.EstimatedOutputBytes, want)
+	}
+}
+
 func TestFanOut(t *testing.T) {
 	e := newJobEnv(t)
 	ids := e.library("films", "MOVIES", "Arrival (2016).mkv", "SD (1999).mkv")
@@ -311,8 +424,9 @@ func TestFanOut(t *testing.T) {
 		t.Errorf("skipExisting: %v", got)
 	}
 	got = fan("/v1/movies:transcode", `{"skipExisting":true}`)
-	if got.JobsCreated != 2 || describe(e.tasks(got.TranscodeJobs[0].Id)) != "RENDITION 1080p-h264\nRENDITION 720p-h264\n"+
-		"AUDIO_RENDITION aac-stereo #1\nAUDIO_RENDITION aac-stereo #2\nTRICKPLAY\nMARKER_DETECTION" {
+	if got.JobsCreated != 2 || describe(e.tasks(got.TranscodeJobs[0].Id)) != "AUDIO_RENDITION aac-stereo #1\nAUDIO_RENDITION aac-stereo #2\n"+
+		"AUDIO_RENDITION aac-surround #1\nAUDIO_RENDITION aac-surround #2\n"+
+		"RENDITION 720p-h264\nRENDITION 1080p-h264\nTRICKPLAY\nMARKER_DETECTION" {
 		t.Errorf("the rest: %s", describe(e.tasks(got.TranscodeJobs[0].Id)))
 	}
 	if got = fan("/v1/movies:transcode", `{"skipExisting":true}`); got.JobsCreated != 0 || got.BatchId != "" {
@@ -358,7 +472,7 @@ func TestTranscodeJobActions(t *testing.T) {
 	job := e.job("/v1/movies/"+sd+":transcode", "{}")
 	path := "/v1/transcodeJobs/" + job.Id
 	tasks := e.tasks(job.Id)
-	rung := tasks[2]
+	rung := tasks[4]
 	taskPath := path + "/tasks/" + rung.Id
 
 	w := e.patch(path+"?updateMask=priority", e.token, `{"priority":50}`)
@@ -375,7 +489,7 @@ func TestTranscodeJobActions(t *testing.T) {
 		t.Errorf("cancelled task: %v", got)
 	}
 	e.status(e.post(taskPath+":cancel", e.token, ""), 200)
-	e.errStatus(e.post(path+"/tasks/"+tasks[0].Id+":cancel", e.token, ""), 400, "FAILED_PRECONDITION")
+	e.errStatus(e.post(path+"/tasks/"+tasks[6].Id+":cancel", e.token, ""), 400, "FAILED_PRECONDITION")
 	got = decode(e.authEnv, e.post(taskPath+":retry", e.token, ""), &fractalv1.TranscodeTask{})
 	if got.State != fractalv1.TranscodeTask_QUEUED || got.EndTime != nil {
 		t.Errorf("retried task: %v", got)
@@ -386,8 +500,8 @@ func TestTranscodeJobActions(t *testing.T) {
 
 	// A failed task fails the job once nothing is left to run.
 	e.exec("UPDATE transcode_tasks SET state = 5 WHERE id = ?", rung.Id)
-	e.exec("UPDATE transcode_tasks SET state = 4 WHERE job_id = ? AND state = 1 AND id != ?", job.Id, tasks[3].Id)
-	cancelled := decode(e.authEnv, e.post(path+"/tasks/"+tasks[3].Id+":cancel", e.token, ""), &fractalv1.TranscodeTask{})
+	e.exec("UPDATE transcode_tasks SET state = 4 WHERE job_id = ? AND state = 1 AND id != ?", job.Id, tasks[0].Id)
+	cancelled := decode(e.authEnv, e.post(path+"/tasks/"+tasks[0].Id+":cancel", e.token, ""), &fractalv1.TranscodeTask{})
 	if cancelled.State != fractalv1.TranscodeTask_CANCELLED {
 		t.Fatalf("%v", cancelled)
 	}

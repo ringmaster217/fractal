@@ -27,7 +27,10 @@ message TranscodeProfile {
   AudioEncodeSpec audio = 6; // AUDIO only
   AudioTrackSelection audio_tracks = 16; // AUDIO only
   PackagingSpec packaging = 7;
+  // Lower than the profile: a picture narrower and lower than video's box, or an
+  // audio track with fewer channels than audio.channels.
   bool skip_if_source_smaller = 8;
+  bool skip_if_source_sdr = 18; // VIDEO only
 
   // VIDEO only. What to do when the source is HDR and this rung is not.
   enum DynamicRangeHandling {

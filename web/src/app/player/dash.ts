@@ -1,6 +1,7 @@
 import { MediaPlayer, type MediaInfo } from 'dashjs';
 
 import { type Engine, type EngineEvents, type EngineOptions, type Track } from './engine';
+import { forScreen } from './video-set';
 
 /** dash.js error codes that mean the browser cannot decode what there is. */
 const CODEC_ERRORS = new Set([
@@ -30,6 +31,11 @@ export function dashEngine(
       },
     },
   });
+
+  // Left to itself dash.js takes the most efficient set, HDR or not.
+  player.setCustomInitialTrackSelectionFunction((tracks) =>
+    forScreen(tracks, window.matchMedia('(dynamic-range: high)').matches),
+  );
 
   player.on(MediaPlayer.events['STREAM_INITIALIZED'], () => events.ready());
   player.on(MediaPlayer.events['ERROR'], (event) => {

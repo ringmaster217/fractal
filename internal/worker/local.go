@@ -5,6 +5,7 @@ import (
 	"context"
 
 	"google.golang.org/genproto/googleapis/rpc/code"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
@@ -35,8 +36,11 @@ func (l *Local) Heartbeat(ctx context.Context, req *fractalv1.HeartbeatRequest) 
 	return l.Workers.Heartbeat(ctx, transcode.Client{}, l.id, req)
 }
 
-// Lease implements Transport.
+// Lease implements Transport. Sources are read where they are, so none counts
+// as held and the queue keeps its order.
 func (l *Local) Lease(ctx context.Context, req *fractalv1.LeaseTaskRequest) (*fractalv1.LeaseTaskResponse, error) {
+	req = proto.CloneOf(req)
+	req.HeldSourceIds = nil
 	return l.Workers.Lease(ctx, l.id, req)
 }
 

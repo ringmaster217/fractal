@@ -79,3 +79,50 @@ func TestOutputChannels(t *testing.T) {
 		}
 	}
 }
+
+func TestLimitBitrate(t *testing.T) {
+	crf := int32(23)
+	for name, c := range map[string]struct {
+		limit, target, most int64
+		crf                 *int32
+		// What is encoded with.
+		wantTarget, wantMost int64
+		args                 string
+	}{
+		"no limit":            {0, 6_000_000, 9_000_000, nil, 6_000_000, 9_000_000, "-b:v 6000000 -maxrate 9000000"},
+		"a good source":       {8_000_000, 6_000_000, 9_000_000, nil, 6_000_000, 9_000_000, "-b:v 6000000 -maxrate 9000000"},
+		"a thin source":       {3_750_000, 6_000_000, 9_000_000, nil, 3_750_000, 5_625_000, "-b:v 3750000 -maxrate 5625000"},
+		"no cap":              {3_000_000, 6_000_000, 0, nil, 3_000_000, 0, "-b:v 3000000"},
+		"crf with a cap":      {3_000_000, 0, 9_000_000, &crf, 0, 4_500_000, "-crf 23 -maxrate 4500000"},
+		"crf with both":       {3_000_000, 6_000_000, 9_000_000, &crf, 3_000_000, 4_500_000, "-crf 23 -maxrate 4500000"},
+		"crf with none":       {2_000_000, 0, 0, &crf, 0, 3_000_000, "-crf 23 -maxrate 3000000"},
+		"crf, a good source":  {20_000_000, 0, 0, &crf, 0, 0, "-crf 23"},
+		"crf under a big cap": {7_000_000, 0, 9_000_000, &crf, 0, 9_000_000, "-crf 23 -maxrate 9000000"},
+	} {
+		spec := &fractalv1.ProfileSpec{
+			Video: &fractalv1.VideoEncodeSpec{
+				Codec: fractalv1.VideoEncodeSpec_H264, Width: 1920, Height: 1080, BitrateBps: c.target, MaxBitrateBps: c.most, Crf: c.crf,
+			},
+			SourceBitrateLimitBps: c.limit,
+		}
+		got := limitBitrate(spec)
+		if got.Video.BitrateBps != c.wantTarget || got.Video.MaxBitrateBps != c.wantMost {
+			t.Errorf("%s: %d, at most %d", name, got.Video.BitrateBps, got.Video.MaxBitrateBps)
+		}
+		if spec.Video.BitrateBps != c.target || spec.Video.MaxBitrateBps != c.most {
+			t.Errorf("%s: the task's spec was changed", name)
+		}
+		args := strings.Join(videoArgs(got, "libx264", &videoPlan{}), " ")
+		// What rate control there is, without the buffer it implies.
+		var rate []string
+		fields := strings.Fields(args)
+		for i, f := range fields {
+			if f == "-b:v" || f == "-crf" || f == "-maxrate" {
+				rate = append(rate, f, fields[i+1])
+			}
+		}
+		if strings.Join(rate, " ") != c.args {
+			t.Errorf("%s: %s", name, args)
+		}
+	}
+}

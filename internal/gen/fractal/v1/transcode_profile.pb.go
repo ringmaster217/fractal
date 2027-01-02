@@ -182,17 +182,20 @@ func (AudioTrackSelection_Mode) EnumDescriptor() ([]byte, []int) {
 }
 
 type TranscodeProfile struct {
-	state                protoimpl.MessageState                `protogen:"open.v1"`
-	Id                   string                                `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`                                      // client-assigned with ?id=; unique regardless of case (§1.3, §7.8)
-	DisplayName          string                                `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"` // a blank one becomes the ID
-	Description          string                                `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
-	Enabled              bool                                  `protobuf:"varint,4,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	Kind                 TranscodeProfile_Kind                 `protobuf:"varint,15,opt,name=kind,proto3,enum=fractal.v1.TranscodeProfile_Kind" json:"kind,omitempty"`
-	Video                *VideoEncodeSpec                      `protobuf:"bytes,5,opt,name=video,proto3" json:"video,omitempty"`                                 // VIDEO only
-	Audio                *AudioEncodeSpec                      `protobuf:"bytes,6,opt,name=audio,proto3" json:"audio,omitempty"`                                 // AUDIO only
-	AudioTracks          *AudioTrackSelection                  `protobuf:"bytes,16,opt,name=audio_tracks,json=audioTracks,proto3" json:"audio_tracks,omitempty"` // AUDIO only
-	Packaging            *PackagingSpec                        `protobuf:"bytes,7,opt,name=packaging,proto3" json:"packaging,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`                                      // client-assigned with ?id=; unique regardless of case (§1.3, §7.8)
+	DisplayName string                 `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"` // a blank one becomes the ID
+	Description string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	Enabled     bool                   `protobuf:"varint,4,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	Kind        TranscodeProfile_Kind  `protobuf:"varint,15,opt,name=kind,proto3,enum=fractal.v1.TranscodeProfile_Kind" json:"kind,omitempty"`
+	Video       *VideoEncodeSpec       `protobuf:"bytes,5,opt,name=video,proto3" json:"video,omitempty"`                                 // VIDEO only
+	Audio       *AudioEncodeSpec       `protobuf:"bytes,6,opt,name=audio,proto3" json:"audio,omitempty"`                                 // AUDIO only
+	AudioTracks *AudioTrackSelection   `protobuf:"bytes,16,opt,name=audio_tracks,json=audioTracks,proto3" json:"audio_tracks,omitempty"` // AUDIO only
+	Packaging   *PackagingSpec         `protobuf:"bytes,7,opt,name=packaging,proto3" json:"packaging,omitempty"`
+	// Lower than the profile: a picture narrower and lower than video's box, or an
+	// audio track with fewer channels than audio.channels.
 	SkipIfSourceSmaller  bool                                  `protobuf:"varint,8,opt,name=skip_if_source_smaller,json=skipIfSourceSmaller,proto3" json:"skip_if_source_smaller,omitempty"`
+	SkipIfSourceSdr      bool                                  `protobuf:"varint,18,opt,name=skip_if_source_sdr,json=skipIfSourceSdr,proto3" json:"skip_if_source_sdr,omitempty"` // VIDEO only
 	DynamicRangeHandling TranscodeProfile_DynamicRangeHandling `protobuf:"varint,17,opt,name=dynamic_range_handling,json=dynamicRangeHandling,proto3,enum=fractal.v1.TranscodeProfile_DynamicRangeHandling" json:"dynamic_range_handling,omitempty"`
 	// Overrides Settings.transcoding.hardware_acceleration for this rung.
 	HardwareAccelerationOverride *HardwareAccelerationSettings `protobuf:"bytes,9,opt,name=hardware_acceleration_override,json=hardwareAccelerationOverride,proto3" json:"hardware_acceleration_override,omitempty"`
@@ -302,6 +305,13 @@ func (x *TranscodeProfile) GetPackaging() *PackagingSpec {
 func (x *TranscodeProfile) GetSkipIfSourceSmaller() bool {
 	if x != nil {
 		return x.SkipIfSourceSmaller
+	}
+	return false
+}
+
+func (x *TranscodeProfile) GetSkipIfSourceSdr() bool {
+	if x != nil {
+		return x.SkipIfSourceSdr
 	}
 	return false
 }
@@ -796,7 +806,7 @@ var File_fractal_v1_transcode_profile_proto protoreflect.FileDescriptor
 const file_fractal_v1_transcode_profile_proto_rawDesc = "" +
 	"\n" +
 	"\"fractal/v1/transcode_profile.proto\x12\n" +
-	"fractal.v1\x1a\x19fractal/v1/encoding.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc8\t\n" +
+	"fractal.v1\x1a\x19fractal/v1/encoding.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf5\t\n" +
 	"\x10TranscodeProfile\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12 \n" +
@@ -807,7 +817,8 @@ const file_fractal_v1_transcode_profile_proto_rawDesc = "" +
 	"\x05audio\x18\x06 \x01(\v2\x1b.fractal.v1.AudioEncodeSpecR\x05audio\x12B\n" +
 	"\faudio_tracks\x18\x10 \x01(\v2\x1f.fractal.v1.AudioTrackSelectionR\vaudioTracks\x127\n" +
 	"\tpackaging\x18\a \x01(\v2\x19.fractal.v1.PackagingSpecR\tpackaging\x123\n" +
-	"\x16skip_if_source_smaller\x18\b \x01(\bR\x13skipIfSourceSmaller\x12g\n" +
+	"\x16skip_if_source_smaller\x18\b \x01(\bR\x13skipIfSourceSmaller\x12+\n" +
+	"\x12skip_if_source_sdr\x18\x12 \x01(\bR\x0fskipIfSourceSdr\x12g\n" +
 	"\x16dynamic_range_handling\x18\x11 \x01(\x0e21.fractal.v1.TranscodeProfile.DynamicRangeHandlingR\x14dynamicRangeHandling\x12n\n" +
 	"\x1ehardware_acceleration_override\x18\t \x01(\v2(.fractal.v1.HardwareAccelerationSettingsR\x1chardwareAccelerationOverride\x12Y\n" +
 	"\x0fworker_selector\x18\n" +

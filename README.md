@@ -58,6 +58,12 @@ Compose reads `MEDIA_DIR` each time, so put it in a file named `.env` beside `de
 
 A show's page has **Transcode all** and **Transcode season**. More libraries are added under *Admin > Libraries*, and people under *Admin > Users*: a member may watch and queue transcodes, a guest may only watch.
 
+### Profiles
+
+A new server makes H.264 copies at 1080p, 720p and 480p, and AAC audio in stereo and, for tracks that have it, 5.1. *Jobs > Transcode Profiles* has more, turned off: 4K H.264, and ladders of 4K, 1080p, 720p and 480p in HEVC, HEVC HDR and AV1 HDR. Enable one and new jobs include it. A copy that would add nothing is skipped: one larger than the source (480p is always made), an HDR one of a source that is not HDR, and surround of a stereo track. A profile's video bitrate is a ceiling for good sources: a source with a lower bitrate gets a lower one to match, allowing for the codecs, so its copies are not padded out.
+
+The AV1 profiles need an ffmpeg with an AV1 encoder (`libsvtav1` or `libaom-av1`), or a GPU that encodes AV1. 4K, HEVC and AV1 take much longer to encode and more disk, and not every browser plays HEVC or AV1.
+
 ## Naming your files
 
 A scan reads names like these:
@@ -196,12 +202,11 @@ Most settings are in the web app, under *Admin > Server Settings*. What the prog
 | `FRACTAL_TOKEN`, `FRACTAL_TOKEN_FILE` | `--token`, `--token-file` | required | Registration or enrollment token. |
 | `FRACTAL_MAX_TASKS` | `--max-tasks` | `1` | Tasks run at once. |
 | `FRACTAL_WORK_DIR` | `--work-dir` | `~/.cache/fractal-worker`, on Windows `%LOCALAPPDATA%\fractal-worker` | Downloads and work in progress. |
-| `FRACTAL_CACHE_SIZE` | `--cache-size` | 50 GiB, in bytes | Downloaded sources kept. |
 | `FRACTAL_MODELS_DIR` | `--models-dir` | `<work dir>/models` | whisper.cpp models. |
 | `FRACTAL_DOWNLOAD_MODELS` | `--download-models` | on | Off never downloads a model. |
 | `FRACTAL_NAME` | `--name` | host name | Name of a pool's worker. |
 | `FRACTAL_TAKEOVER` | `--takeover` | off | Replace a session the server thinks is alive. |
-| `FRACTAL_VAAPI_DEVICE` | `--vaapi-device` | `/dev/dri/renderD128` | |
+| `FRACTAL_GPU_DEVICES` | `--gpu-devices` | every GPU (of NVIDIA's, the first) | Which [GPUs](#several-gpus) to use, preferred first. |
 | `FRACTAL_AUTO_UPDATE` | `--auto-update` | on | Move to the server's version. |
 | `FRACTAL_UPDATE_URL` | `--update-url` | Fractal's GitHub releases | For a mirror of the releases. |
 
@@ -211,15 +216,29 @@ The program paths and log settings are the server's.
 
 Fractal transcodes in software until told otherwise. Give the server or worker a GPU, then set *Admin > Server Settings > Transcoding > Use of hardware* to **Hardware where there is some**. *Jobs > Capabilities* shows what each worker found, which it works out by encoding and decoding a test picture.
 
-**AMD and Intel (VAAPI, Quick Sync).** Pass the render device to the container, with the group that owns it: uncomment `devices` and `group_add` in [`deploy/compose.yaml`](deploy/compose.yaml), using the number from `stat -c %g /dev/dri/renderD128`. Without Docker, add the server's user to the `render` group and install your GPU's VAAPI driver. With several GPUs, name one under *Device of the built-in worker*.
+**AMD and Intel (VAAPI, Quick Sync).** Pass the render device to the container, with the group that owns it: uncomment `devices` and `group_add` in [`deploy/compose.yaml`](deploy/compose.yaml), using the number from `stat -c %g /dev/dri/renderD128`. Without Docker, add the server's user to the `render` group and install your GPU's VAAPI driver.
 
 **NVIDIA (NVENC).** Install the driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), then give the container the GPU, as the worker in [`deploy/compose.gpu-worker.yaml`](deploy/compose.gpu-worker.yaml) does: the `deploy` section and `NVIDIA_DRIVER_CAPABILITIES`.
+
+### Several GPUs
+
+A worker uses every AMD and Intel GPU it finds, and the first NVIDIA one, and shares the tasks it runs at once evenly among them. **It needs to run more than one task at once**: set `--max-tasks` (the built-in worker: *Admin > Server Settings > Workers*) to at least the number of GPUs. Each GPU gets one video rendition at a time before any gets a second.
+
+To choose which are used, or which is preferred, which gets a task when they are equally busy, list them with `--gpu-devices` (the built-in worker: *Admin > Server Settings > Transcoding > GPUs of the built-in worker*), separated by commas. An AMD or Intel GPU is a render node; `ls -l /dev/dri/by-path` shows which is which, and the names there, unlike `renderD128`, do not change between boots:
+
+```
+--gpu-devices /dev/dri/by-path/pci-0000:03:00.0-render,/dev/dri/by-path/pci-0000:0a:00.0-render
+```
+
+NVIDIA GPUs are numbers, as `nvidia-smi` counts them: `--gpu-devices 0,1`.
+
+Transcription and the tonemapping of HDR through Vulkan choose a GPU by themselves. Several GPUs have been tried only in tests, not on real hardware.
 
 VAAPI has been tested on AMD. NVENC and Quick Sync have not been tried on real hardware yet: if a job fails on them, *Fall back to software* (on by default) keeps work moving, and the task's log says what ffmpeg objected to.
 
 ## Workers on other machines
 
-A worker is `fractal worker`, running anywhere that can reach the server over HTTP. It shares no disk with the server: it downloads the source, works on it and uploads the result. The server runs a worker of its own as well, which *Server Settings > Workers* turns off.
+A worker is `fractal worker`, running anywhere that can reach the server over HTTP. It shares no disk with the server: it downloads the source, works on it and uploads the result. It downloads a source once for all the tasks that read it, and the server gives it those tasks first, even ahead of jobs of a higher priority. The source is removed once nothing is reading it and another has to be downloaded, so the work directory needs room for one source for each of `--max-tasks`, and for what is being made. The server runs a worker of its own as well, which *Server Settings > Workers* turns off.
 
 **One machine** (a GPU box, say): *Jobs > Workers > Add worker*, and copy the registration token.
 

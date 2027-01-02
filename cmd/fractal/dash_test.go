@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/xml"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
+	"github.com/ringmaster217/fractal/internal/media/mediatest"
 )
 
 type manifest struct {
@@ -271,4 +273,33 @@ func (s *workerServer) header(path, name string) string {
 	s.t.Helper()
 	res, _ := s.get(path)
 	return res.Header.Get(name)
+}
+
+// Both audio profiles of a new server, of a source with a stereo and a 5.1
+// track. Surround is a set of its own, which a player does not switch to by
+// bandwidth.
+func TestSurroundSound(t *testing.T) {
+	mediatest.Require(t, "ffmpeg", "ffprobe")
+	s := startWorkerServer(t, 1, func(dir string) {
+		mediatest.Clip(t, filepath.Join(dir, "Loud (2002).mkv"), mediatest.Options{
+			Seconds: 3, Audio: []mediatest.Audio{{Language: "eng"}, {Language: "jpn", Channels: 6}},
+		})
+	})
+	p := s.encode(s.movies[0], "aac-stereo", "aac-surround").Playback
+	var made []string
+	for _, a := range p.AudioRenditions {
+		made = append(made, fmt.Sprintf("%s %s %d %s", a.ProfileId, a.LanguageCode, a.Channels, a.DisplayLabel))
+	}
+	slices.Sort(made)
+	if want := []string{
+		"aac-stereo en 2 English", "aac-stereo ja 2 Japanese", "aac-surround ja 6 Japanese 5.1",
+	}; !slices.Equal(made, want) {
+		t.Errorf("made %q", made)
+	}
+	got, body := s.manifest(s.stream(s.movies[0]))
+	if want := []string{
+		"audio en main: aac-stereo-a1=mp4a", "audio ja main: aac-stereo-a2=mp4a", "audio ja main: aac-surround-a2=mp4a",
+	}; !slices.Equal(got.outline(), want) {
+		t.Errorf("manifest: %q\n%s", got.outline(), body)
+	}
 }

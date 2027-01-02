@@ -606,6 +606,7 @@ type LeaseTaskRequest struct {
 	MaxTasks      int32                  `protobuf:"varint,2,opt,name=max_tasks,json=maxTasks,proto3" json:"max_tasks,omitempty"`
 	Wait          *durationpb.Duration   `protobuf:"bytes,3,opt,name=wait,proto3" json:"wait,omitempty"`
 	AcceptTypes   []TranscodeTask_Type   `protobuf:"varint,4,rep,packed,name=accept_types,json=acceptTypes,proto3,enum=fractal.v1.TranscodeTask_Type" json:"accept_types,omitempty"` // empty = all
+	HeldSourceIds []string               `protobuf:"bytes,5,rep,name=held_source_ids,json=heldSourceIds,proto3" json:"held_source_ids,omitempty"`                                    // the sources the worker has; their tasks are given first
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -664,6 +665,13 @@ func (x *LeaseTaskRequest) GetWait() *durationpb.Duration {
 func (x *LeaseTaskRequest) GetAcceptTypes() []TranscodeTask_Type {
 	if x != nil {
 		return x.AcceptTypes
+	}
+	return nil
+}
+
+func (x *LeaseTaskRequest) GetHeldSourceIds() []string {
+	if x != nil {
+		return x.HeldSourceIds
 	}
 	return nil
 }
@@ -1347,6 +1355,7 @@ type TaskLease_Input struct {
 	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
 	SizeBytes     int64                  `protobuf:"varint,2,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
 	SourcePath    string                 `protobuf:"bytes,3,opt,name=source_path,json=sourcePath,proto3" json:"source_path,omitempty"` // informational only; never open it
+	SourceId      string                 `protobuf:"bytes,4,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"`       // opaque; tasks with the same one read the same bytes
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1398,6 +1407,13 @@ func (x *TaskLease_Input) GetSizeBytes() int64 {
 func (x *TaskLease_Input) GetSourcePath() string {
 	if x != nil {
 		return x.SourcePath
+	}
+	return ""
+}
+
+func (x *TaskLease_Input) GetSourceId() string {
+	if x != nil {
+		return x.SourceId
 	}
 	return ""
 }
@@ -1511,7 +1527,7 @@ var File_fractal_v1_worker_api_proto protoreflect.FileDescriptor
 const file_fractal_v1_worker_api_proto_rawDesc = "" +
 	"\n" +
 	"\x1bfractal/v1/worker_api.proto\x12\n" +
-	"fractal.v1\x1a\x17fractal/v1/marker.proto\x1a\x16fractal/v1/media.proto\x1a\x1ffractal/v1/transcode_task.proto\x1a\x1afractal/v1/trickplay.proto\x1a\x17fractal/v1/worker.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17google/rpc/status.proto\"\x99\x05\n" +
+	"fractal.v1\x1a\x17fractal/v1/marker.proto\x1a\x16fractal/v1/media.proto\x1a\x1ffractal/v1/transcode_task.proto\x1a\x1afractal/v1/trickplay.proto\x1a\x17fractal/v1/worker.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17google/rpc/status.proto\"\xb6\x05\n" +
 	"\tTaskLease\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tworker_id\x18\x02 \x01(\tR\bworkerId\x12\x15\n" +
@@ -1523,13 +1539,14 @@ const file_fractal_v1_worker_api_proto_rawDesc = "" +
 	"\x06output\x18\b \x01(\v2\x1c.fractal.v1.TaskLease.OutputR\x06output\x12F\n" +
 	"\x11lease_expire_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\x0fleaseExpireTime\x12H\n" +
 	"\x12heartbeat_interval\x18\n" +
-	" \x01(\v2\x19.google.protobuf.DurationR\x11heartbeatInterval\x1aY\n" +
+	" \x01(\v2\x19.google.protobuf.DurationR\x11heartbeatInterval\x1av\n" +
 	"\x05Input\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x1d\n" +
 	"\n" +
 	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\x12\x1f\n" +
 	"\vsource_path\x18\x03 \x01(\tR\n" +
-	"sourcePath\x1a]\n" +
+	"sourcePath\x12\x1b\n" +
+	"\tsource_id\x18\x04 \x01(\tR\bsourceId\x1a]\n" +
 	"\x06Output\x12*\n" +
 	"\x11upload_url_prefix\x18\x01 \x01(\tR\x0fuploadUrlPrefix\x12'\n" +
 	"\x0fexpected_layout\x18\x02 \x01(\tR\x0eexpectedLayout\"r\n" +
@@ -1572,12 +1589,13 @@ const file_fractal_v1_worker_api_proto_rawDesc = "" +
 	"\x12heartbeat_interval\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\x11heartbeatInterval\x12@\n" +
 	"\x0elease_duration\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\rleaseDuration\x12G\n" +
 	"\x12lease_poll_timeout\x18\x05 \x01(\v2\x19.google.protobuf.DurationR\x10leasePollTimeout\x12'\n" +
-	"\x0fdrain_requested\x18\x06 \x01(\bR\x0edrainRequested\"\xbe\x01\n" +
+	"\x0fdrain_requested\x18\x06 \x01(\bR\x0edrainRequested\"\xe6\x01\n" +
 	"\x10LeaseTaskRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x1b\n" +
 	"\tmax_tasks\x18\x02 \x01(\x05R\bmaxTasks\x12-\n" +
 	"\x04wait\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\x04wait\x12A\n" +
-	"\faccept_types\x18\x04 \x03(\x0e2\x1e.fractal.v1.TranscodeTask.TypeR\vacceptTypes\"B\n" +
+	"\faccept_types\x18\x04 \x03(\x0e2\x1e.fractal.v1.TranscodeTask.TypeR\vacceptTypes\x12&\n" +
+	"\x0fheld_source_ids\x18\x05 \x03(\tR\rheldSourceIds\"B\n" +
 	"\x11LeaseTaskResponse\x12-\n" +
 	"\x06leases\x18\x01 \x03(\v2\x15.fractal.v1.TaskLeaseR\x06leases\"~\n" +
 	"\x12ExtendLeaseRequest\x12\x1b\n" +

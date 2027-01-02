@@ -87,6 +87,7 @@ func validateProfile(p *fractalv1.TranscodeProfile) error {
 		c.ok(p.Video == nil, "video", "must not be set when kind is AUDIO: a profile carries video or audio, not both")
 		c.ok(p.DynamicRangeHandling == fractalv1.TranscodeProfile_DYNAMIC_RANGE_HANDLING_UNSPECIFIED,
 			"dynamicRangeHandling", "applies to VIDEO profiles only")
+		c.ok(!p.SkipIfSourceSdr, "skipIfSourceSdr", "applies to VIDEO profiles only")
 	default:
 		c.fail("kind", "is required: VIDEO or AUDIO")
 	}

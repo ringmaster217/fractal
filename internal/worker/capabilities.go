@@ -93,7 +93,10 @@ func Detect(ctx context.Context, opts DetectOptions) *fractalv1.WorkerCapabiliti
 	c.Accelerators = detectAccelerators(ctx, opts.Tools, present)
 	for _, a := range c.Accelerators {
 		for _, codec := range a.EncodeCodecs {
-			c.VideoEncoders = append(c.VideoEncoders, codec+backendOf(a.Backend).suffix)
+			// Once, however many devices have it.
+			if name := codec + backendOf(a.Backend).suffix; !slices.Contains(c.VideoEncoders, name) {
+				c.VideoEncoders = append(c.VideoEncoders, name)
+			}
 		}
 	}
 	return c

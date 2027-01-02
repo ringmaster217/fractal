@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +25,7 @@ import (
 
 	"github.com/ringmaster217/fractal/internal/api/apierr"
 	fractalv1 "github.com/ringmaster217/fractal/internal/gen/fractal/v1"
+	"github.com/ringmaster217/fractal/internal/transcode"
 )
 
 const (
@@ -50,9 +52,8 @@ type HTTP struct {
 }
 
 // NewHTTP returns a transport to the server at base. workDir holds the files of
-// running tasks and the source cache of at most cacheBytes; what was in it
-// before is removed.
-func NewHTTP(base, token, workDir string, cacheBytes int64) (*HTTP, error) {
+// running tasks and the downloaded sources; what was in it before is removed.
+func NewHTTP(base, token, workDir string) (*HTTP, error) {
 	u, err := url.Parse(base)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, fmt.Errorf("server URL %q: want http://host or https://host", base)
@@ -69,7 +70,7 @@ func NewHTTP(base, token, workDir string, cacheBytes int64) (*HTTP, error) {
 			return nil, err
 		}
 	}
-	h.sources = &sourceCache{dir: filepath.Join(workDir, "sources"), limit: cacheBytes, fetch: h.download}
+	h.sources = &sourceCache{dir: filepath.Join(workDir, "sources"), fetch: h.download}
 	return h, nil
 }
 
@@ -178,8 +179,15 @@ func (h *HTTP) Heartbeat(ctx context.Context, req *fractalv1.HeartbeatRequest) (
 	return out, nil
 }
 
-// Lease implements Transport.
+// Lease implements Transport. It tells the server of the sources on disk, whose
+// tasks it gives first.
 func (h *HTTP) Lease(ctx context.Context, req *fractalv1.LeaseTaskRequest) (*fractalv1.LeaseTaskResponse, error) {
+	req = proto.CloneOf(req)
+	held := append(req.HeldSourceIds, h.sources.ids()...)
+	slices.Sort(held)
+	held = slices.Compact(held)
+	// More would be refused, and no more tasks would come.
+	req.HeldSourceIds = held[:min(len(held), transcode.MaxHeldSources)]
 	out := &fractalv1.LeaseTaskResponse{}
 	return out, h.call(ctx, req.Wait.AsDuration(), h.workerPath(":leaseTask"), req, out)
 }
@@ -230,15 +238,23 @@ func (h *HTTP) retry(ctx context.Context, fn func() error) error {
 }
 
 // download fetches a source into file, carrying on from what is there when an
-// attempt is cut off.
-func (h *HTTP) download(ctx context.Context, path, file string) error {
-	var etag string
-	f, err := os.OpenFile(file, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) //nolint:gosec // A file of the cache.
+// attempt is cut off, whether one of this call or of an earlier one that left
+// etag.
+func (h *HTTP) download(ctx context.Context, path, file string, etag *string) error {
+	f, err := os.OpenFile(file, os.O_CREATE|os.O_WRONLY, 0o600) //nolint:gosec // A file of the cache.
 	if err != nil {
 		return err
 	}
 	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	// Without an ETag nothing says what the bytes are of.
 	var have int64
+	if *etag != "" {
+		have = info.Size()
+	}
 	err = h.retry(ctx, func() error {
 		req, err := h.request(ctx, http.MethodGet, path, nil)
 		if err != nil {
@@ -246,7 +262,7 @@ func (h *HTTP) download(ctx context.Context, path, file string) error {
 		}
 		if have > 0 {
 			req.Header.Set("Range", "bytes="+strconv.FormatInt(have, 10)+"-")
-			req.Header.Set("If-Range", etag)
+			req.Header.Set("If-Range", *etag)
 		}
 		res, err := h.client.Do(req)
 		if err != nil {
@@ -260,10 +276,13 @@ func (h *HTTP) download(ctx context.Context, path, file string) error {
 			if err := f.Truncate(0); err != nil {
 				return err
 			}
+		case http.StatusRequestedRangeNotSatisfiable: // more here than there is
+			have = 0
+			return apierr.New(code.Code_UNAVAILABLE, "the server has less than was downloaded")
 		default:
 			return answerError(res)
 		}
-		etag = res.Header.Get("ETag")
+		*etag = res.Header.Get("ETag")
 		if _, err := f.Seek(have, io.SeekStart); err != nil {
 			return err
 		}
@@ -274,10 +293,11 @@ func (h *HTTP) download(ctx context.Context, path, file string) error {
 	return errors.Join(err, f.Close())
 }
 
-// Source implements Transport: the file is kept for the other tasks of the job.
+// Source implements Transport: the file is kept for the other tasks that read
+// it.
 func (h *HTTP) Source(ctx context.Context, lease *fractalv1.TaskLease) (string, func(), error) {
-	name := lease.JobId + strings.ToLower(filepath.Ext(lease.Input.GetSourcePath()))
-	return h.sources.get(ctx, name, lease.Input.GetUrl(), lease.Input.GetSizeBytes())
+	ext := strings.ToLower(filepath.Ext(lease.Input.GetSourcePath()))
+	return h.sources.get(ctx, lease.Input.GetSourceId(), ext, lease.Input.GetUrl())
 }
 
 type httpOutput struct {

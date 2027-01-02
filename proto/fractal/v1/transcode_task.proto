@@ -159,6 +159,10 @@ message ProfileSpec {
   HardwareAccelerationSettings hardware_acceleration = 8; // override, else server setting
   map<string, string> worker_selector = 9;
   google.protobuf.Duration segment_duration = 10;
+  bool skip_if_source_sdr = 11; // VIDEO only
+  // The most this source justifies as an average; video's bitrates are lowered
+  // to fit it (§8.5). VIDEO only. 0 = no limit.
+  int64 source_bitrate_limit_bps = 12;
 }
 
 message TranscriptSummary {

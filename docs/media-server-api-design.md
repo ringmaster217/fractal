@@ -258,7 +258,7 @@ Each list method has its own filterable fields, and any other name is `INVALID_A
 
 ### 2.7 Ordering
 
-`orderBy`, comma-separated, optional ` desc`. Defaults: catalog by `sort_title` / `season_number` / `episode_number`; jobs by `priority desc, create_time asc` (the actual dispatch order); watch states by `last_played_time desc`.
+`orderBy`, comma-separated, optional ` desc`. Defaults: catalog by `sort_title` / `season_number` / `episode_number`; jobs by `priority desc, create_time asc` (the dispatch order, which the pins and held sources of §9.6.2 take precedence over); watch states by `last_played_time desc`.
 
 `asc` is accepted too. A field the method cannot sort by, or one named twice, is `INVALID_ARGUMENT`. Ties are broken by ID, ascending. Unset values sort first ascending and last descending. Rows inserted while a client pages through a list never cause other rows to be repeated or missed; a row whose sort value changes between pages may be.
 
@@ -1962,7 +1962,7 @@ message TranscodingSettings {
   // location when two candidates are equally free under MOST_AVAILABLE_BYTES.
   string default_storage_location_id = 3;   // default ""; required when the policy is FIXED
 
-  repeated string default_profile_ids = 4;   // seeded video profiles (§7.8)
+  repeated string default_profile_ids = 4;   // seeded: every video profile (§7.8)
   int32  default_task_max_attempts = 5;      // default 3
   google.protobuf.Duration segment_duration = 6;   // default 6s
   // Applies when an item's source file goes missing (§7.7). Default false.
@@ -1978,7 +1978,7 @@ message TranscodingSettings {
   // Audio profiles applied to every job. Separate from default_profile_ids
   // because a ladder change and an audio-encoding change are different
   // decisions with different blast radii (§7.8).
-  repeated string default_audio_profile_ids = 12;   // seeded: ["aac-stereo"]
+  repeated string default_audio_profile_ids = 12;   // seeded: ["aac-stereo", "aac-surround"]
 }
 ```
 
@@ -2143,9 +2143,10 @@ message HardwareAccelerationSettings {
   // Empty = any backend the worker reports.
   repeated Backend allowed_backends = 2;
 
-  // Device selector, interpreted per backend: "/dev/dri/renderD128" for VAAPI,
-  // a CUDA ordinal for NVENC. Only meaningful for the built-in worker; remote
-  // workers configure their own device locally.
+  // The GPUs to use, separated by commas, the preferred first: render nodes such
+  // as "/dev/dri/renderD128" for VAAPI and QSV, CUDA ordinals for NVENC. Empty =
+  // every render node and CUDA device 0. Only meaningful for the built-in worker;
+  // remote workers configure their own devices locally.
   string device = 3;
 
   bool hardware_decode = 4;           // default true
@@ -2168,7 +2169,7 @@ The same message appears on `TranscodeProfile.hardware_acceleration_override`, w
 
 **Mode semantics are scheduling semantics, not just encoder flags.** With `REQUIRED`, the scheduler filters candidate workers to those reporting a matching accelerator; if none exist the task stays `QUEUED` with `scheduling_reason: NO_MATCHING_WORKER` rather than failing or silently running in software. With `PREFERRED` and `allow_software_fallback`, any worker may take it and chooses hardware if it has it. Making this explicit avoids the classic surprise of a "hardware transcode" quietly consuming a CPU for six hours.
 
-**What a worker does.** NVENC, VAAPI and QSV decode, scale, tonemap (`tonemapOnGpu`) and encode; an attempt that fails is retried with less on the device, and in software where the mode allows. `maxConcurrentSessions` is counted by each worker for each backend: a full accelerator is passed over for software where allowed, and waited for otherwise. A profile that names a software `encoder` is encoded with it, using hardware only to decode. `VIDEOTOOLBOX`, `AMF`, `V4L2M2M` and `RKMPP` are **untested**: their commands are built but have never been run on such hardware. Of the other three, only VAAPI (on an AMD GPU) has been run.
+**What a worker does.** NVENC, VAAPI and QSV decode, scale, tonemap (`tonemapOnGpu`) and encode; an attempt that fails is retried with less on the device, and in software where the mode allows. A worker reports one accelerator for each backend and GPU that works, and holds one GPU for each rendition: of those that can make it and have a session free, the one with the fewest tasks, and the first listed of equals. A GPU reached by two backends is used through one. What fails on one GPU is tried on the next before software. `maxConcurrentSessions` is counted by each worker for each backend on each GPU: with every GPU full a task goes to software where allowed, and waits otherwise. A profile that names a software `encoder` is encoded with it, using hardware only to decode. `VIDEOTOOLBOX`, `AMF`, `V4L2M2M` and `RKMPP` are **untested**: their commands are built but have never been run on such hardware. Of the other three, only VAAPI (on an AMD GPU) has been run, and never on two GPUs at once.
 
 **Capability discovery.** Operators need to know what is actually available before configuring any of this:
 
@@ -2426,7 +2427,10 @@ message TranscodeProfile {
   AudioEncodeSpec audio = 6;      // AUDIO only
   AudioTrackSelection audio_tracks = 16;   // AUDIO only
   PackagingSpec packaging = 7;
+  // Lower than the profile: a picture narrower and lower than video's box, or an
+  // audio track with fewer channels than audio.channels.
   bool skip_if_source_smaller = 8;
+  bool skip_if_source_sdr = 18;   // VIDEO only
 
   // VIDEO only. What to do when the source is HDR and this rung is not.
   enum DynamicRangeHandling {
@@ -2484,7 +2488,7 @@ message VideoEncodeSpec {
   // The box the output must fit in. Aspect ratio is kept and nothing is upscaled.
   int32 width = 3;
   int32 height = 4;
-  int64 bitrate_bps = 5; // target; also the basis of estimated_output_bytes
+  int64 bitrate_bps = 5; // target; also the basis of estimated_output_bytes. Lowered for a source that justifies less (§8.5)
   int64 max_bitrate_bps = 6; // 0 = no cap
   optional int32 crf = 7; // set = constant quality instead of average bitrate
   string preset = 8; // "fast", "medium", "slow"; empty = encoder default
@@ -2523,20 +2527,35 @@ Tasks store an immutable snapshot of the profile at creation, so profile edits n
 
 A profile is required to carry exactly one of `video` or `audio` — submitting both, or neither, is rejected with `INVALID_ARGUMENT` rather than guessed at. A ladder of N rungs is therefore N video profiles plus, typically, one audio profile referenced by every job: the audio encode is declared once instead of once per rung, so adding a 1440p rung to a ladder does not silently re-specify — or re-encode — the Japanese audio track.
 
-`?id=` is required on `CreateTranscodeProfile`: there is no prefix to generate one from. The IDs `trickplay`, `transcript`, and `subtitles` are reserved (§10.1), in any case, as is any ID ending in `-a` and digits (§1.3); `CreateTranscodeProfile` rejects them with `INVALID_ARGUMENT`. An ID equal to an existing one in any case is `ALREADY_EXISTS`. `kind` is required and cannot change. A `VIDEO` profile has `video` and may not have `audio` or `audio_tracks`; an `AUDIO` profile has `audio`, may not have `video` or `dynamic_range_handling`, and `audio_tracks` defaults to `{ mode: ALL }`. A blank `display_name` becomes the ID; an unset `dynamic_range_handling` on a `VIDEO` profile becomes `PASSTHROUGH_OR_TONEMAP`. Encoder names, presets, pixel formats, profiles and levels are passed to ffmpeg as arguments, so each is empty or letters, digits, `_` and `.`, starting with a letter or digit. A `hardware_acceleration_override` needs its `mode`, and follows the rule of §7.5 on decode and encode. `rendition_count` is 0 until renditions exist (§8). The `etag` changes with every edit, and also when a profile is deleted and created again under the same ID.
+`?id=` is required on `CreateTranscodeProfile`: there is no prefix to generate one from. The IDs `trickplay`, `transcript`, and `subtitles` are reserved (§10.1), in any case, as is any ID ending in `-a` and digits (§1.3); `CreateTranscodeProfile` rejects them with `INVALID_ARGUMENT`. An ID equal to an existing one in any case is `ALREADY_EXISTS`. `kind` is required and cannot change. A `VIDEO` profile has `video` and may not have `audio` or `audio_tracks`; an `AUDIO` profile has `audio`, may not have `video`, `dynamic_range_handling` or `skip_if_source_sdr`, and `audio_tracks` defaults to `{ mode: ALL }`. A blank `display_name` becomes the ID; an unset `dynamic_range_handling` on a `VIDEO` profile becomes `PASSTHROUGH_OR_TONEMAP`. Encoder names, presets, pixel formats, profiles and levels are passed to ffmpeg as arguments, so each is empty or letters, digits, `_` and `.`, starting with a letter or digit. A `hardware_acceleration_override` needs its `mode`, and follows the rule of §7.5 on decode and encode. `rendition_count` is 0 until renditions exist (§8). The `etag` changes with every edit, and also when a profile is deleted and created again under the same ID.
 
 `GetTranscodeProfile` and `ListTranscodeProfiles` need `TRANSCODE_MANAGE`; create, update and delete need `SERVER_MANAGE`. The list filters and sorts by `id`, `displayName`, `kind`, `enabled`, `createTime` and `updateTime`, and sorts by `id` unless told otherwise.
 
-**Seeded profiles.** On first start the server creates the video profiles `1080p-h264`, `720p-h264`, and `480p-h264` and the audio profile `aac-stereo`, and makes them the defaults in `default_profile_ids` and `default_audio_profile_ids`, so a new server can encode without any configuration. They are ordinary profiles: they can be edited or deleted, and a deleted one is not recreated. Deleting a profile removes its ID from `default_profile_ids` and `default_audio_profile_ids` in the same transaction.
+**Seeded profiles.** On first start the server creates four video ladders and two audio profiles, and makes them all the defaults in `default_profile_ids` and `default_audio_profile_ids`. Only the H.264 profiles of 1080p and below and the two audio profiles are enabled, so a new server can encode without any configuration; as jobs leave disabled defaults out (§8.5), enabling one of the others is all it takes to use it. They are ordinary profiles: they can be edited or deleted, and a deleted one is not recreated. Deleting a profile removes its ID from `default_profile_ids` and `default_audio_profile_ids` in the same transaction.
+
+Each video profile is `{size}-{ladder}`, such as `1080p-hevc-hdr`, and named likewise ("1080p HEVC HDR"). The bitrates are the target and the most, in Mb/s:
+
+| Size | Box | `h264` | `hevc` | `hevc-hdr` | `av1-hdr` |
+|---|---|---|---|---|---|
+| `2160p` | 3840×2160 | 16 / 24 | 10 / 15 | 12 / 18 | 9 / 13.5 |
+| `1080p` | 1920×1080 | 6 / 9 (enabled) | 4 / 6 | 5 / 7.5 | 3.5 / 5.25 |
+| `720p` | 1280×720 | 3 / 4.5 (enabled) | 2 / 3 | 2.5 / 3.75 | 1.8 / 2.7 |
+| `480p` | 854×480 | 1.2 / 1.8 (enabled) | 0.8 / 1.2 | 1 / 1.5 | 0.7 / 1.05 |
+
+| Ladder | `dynamic_range_handling` | Pixel format, codec profile | `skip_if_source_sdr` |
+|---|---|---|---|
+| `h264` | `TONEMAP` | `yuv420p`, `high` | false |
+| `hevc` | `TONEMAP` | `yuv420p`, `main` | false |
+| `hevc-hdr`, `av1-hdr` | `PASSTHROUGH_OR_TONEMAP` | empty: 10 bits where HDR is kept | true |
+
+`skip_if_source_smaller` is true for every size but `480p`, which every source gets (of an HDR ladder, every HDR source). No video profile names an encoder (the software one, or the GPU's under hardware acceleration), and all have preset `medium`, no CRF and per-segment files. The HDR ladders do not use `PRESERVE`, which would fail a source whose Dolby Vision signal ffmpeg cannot carry instead of keeping the HDR10 beneath it.
 
 | ID | Display name | Encoding | `skip_if_source_smaller` |
 |---|---|---|---|
-| `1080p-h264` | 1080p H.264 | 1920×1080, 6 Mb/s, at most 9 Mb/s | true |
-| `720p-h264` | 720p H.264 | 1280×720, 3 Mb/s, at most 4.5 Mb/s | true |
-| `480p-h264` | 480p H.264 | 854×480, 1.2 Mb/s, at most 1.8 Mb/s | false: every source gets a rendition |
-| `aac-stereo` | AAC stereo | AAC (`aac`), 160 kb/s, 2 channels, 48 kHz; `audio_tracks: { mode: ALL }`, commentary excluded | false |
+| `aac-stereo` | AAC stereo | AAC (`aac`), 160 kb/s, 2 channels, 48 kHz | false |
+| `aac-surround` | AAC 5.1 surround | AAC (`aac`), 384 kb/s, 6 channels, 48 kHz | true: tracks of fewer than 6 channels are skipped |
 
-The video profiles name no encoder (`libx264` in software, the GPU's under hardware acceleration) and have preset `medium`, profile `high`, pixel format `yuv420p`, no CRF, per-segment files, and `dynamic_range_handling: TONEMAP`: an SDR H.264 ladder.
+Both have `audio_tracks: { mode: ALL }`, so commentary is excluded.
 
 ### 7.9 Filesystem inspection
 
@@ -2916,10 +2935,10 @@ All three need `SERVER_MANAGE` and return `SoftwareUpdate`.
 
 ```
 TranscodeJob                          one playable item
-  ├─ TranscodeTask (RENDITION)        one video profile applied to that item
-  ├─ TranscodeTask (RENDITION)        …
   ├─ TranscodeTask (AUDIO_RENDITION)  one audio profile × one source audio stream
   ├─ TranscodeTask (AUDIO_RENDITION)  …
+  ├─ TranscodeTask (RENDITION)        one video profile applied to that item
+  ├─ TranscodeTask (RENDITION)        …
   ├─ TranscodeTask (TRANSCRIPTION)    Whisper transcription of that item
   ├─ TranscodeTask (TRICKPLAY)        thumbnail sheets for that item
   └─ TranscodeTask (MARKER_DETECTION) credits analysis + intro fingerprint
@@ -2957,11 +2976,12 @@ message TranscodeJob {
   string storage_location_id  = 7 [(google.api.field_behavior) = IMMUTABLE];
 
   // A rough estimate of total rendition size, computed at creation from each
-  // included profile's target bitrate × source duration, plus a small
-  // constant for trickplay and transcript output. Used to rank storage
-  // locations during placement (§7.2.2) and contributes to that location's
-  // pending_bytes until the job leaves QUEUED/RUNNING. Not a guarantee —
-  // PlaybackInfo.total_size_bytes (§4.1) is the measured figure afterward.
+  // included profile's target bitrate (lowered as the source limits it, §8.5)
+  // × source duration, plus a small constant for trickplay and transcript
+  // output. Used to rank storage locations during placement (§7.2.2) and
+  // contributes to that location's pending_bytes until the job leaves
+  // QUEUED/RUNNING. Not a guarantee — PlaybackInfo.total_size_bytes (§4.1) is
+  // the measured figure afterward.
   int64 estimated_output_bytes = 26 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // Assigned automatically by the scheduler the first time a task of this
@@ -3161,6 +3181,10 @@ message ProfileSpec {
   HardwareAccelerationSettings hardware_acceleration = 8; // override, else server setting
   map<string, string> worker_selector = 9;
   google.protobuf.Duration segment_duration = 10;
+  bool skip_if_source_sdr = 11; // VIDEO only
+  // The most this source justifies as an average; video's bitrates are lowered
+  // to fit it (§8.5). VIDEO only. 0 = no limit.
+  int64 source_bitrate_limit_bps = 12;
 }
 
 message TranscriptSummary {
@@ -3245,8 +3269,11 @@ Convenience forms:
 **What a job holds.**
 
 - With no `profileIds` a job takes the default video and audio profiles, leaving out disabled ones. A disabled profile named in the request is `FAILED_PRECONDITION` (violation `PROFILE_DISABLED`), and an unknown one `INVALID_ARGUMENT`.
+- A job's tasks are made, listed and leased in this order: the audio renditions, the video renditions from the smallest picture (width × height of the profile) to the largest, then transcription, trickplay and marker detection. An item can so be played as early as possible. Video profiles of one size keep the order they were named in; `profileIds` on the job is as requested.
 - An `include…` flag left unset follows its `…_by_default` setting, and is off while the feature is disabled in settings. A flag set in the request wins.
-- A profile with `skip_if_source_smaller` is `SKIPPED` (`SOURCE_SMALLER_THAN_PROFILE`) when the source is narrower and lower than the profile's box, so that a 1920×800 film still gets its 1080p rung.
+- A profile with `skip_if_source_smaller` is `SKIPPED` (`SOURCE_SMALLER_THAN_PROFILE`) when the source is narrower and lower than the profile's box, so that a 1920×800 film still gets its 1080p rung. An audio profile's task is skipped likewise for each track with fewer channels than the profile's `channels`; 0 channels, on either side, skips nothing.
+- A video profile with `skip_if_source_sdr` is `SKIPPED` (`SOURCE_NOT_HDR`) when the source is SDR.
+- A rendition is not given more bits than the source justifies. Each video task carries `source_bitrate_limit_bps`: the source's video bitrate × the codec factor of the profile ÷ that of the source × 1.25 × s^1.5, and at least 100 kb/s. s is how much the picture is shrunk to fit the profile's box (1 if it is not), so a rung with fewer pixels than the source gets their share to the power of 0.75 and a ladder stays spaced. The codec factor is the bits needed for the same quality: H.264 1, HEVC and VP9 0.67, AV1 0.5, VC-1 and WMV3 1.2, MPEG-4 part 2 and older WMV 1.4, MPEG-2 2, any other 1. The source's video bitrate is the stream's, unless the file does not give it or gives more than the whole file averages; it is then the file's average less the audio bitrates it does give. Below 50 kb/s it counts as unknown and the limit is 0. Where the limit is lower than what the profile aims for (`bitrate_bps`; without one two thirds of `max_bitrate_bps`; without either a guess from the box), the worker lowers `bitrate_bps` and `max_bitrate_bps` by the same factor, and gives constant quality with no cap a cap of 1.5 × the limit. The task's `video` stays the profile's, so a limited rendition is not `STALE`. Audio is not limited.
 - Commentary and descriptive tracks are known by their title. When `BY_LANGUAGE` matches no track, the default track is encoded, so that no rendition is silent.
 - A request that leaves nothing to do is `FAILED_PRECONDITION` (violation `NOTHING_TO_DO`). A job whose tasks are all skipped is `SUCCEEDED` at once.
 - Placement failures (§7.2.2) carry the violation `NO_STORAGE_LOCATION`, or `STORAGE_LOCATION_UNAVAILABLE` for a named or fixed location. A location that unfinished jobs are placed on cannot be deleted (`STORAGE_LOCATION_IN_USE`).
@@ -3483,7 +3510,7 @@ For ephemeral enrollment, the pool's `max_workers` is enforced at registration w
 
 A session lapses after three heartbeat intervals of silence: a persistent worker then shows `OFFLINE`, and an ephemeral one is deleted once `registration_ttl` has passed, its leases counting as attempts. The server does not hold the time it was itself down against a worker. A worker token lasts `auth.workerTokenLifetime`; a heartbeat hands out a new one when less than half of that remains, and the old one stays valid until it would have expired, so a lost response does not cut the worker off. `:deregister` returns anything still held to the queue without consuming an attempt.
 
-**Leasing** is pull-based with long-polling, and fills each request by walking the three dispatch tiers defined in §9.6.2 — the worker's own pinned backlog, then unpinned work, then unclaimed tasks on jobs pinned to someone else:
+**Leasing** is pull-based with long-polling. It fills each request with the tasks whose source the worker already holds, and otherwise by walking the three dispatch tiers defined in §9.6.2 — the worker's own pinned backlog, then unpinned work, then unclaimed tasks on jobs pinned to someone else:
 
 ```proto
 message TaskLease {
@@ -3491,6 +3518,7 @@ message TaskLease {
     string url = 1;
     int64 size_bytes = 2;
     string source_path = 3; // informational only; never open it
+    string source_id = 4; // opaque; tasks with the same one read the same bytes
   }
   message Output {
     string upload_url_prefix = 1;
@@ -3511,7 +3539,8 @@ message TaskLease {
 
 ```json
 POST /v1/workers/w_e7d9f4x2:leaseTask
-{ "maxTasks": 1, "wait": "30s", "acceptTypes": ["RENDITION", "TRANSCRIPTION"] }
+{ "maxTasks": 1, "wait": "30s", "acceptTypes": ["RENDITION", "TRANSCRIPTION"],
+  "heldSourceIds": ["m_8c1f.58201948160.1754300000000000"] }
 ```
 
 Returns up to `maxTasks` leases (one if unset, at most 16), or an empty list after `wait` elapses; `wait` is capped at `leasePollTimeout`, and without it the call does not wait. Pull-based dispatch is chosen over push because it needs no inbound connectivity to the worker, it makes capacity self-regulating (a saturated worker simply stops asking), and it degrades correctly during a scale-up storm: fifty starting pods poll, they do not stampede a scheduler that has to track fifty sockets.
@@ -3528,7 +3557,8 @@ Returns up to `maxTasks` leases (one if unset, at most 16), or an empty list aft
     "input": {
       "url": "/v1/transcodeJobs/j_4kd82m/tasks/t_a1/input",
       "sizeBytes": "58201948160",
-      "sourcePath": "/mnt/media/movies/Arrival (2016)/Arrival.2016.2160p.mkv"
+      "sourcePath": "/mnt/media/movies/Arrival (2016)/Arrival.2016.2160p.mkv",
+      "sourceId": "m_8c1f.58201948160.1754300000000000"
     },
     "output": {
       "uploadUrlPrefix": "/v1/transcodeJobs/j_4kd82m/tasks/t_a1/output/",
@@ -3541,6 +3571,8 @@ Returns up to `maxTasks` leases (one if unset, at most 16), or an empty list aft
 ```
 
 `input.sourcePath` is informational only — useful for logging and display — and must never be treated as a locally accessible filesystem path. The worker's only sanctioned way to read source bytes is `input.url` (§9.7, §10.5). `dispatchTier` mirrors what is stored on the task afterward as `TranscodeTask.dispatch_tier`.
+
+`input.sourceId` is an opaque name for the bytes of the source: tasks with the same one, whatever their jobs, read the same file, and a file that a scan finds changed gets a new one. `heldSourceIds` lists the sources a worker has on disk, wholly or in part, or is about to fetch for a task it holds; their tasks are given first (§9.6.2). It takes at most 64 IDs of at most 200 bytes, and an ID the server does not know is ignored.
 
 **Lease lifecycle.** A lease expires at `leaseExpireTime` unless extended. `:extend` doubles as the progress report:
 
@@ -3589,7 +3621,9 @@ There is no filesystem-reachability check. Since every remote worker reaches eve
 
 A `TranscodeJob` is pinned to a worker automatically, by the scheduler, the moment the first task belonging to that job is leased — never by a client, and there is no method that sets or requests one. Pinning exists specifically because there is no shared filesystem: once a worker has pulled a job's multi-gigabyte source to run one task, the server prefers to keep that job's remaining tasks — other renditions, the transcription task — on the same worker, so they reuse the local copy instead of each independently re-downloading the source. Because pinning is discovered from where the source already landed rather than decided in advance, there is nothing for a client to get right or wrong: it is a pure optimization, invisible unless you go looking at `pinned_worker_id`. A pin is also only ever a preference, never a lock — an idle worker may still help finish a pinned job it doesn't own, at the cost of paying for its own redundant download.
 
-Every call to `:leaseTask` fills up to `maxTasks` by walking three tiers in order, applying eligibility (§9.6.1) within each and, within a tier, ordering by `priority desc, create_time asc` — the same order used for job dispatch generally:
+A pin is of one job, but several jobs may read one file. So before anything else, the server gives a worker the tasks whose source it says it holds (`heldSourceIds`, §9.5), whatever their job's pin or priority: a worker finishes what is queued for its file before it downloads another, even one with a job of a higher priority. Eligibility and the caps apply to these tasks as to any other, and they are ordered among themselves as below. The built-in worker reads sources in place, holds none, and so takes the queue in the order below alone.
+
+Otherwise, every call to `:leaseTask` fills up to `maxTasks` by walking three tiers in order, applying eligibility (§9.6.1) within each and, within a tier, ordering by `priority desc, create_time asc` — the same order used for job dispatch generally:
 
 | Tier | Candidate tasks |
 |---|---|
@@ -3621,7 +3655,7 @@ Every remote worker reads source media and writes rendition and transcript outpu
 
 This is a deliberate simplification, not an omission. A shared-filesystem mode requires the server and every remote worker to agree on mount points, permissions, and path syntax, and to tolerate a worker's writes becoming visible mid-transcode to anything else reading the same directory — the library scanner in particular, which would otherwise need to be taught to ignore in-progress renditions. That is exactly the class of bug that is easy to introduce and hard to reproduce, because it depends on two independently configured, independently operated systems staying in sync. Requiring HTTP for every remote worker removes the category entirely: the server is the sole writer of its own storage locations, and a worker's only view of media is the byte stream the API hands it — nothing to mismap, nothing to race.
 
-The cost is explicit and accepted: source media is transferred once per worker that touches a job, and a worker's local disk temporarily holds a copy of whatever it is currently processing. Pinning (§9.6.2) exists to bound this cost — a worker servicing every task of a job downloads the source once and may reuse its own local copy across those tasks. Nothing in the API coordinates or verifies that reuse; it is purely an implementation detail of the worker, never a resource the server tracks or manages.
+The cost is explicit and accepted: source media is transferred once per worker that touches a job, and a worker's local disk temporarily holds a copy of whatever it is currently processing. Pinning and held sources (§9.6.2) exist to bound this cost — a worker downloads a source once and reuses its own local copy for every task that reads it. The copy is the worker's own: the server only learns of it from `heldSourceIds` when asked for work, and never tracks or manages it as a resource.
 
 **The built-in worker is the one exception**, and it sits outside this concern rather than violating it: when `WorkerSettings.enable_builtin_worker` is `true`, the server runs a worker in its own process, and that worker reads and writes storage-location paths directly on the same disk the server itself uses. There is no second system to coordinate with, so there is nothing to get out of sync. It still registers, leases, extends, and completes tasks through the exact same worker-plane methods as any remote worker; it is visible in `ListWorkers` with `is_builtin_worker: true`; and it participates in pinning and tiering identically. Its ID is `w_builtin`, which no other worker may take, and it needs no token. It follows `WorkerSettings` as they change: turning it off releases what it holds.
 
@@ -3674,7 +3708,7 @@ The manifest is served from **inside** the same `dash/` prefix as the segments i
 
 It also assembles, on read:
 
-- **Audio `AdaptationSet`s per language**, with `@lang`, a `Role` of `main`, `alternate`, `commentary`, or `description`, and `Label` from `display_label`. A set holds one source track in one codec, so a language has more than one when it has a commentary, a second track or a second codec, which are not interchangeable. The role is `commentary` or `description` when the source track's title says so; otherwise the first track of a language, the default one before the others, is `main` and the rest are `alternate`. Because audio is produced independently of the video ladder (§4.1), every video `Representation` plays against every audio one, and a player switching language does not switch rung.
+- **Audio `AdaptationSet`s per language**, with `@lang`, a `Role` of `main`, `alternate`, `commentary`, or `description`, and `Label` from `display_label`. A set holds one source track in one codec and number of channels, so a language has more than one when it has a commentary, a second track, a second codec or a surround mix beside stereo, which are not interchangeable. Of a track's sets, fewer channels come first, so that a player that takes the first plays stereo. The role is `commentary` or `description` when the source track's title says so; otherwise the first track of a language, the default one before the others, is `main` and the rest are `alternate`. Because audio is produced independently of the video ladder (§4.1), every video `Representation` plays against every audio one, and a player switching language does not switch rung.
 - **Video `AdaptationSet`s** by codec and dynamic range, since a player cannot switch across either: HDR before SDR, then AV1, HEVC, H.264.
 - **Dynamic-range signalling** on video sets: correct `@codecs` strings, plus the `EssentialProperty` and `SupplementalProperty` descriptors for HDR10, HLG, and Dolby Vision. An SDR rung tonemapped from HDR is signalled as plain SDR — it *is* SDR — with the provenance available on `VideoRendition.tonemapped` for a UI that wants to say so.
 - **An image `AdaptationSet` for trickplay** (§6.8) when a set exists, so players implementing DASH-IF trickplay get scrubber thumbnails with no client-side work.
@@ -3755,7 +3789,7 @@ POST /v1/transcodeJobs/{job}/tasks/{task}/output/{path=**}
 POST /v1/transcodeJobs/{job}/tasks/{task}/output:finalize
 ```
 
-`input` streams the source file with full range support, so a worker resumes an interrupted download rather than restarting a 58 GB transfer. A worker may cache its downloaded input locally and reuse it across the tasks of one job — exactly what pinning (§9.6.2) is meant to make worthwhile — but that cache is the worker's own private concern; the server neither knows about it nor coordinates it. `POST` to `output/{path}` uploads one output file, is idempotent per path, and accepts `Content-MD5` for integrity. Uploads land in a per-attempt staging prefix; `:finalize` atomically promotes the staged set into place and is what makes a lease expiry mid-upload harmless — a requeued attempt cannot leave half-written segments where a player might find them.
+`input` streams the source file with full range support, so a worker resumes an interrupted download rather than restarting a 58 GB transfer. A worker keeps a downloaded input for the other tasks with the same `input.sourceId`, of this job or another: it downloads it once, even for tasks that run together, and removes it once no task is reading it and another source has to be downloaded. It names what it keeps in `heldSourceIds` so that those tasks come to it first (§9.6.2). An `input.url` works only while its lease does, so a download cut short with its task is carried on under another task's URL. `POST` to `output/{path}` uploads one output file, is idempotent per path, and accepts `Content-MD5` for integrity. Uploads land in a per-attempt staging prefix; `:finalize` atomically promotes the staged set into place and is what makes a lease expiry mid-upload harmless — a requeued attempt cannot leave half-written segments where a player might find them.
 
 Both are gated on lease liveness: once a lease expires or is released, further I/O for that task returns `ABORTED`, and a worker that lost its lease cannot corrupt the output of the worker that replaced it. A task that does not exist is `NOT_FOUND`.
 
@@ -4123,7 +4157,7 @@ GET   /v1/filesystem:browse?path=/mnt
 GET   /v1/filesystem:validate?path=/mnt/fast/transcodes&purpose=STORAGE_LOCATION
 POST  /v1/storageLocations?id=ssd-cache
 POST  /v1/storageLocations?id=archive-hdd
-POST  /v1/transcodeProfiles?id=2160p-hevc          # beside the seeded 1080p/720p/480p and aac-stereo
+POST  /v1/transcodeProfiles?id=1440p-hevc          # a rung of one's own, beside the seeded profiles
 PATCH /v1/settings?updateMask=tmdbApiKey,transcription.model,transcription.wordTimestamps
 POST  /v1/libraries?id=tv-main
 ```

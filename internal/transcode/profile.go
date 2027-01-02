@@ -106,6 +106,7 @@ func specOf(p *fractalv1.TranscodeProfile) (string, error) {
 		AudioTracks:                  p.AudioTracks,
 		Packaging:                    p.Packaging,
 		SkipIfSourceSmaller:          p.SkipIfSourceSmaller,
+		SkipIfSourceSdr:              p.SkipIfSourceSdr,
 		DynamicRangeHandling:         p.DynamicRangeHandling,
 		HardwareAccelerationOverride: p.HardwareAccelerationOverride,
 		WorkerSelector:               p.WorkerSelector,

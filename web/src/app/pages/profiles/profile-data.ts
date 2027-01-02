@@ -43,6 +43,7 @@ export interface Draft {
   maxFrameRate: string;
   dynamicRange: Dynamic;
   skipIfSmaller: boolean;
+  skipIfSdr: boolean;
 
   audioCodec: AudioCodec;
   audioEncoder: string;
@@ -103,6 +104,7 @@ export function draftOf(p: TranscodeProfile): Draft {
     maxFrameRate: text(v?.maxFrameRate ?? 0),
     dynamicRange: p.dynamicRangeHandling || Dynamic.PASSTHROUGH_OR_TONEMAP,
     skipIfSmaller: p.skipIfSourceSmaller,
+    skipIfSdr: p.skipIfSourceSdr,
 
     audioCodec: a?.codec ?? AudioCodec.AAC,
     audioEncoder: a?.encoder ?? '',
@@ -159,6 +161,7 @@ export function profileOf(d: Draft): TranscodeProfile {
       : undefined,
     dynamicRangeHandling: video ? d.dynamicRange : 0,
     skipIfSourceSmaller: d.skipIfSmaller,
+    skipIfSourceSdr: video && d.skipIfSdr,
     audio: video
       ? undefined
       : {
@@ -208,6 +211,7 @@ const FIELDS = [
   'audioTracks',
   'packaging',
   'skipIfSourceSmaller',
+  'skipIfSourceSdr',
   'dynamicRangeHandling',
   'hardwareAccelerationOverride',
   'workerSelector',

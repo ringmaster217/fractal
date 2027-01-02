@@ -48,9 +48,6 @@ spec:
                   key: token
             - name: FRACTAL_MAX_TASKS
               value: "1"
-            # Downloaded sources kept for further tasks, in bytes (40 GiB).
-            - name: FRACTAL_CACHE_SIZE
-              value: "42949672960"
           resources:
             requests:
               cpu: "4"
@@ -70,7 +67,8 @@ spec:
             - name: tmp
               mountPath: /tmp
       volumes:
-        # Room for the cache and for what is being made.
+        # Room for one source for each of FRACTAL_MAX_TASKS, and for what is
+        # being made.
         - name: data
           emptyDir:
             sizeLimit: 100Gi

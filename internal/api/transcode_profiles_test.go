@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -129,33 +130,35 @@ func TestListTranscodeProfiles(t *testing.T) {
 	}
 
 	all := list("", w.member.AccessToken)
-	if ids(all) != "1080p-h264,480p-h264,720p-h264,aac-stereo" || all.TotalSize == nil || *all.TotalSize != 4 {
+	if ids(all) != "1080p-av1-hdr,1080p-h264,1080p-hevc,1080p-hevc-hdr,2160p-av1-hdr,2160p-h264,2160p-hevc,2160p-hevc-hdr,480p-av1-hdr,480p-h264,480p-hevc,480p-hevc-hdr,720p-av1-hdr,720p-h264,720p-hevc,720p-hevc-hdr,"+
+		"aac-stereo,aac-surround" || all.TotalSize == nil || *all.TotalSize != 18 {
 		t.Errorf("list %s, total %v", ids(all), all.TotalSize)
 	}
 	e.errStatus(e.get("/v1/transcodeProfiles", gtok), 403, "PERMISSION_DENIED")
-	if got := ids(list("?filter="+url.QueryEscape("kind = AUDIO"), w.owner.AccessToken)); got != "aac-stereo" {
+	if got := ids(list("?filter="+url.QueryEscape("kind = AUDIO"), w.owner.AccessToken)); got != "aac-stereo,aac-surround" {
 		t.Errorf("kind filter: %s", got)
 	}
 	e.createProfile(w.owner.AccessToken, "off", strings.Replace(videoBody, `"kind"`, `"enabled":false,"kind"`, 1))
-	if got := ids(list("?filter="+url.QueryEscape("enabled = false"), w.owner.AccessToken)); got != "off" {
+	if got := ids(list("?filter="+url.QueryEscape("enabled = true"), w.owner.AccessToken)); got != "1080p-h264,480p-h264,720p-h264,aac-stereo,aac-surround" {
 		t.Errorf("enabled filter: %s", got)
 	}
-	if got := ids(list("?filter="+url.QueryEscape(`displayName:"1080"`), w.owner.AccessToken)); got != "1080p-h264" {
+	if got := ids(list("?filter="+url.QueryEscape(`displayName:"1080"`), w.owner.AccessToken)); got != "1080p-av1-hdr,1080p-h264,1080p-hevc,1080p-hevc-hdr" {
 		t.Errorf("displayName filter: %s", got)
 	}
-	if got := ids(list("?orderBy="+url.QueryEscape("displayName desc"), w.owner.AccessToken)); // "HD", "AAC stereo", then digits
-	got != "off,aac-stereo,720p-h264,480p-h264,1080p-h264" {
+	if got := ids(list("?orderBy="+url.QueryEscape("displayName desc")+"&filter="+url.QueryEscape("enabled = true OR id = off"), w.owner.AccessToken)); // "HD", "AAC …", then digits
+	got != "off,aac-stereo,aac-surround,720p-h264,480p-h264,1080p-h264" {
 		t.Errorf("order: %s", got)
 	}
 
 	// Paging.
-	first := list("?pageSize=2", w.owner.AccessToken)
+	page := "?pageSize=2&filter=" + url.QueryEscape("enabled = true")
+	first := list(page, w.owner.AccessToken)
 	if len(first.TranscodeProfiles) != 2 || first.NextPageToken == "" || *first.TotalSize != 5 {
 		t.Fatalf("first page %s %q", ids(first), first.NextPageToken)
 	}
-	second := list("?pageSize=2&pageToken="+url.QueryEscape(first.NextPageToken), w.owner.AccessToken)
-	third := list("?pageSize=2&pageToken="+url.QueryEscape(second.NextPageToken), w.owner.AccessToken)
-	if got := ids(first) + "," + ids(second) + "," + ids(third); got != "1080p-h264,480p-h264,720p-h264,aac-stereo,off" || third.NextPageToken != "" {
+	second := list(page+"&pageToken="+url.QueryEscape(first.NextPageToken), w.owner.AccessToken)
+	third := list(page+"&pageToken="+url.QueryEscape(second.NextPageToken), w.owner.AccessToken)
+	if got := ids(first) + "," + ids(second) + "," + ids(third); got != "1080p-h264,480p-h264,720p-h264,aac-stereo,aac-surround" || third.NextPageToken != "" {
 		t.Errorf("pages: %s", got)
 	}
 	e.errStatus(e.get("/v1/transcodeProfiles?filter="+url.QueryEscape("nope = 1"), w.owner.AccessToken), 400, "INVALID_ARGUMENT")
@@ -249,7 +252,7 @@ func TestDeleteTranscodeProfile(t *testing.T) {
 	// validateOnly keeps it, and the defaults.
 	e.status(e.del("/v1/transcodeProfiles/720p-h264?validateOnly=true&etag="+url.QueryEscape(p.Etag), tok), 200)
 	e.status(e.get("/v1/transcodeProfiles/720p-h264", tok), 200)
-	if got := e.settings(tok).Transcoding.DefaultProfileIds; strings.Join(got, ",") != "1080p-h264,720p-h264,480p-h264" {
+	if got := e.settings(tok).Transcoding.DefaultProfileIds; !slices.Equal(got, seededVideoProfiles) {
 		t.Errorf("defaults after a dry run: %v", got)
 	}
 
@@ -257,8 +260,9 @@ func TestDeleteTranscodeProfile(t *testing.T) {
 	e.status(e.del("/v1/transcodeProfiles/720p-h264?etag="+url.QueryEscape(p.Etag), tok), 200)
 	e.errStatus(e.get("/v1/transcodeProfiles/720p-h264", tok), 404, "NOT_FOUND")
 	after := e.settings(tok)
-	if got := strings.Join(after.Transcoding.DefaultProfileIds, ","); got != "1080p-h264,480p-h264" {
-		t.Errorf("defaults %s", got)
+	without := slices.DeleteFunc(slices.Clone(seededVideoProfiles), func(id string) bool { return id == "720p-h264" })
+	if got := after.Transcoding.DefaultProfileIds; !slices.Equal(got, without) {
+		t.Errorf("defaults %v", got)
 	}
 	if after.Etag == before.Etag {
 		t.Error("the settings etag did not change with the default lists")
@@ -272,7 +276,7 @@ func TestDeleteTranscodeProfile(t *testing.T) {
 	e.errStatus(e.get("/v1/transcodeProfiles/extra", tok), 404, "NOT_FOUND")
 	// The audio default goes too.
 	e.status(e.del("/v1/transcodeProfiles/aac-stereo", tok), 200)
-	if got := e.settings(tok).Transcoding.DefaultAudioProfileIds; len(got) != 0 {
+	if got := e.settings(tok).Transcoding.DefaultAudioProfileIds; !slices.Equal(got, []string{"aac-surround"}) {
 		t.Errorf("audio defaults %v", got)
 	}
 }
