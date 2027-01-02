@@ -1,5 +1,5 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { clone } from '@bufbuild/protobuf';
 import { type Duration, timestampDate } from '@bufbuild/protobuf/wkt';
 import {
@@ -21,9 +21,11 @@ import {
   type TranscodeProfile,
   TranscodeProfile_Kind as ProfileKind,
 } from '@gen/fractal/v1/transcode_profile_pb';
+import { Permission } from '@gen/fractal/v1/user_pb';
 
 import { ApiClient } from '../../core/api/client';
 import { ApiError, errorMessage } from '../../core/api/errors';
+import { Auth } from '../../core/auth/auth';
 import { Dialogs } from '../../shared/dialog';
 import {
   bytesInput,
@@ -143,7 +145,7 @@ const FIELDS = new Map(
  */
 @Component({
   selector: 'app-settings',
-  imports: [SoftwareUpdateCard, Tabs, Toggle],
+  imports: [RouterLink, SoftwareUpdateCard, Tabs, Toggle],
   templateUrl: './settings.html',
   host: { '(window:beforeunload)': 'unloading($event)' },
 })
@@ -152,6 +154,7 @@ export class SettingsPage {
   private readonly dialogs = inject(Dialogs);
   private readonly toasts = inject(Toasts);
   private readonly router = inject(Router);
+  protected readonly mayTranscode = inject(Auth).can(Permission.TRANSCODE_MANAGE);
 
   /** From the query. */
   readonly tab = input<string>();

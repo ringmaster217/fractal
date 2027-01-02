@@ -312,4 +312,16 @@ export function summary(p: TranscodeProfile): string {
   return `${codec} ${Number(a?.bitrateBps ?? 0n) / 1000} kb/s${channels}`;
 }
 
+/** Video before audio, then by codec, then smallest first. */
+export function compareProfiles(a: TranscodeProfile, b: TranscodeProfile): number {
+  return (
+    Number(a.kind !== Kind.VIDEO) - Number(b.kind !== Kind.VIDEO) ||
+    (a.video?.codec ?? a.audio?.codec ?? 0) - (b.video?.codec ?? b.audio?.codec ?? 0) ||
+    (a.video?.height ?? 0) - (b.video?.height ?? 0) ||
+    (a.video?.width ?? 0) - (b.video?.width ?? 0) ||
+    Number((a.audio?.bitrateBps ?? 0n) - (b.audio?.bitrateBps ?? 0n)) ||
+    a.displayName.localeCompare(b.displayName)
+  );
+}
+
 export const kindName = (kind: Kind) => (kind === Kind.VIDEO ? 'Video' : 'Audio');
