@@ -21,6 +21,7 @@ type oneTask struct {
 	mu      sync.Mutex
 	calls   []string
 	given   bool
+	held    []string      // what the second request said it held
 	polling chan struct{} // closed when the worker asks again, and is kept waiting
 }
 
@@ -50,7 +51,7 @@ func (s *oneTask) Heartbeat(context.Context, *fractalv1.HeartbeatRequest) (*frac
 	return &fractalv1.HeartbeatResponse{}, nil
 }
 
-func (s *oneTask) Lease(ctx context.Context, _ *fractalv1.LeaseTaskRequest) (*fractalv1.LeaseTaskResponse, error) {
+func (s *oneTask) Lease(ctx context.Context, req *fractalv1.LeaseTaskRequest) (*fractalv1.LeaseTaskResponse, error) {
 	s.mu.Lock()
 	first := !s.given
 	s.given = true
@@ -58,8 +59,10 @@ func (s *oneTask) Lease(ctx context.Context, _ *fractalv1.LeaseTaskRequest) (*fr
 	if first {
 		return &fractalv1.LeaseTaskResponse{Leases: []*fractalv1.TaskLease{{
 			Id: "l_1", Task: &fractalv1.TranscodeTask{Type: fractalv1.TranscodeTask_RENDITION},
+			Input: &fractalv1.TaskLease_Input{SourceId: "m_1.2.3"},
 		}}}, nil
 	}
+	s.held = req.HeldSourceIds
 	close(s.polling)
 	<-ctx.Done()
 	return nil, ctx.Err()
@@ -137,6 +140,17 @@ func TestFinishLetsTheTaskEnd(t *testing.T) {
 	if got := server.said(); got != "register drain complete deregister" {
 		t.Errorf("calls: %s", got)
 	}
+}
+
+// A task's source counts as held from the moment it is leased.
+func TestLeaseSaysWhatIsHeld(t *testing.T) {
+	server, engine, finish, done := working(t, t.Context())
+	if got := strings.Join(server.held, " "); got != "m_1.2.3" {
+		t.Errorf("held: %q", got)
+	}
+	close(finish)
+	engine.Finish()
+	ran(t, done)
 }
 
 func TestStopWhileFinishing(t *testing.T) {

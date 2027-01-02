@@ -497,3 +497,63 @@ func TestTaskProgressEvents(t *testing.T) {
 		t.Errorf("after progress: %v", f.Payload)
 	}
 }
+
+// A worker gets the tasks of a source it holds before any other, whatever the
+// pins and priorities say, so that it downloads the file once.
+func TestLeaseHeldSources(t *testing.T) {
+	const arrival, dune = "Arrival (2016).mkv", "Dune (2021).mkv"
+	e := newLeaseEnv(t, arrival, dune)
+	low := e.queue(arrival, "")
+	high := e.queue(dune, `,"priority":50`)
+	tower, spare := e.agent("tower", software), e.agent("spare", software)
+
+	// next is the task a worker holding these would be given, put back.
+	next := func(w *fractalv1.RegisterWorkerResponse, held ...string) *fractalv1.TaskLease {
+		t.Helper()
+		body, err := protojson.Marshal(&fractalv1.LeaseTaskRequest{HeldSourceIds: held})
+		if err != nil {
+			t.Fatal(err)
+		}
+		leases := e.leaseTask(w, string(body))
+		if len(leases) != 1 {
+			t.Fatalf("leases: %v", leases)
+		}
+		e.status(e.post(leasePath(leases[0], "release"), w.WorkerToken, ""), 200)
+		return leases[0]
+	}
+	first := next(tower) // pins the urgent job to tower
+	other := next(spare) // and the other to spare
+	urgent, waiting := first.Input.SourceId, other.Input.SourceId
+	if first.JobId != high.Id || other.JobId != low.Id || urgent == "" || waiting == "" || urgent == waiting {
+		t.Fatalf("leases: %v %v", first, other)
+	}
+
+	if l := next(tower, waiting); l.JobId != low.Id || l.DispatchTier != fractalv1.TranscodeTask_ASSISTED {
+		t.Errorf("holding the other source: %v", l)
+	}
+	for _, held := range [][]string{nil, {"unknown"}, {waiting, urgent}} {
+		if l := next(tower, held...); l.JobId != high.Id {
+			t.Errorf("holding %v: %v", held, l)
+		}
+	}
+
+	// Another job for the same file names the same source.
+	again := e.job("/v1/transcodeJobs", fmt.Sprintf(`{"movieId":%q,"profileIds":["1080p-h264"],"includeTrickplay":false,"includeMarkerDetection":false}`, e.movies[arrival]))
+	leases := e.leaseTask(tower, fmt.Sprintf(`{"maxTasks":16,"heldSourceIds":[%q]}`, waiting))
+	var jobs []string
+	for _, l := range leases {
+		if want := map[bool]string{true: urgent, false: waiting}[l.JobId == high.Id]; l.Input.SourceId != want {
+			t.Errorf("source of %s: %q, want %q", l.JobId, l.Input.SourceId, want)
+		}
+		jobs = append(jobs, l.JobId)
+	}
+	// All of the held file's tasks, the unpinned job's first, then the rest.
+	if got, want := slices.Compact(jobs), []string{again.Id, low.Id, high.Id}; !slices.Equal(got, want) {
+		t.Errorf("jobs in order: %v, want %v", got, want)
+	}
+
+	path := "/v1/workers/tower:leaseTask"
+	e.errField(e.post(path, tower.WorkerToken, fmt.Sprintf(`{"heldSourceIds":[%q]}`, strings.Repeat("x", 201))), "heldSourceIds")
+	many := strings.TrimSuffix(strings.Repeat(`"x",`, 65), ",")
+	e.errField(e.post(path, tower.WorkerToken, `{"heldSourceIds":[`+many+`]}`), "heldSourceIds")
+}

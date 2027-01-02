@@ -18,6 +18,7 @@ message TaskLease {
     string url = 1;
     int64 size_bytes = 2;
     string source_path = 3; // informational only; never open it
+    string source_id = 4; // opaque; tasks with the same one read the same bytes
   }
   message Output {
     string upload_url_prefix = 1;
@@ -92,6 +93,7 @@ message LeaseTaskRequest {
   int32 max_tasks = 2;
   google.protobuf.Duration wait = 3;
   repeated TranscodeTask.Type accept_types = 4; // empty = all
+  repeated string held_source_ids = 5; // the sources the worker has; their tasks are given first
 }
 
 message LeaseTaskResponse {

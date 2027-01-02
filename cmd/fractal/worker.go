@@ -76,7 +76,7 @@ func runWorker(ctx context.Context, args []string, lookupEnv func(string) (strin
 		return restart()
 	}
 
-	transport, err := worker.NewHTTP(cfg.Server, cfg.Token, cfg.WorkDir, cfg.CacheSize)
+	transport, err := worker.NewHTTP(cfg.Server, cfg.Token, cfg.WorkDir)
 	if err != nil {
 		log.Error("worker failed", "error", err)
 		return exitError

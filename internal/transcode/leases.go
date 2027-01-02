@@ -32,7 +32,14 @@ const (
 	leaseRecheck = 5 * time.Second
 	// maxErrorBytes bounds the error a worker reports.
 	maxErrorBytes = 32 << 10
+	// MaxHeldSources and maxSourceIDBytes bound what a worker says it holds.
+	MaxHeldSources   = 64
+	maxSourceIDBytes = 200
 )
+
+// sourceID is the source_id of the item i of a query. It changes when a scan
+// finds the file changed.
+const sourceID = "(i.id || '.' || i.file_size || '.' || i.file_mtime)"
 
 // errLeaseGone is what a worker is told when it no longer holds a task.
 func errLeaseGone() error { return apierr.Aborted("the lease is not held: abandon the task's output") }
@@ -62,13 +69,17 @@ func (w *Workers) Lease(ctx context.Context, workerID string, req *fractalv1.Lea
 			return nil, apierr.InvalidField("acceptTypes", "has an unknown type")
 		}
 	}
+	held := req.HeldSourceIds
+	if len(held) > MaxHeldSources || slices.ContainsFunc(held, func(id string) bool { return len(id) > maxSourceIDBytes }) {
+		return nil, apierr.InvalidField("heldSourceIds", "is too large")
+	}
 	deadline := time.NewTimer(wait)
 	defer deadline.Stop()
 	out := &fractalv1.LeaseTaskResponse{}
 	for {
 		wake := w.jobs.wakes()
 		var err error
-		if out.Leases, err = w.grant(ctx, workerID, count, req.AcceptTypes); err != nil {
+		if out.Leases, err = w.grant(ctx, workerID, count, req.AcceptTypes, held); err != nil {
 			return nil, err
 		}
 		if len(out.Leases) > 0 || wait == 0 {
@@ -93,6 +104,7 @@ func (w *Workers) Lease(ctx context.Context, workerID string, req *fractalv1.Lea
 
 // grant leases up to count tasks to a worker, without waiting.
 func (w *Workers) grant(ctx context.Context, workerID string, count int, accept []fractalv1.TranscodeTask_Type,
+	sources []string,
 ) ([]*fractalv1.TaskLease, error) {
 	// Most polls find nothing: look before taking the write lock.
 	queued, err := exists(ctx, w.db.Reader(), "SELECT 1 FROM transcode_tasks WHERE state = 1")
@@ -106,7 +118,7 @@ func (w *Workers) grant(ctx context.Context, workerID string, count int, accept 
 	err = w.write(ctx, func(tx *sql.Tx, c *changes) error {
 		out = nil
 		for len(out) < count {
-			lease, err := w.grantOne(ctx, tx, workerID, accept, c)
+			lease, err := w.grantOne(ctx, tx, workerID, accept, sources, c)
 			if err != nil || lease == nil {
 				return err
 			}
@@ -127,9 +139,10 @@ type candidate struct {
 	pinnedOther string
 }
 
-// grantOne leases the first task, by tier, priority and age, that the worker is
-// eligible for, or none.
-func (w *Workers) grantOne(ctx context.Context, tx *sql.Tx, workerID string, accept []fractalv1.TranscodeTask_Type, c *changes,
+// grantOne leases the first task that the worker is eligible for, or none:
+// those of the sources it holds come first, then by tier, priority and age.
+func (w *Workers) grantOne(ctx context.Context, tx *sql.Tx, workerID string, accept []fractalv1.TranscodeTask_Type,
+	sources []string, c *changes,
 ) (*fractalv1.TaskLease, error) {
 	s, err := readSession(ctx, tx, workerID)
 	if err != nil {
@@ -161,7 +174,7 @@ func (w *Workers) grantOne(ctx context.Context, tx *sql.Tx, workerID string, acc
 	if err != nil {
 		return nil, err
 	}
-	chosen, err := w.choose(ctx, tx, workerID, accept, a, l, writable)
+	chosen, err := w.choose(ctx, tx, workerID, accept, sources, a, l, writable)
 	if err != nil || chosen == nil {
 		return nil, err
 	}
@@ -214,12 +227,24 @@ func (w *Workers) grantOne(ctx context.Context, tx *sql.Tx, workerID string, acc
 }
 
 func (w *Workers) choose(ctx context.Context, tx *sql.Tx, workerID string, accept []fractalv1.TranscodeTask_Type,
-	a *agent, l loads, writable map[string]bool,
+	sources []string, a *agent, l loads, writable map[string]bool,
 ) (*candidate, error) {
+	// A source the worker holds spares it a download, which is worth more than
+	// the pin or the priority.
+	var (
+		held string
+		args []any
+	)
+	if len(sources) > 0 {
+		held = sourceID + " IN (?" + strings.Repeat(", ?", len(sources)-1) + ") DESC, "
+		for _, id := range sources {
+			args = append(args, id)
+		}
+	}
 	rows, err := tx.QueryContext(ctx, "SELECT "+needColumns+", t.id, t.job_id, j.pinned_worker_id FROM "+needTables+`
 		WHERE t.state = 1
-		ORDER BY CASE j.pinned_worker_id WHEN ? THEN 1 WHEN '' THEN 2 ELSE 3 END,
-			j.priority DESC, j.create_time, j.id, t.position`, workerID)
+		ORDER BY `+held+`CASE j.pinned_worker_id WHEN ? THEN 1 WHEN '' THEN 2 ELSE 3 END,
+			j.priority DESC, j.create_time, j.id, t.position`, append(args, workerID)...)
 	if err != nil {
 		return nil, err
 	}
@@ -250,11 +275,11 @@ func (w *Workers) choose(ctx context.Context, tx *sql.Tx, workerID string, accep
 // lease describes a live lease as its worker is told of it.
 func (w *Workers) lease(ctx context.Context, q store.Querier, leaseID string) (*fractalv1.TaskLease, error) {
 	var (
-		taskID, jobID, worker, path string
-		size                        int64
+		taskID, jobID, worker, path, source string
+		size                                int64
 	)
-	if err := q.QueryRowContext(ctx, "SELECT t.id, t.job_id, t.assigned_worker_id, i.file_path, i.file_size FROM "+needTables+
-		" WHERE t.lease_id = ?", leaseID).Scan(&taskID, &jobID, &worker, &path, &size); err != nil {
+	if err := q.QueryRowContext(ctx, "SELECT t.id, t.job_id, t.assigned_worker_id, i.file_path, i.file_size, "+sourceID+
+		" FROM "+needTables+" WHERE t.lease_id = ?", leaseID).Scan(&taskID, &jobID, &worker, &path, &size, &source); err != nil {
 		return nil, err
 	}
 	task, err := w.jobs.readTask(ctx, q, catalog.Viewer{}, jobID, taskID)
@@ -264,7 +289,7 @@ func (w *Workers) lease(ctx context.Context, q store.Querier, leaseID string) (*
 	base := "/v1/transcodeJobs/" + jobID + "/tasks/" + taskID
 	return &fractalv1.TaskLease{
 		Id: leaseID, WorkerId: worker, JobId: jobID, TaskId: taskID, DispatchTier: task.DispatchTier, Task: task,
-		Input:             &fractalv1.TaskLease_Input{Url: base + "/input", SizeBytes: size, SourcePath: path},
+		Input:             &fractalv1.TaskLease_Input{Url: base + "/input", SizeBytes: size, SourcePath: path, SourceId: source},
 		Output:            &fractalv1.TaskLease_Output{UploadUrlPrefix: base + "/output/", ExpectedLayout: task.OutputPath},
 		LeaseExpireTime:   task.LeaseExpireTime,
 		HeartbeatInterval: durationpb.New(w.heartbeatInterval()),

@@ -202,7 +202,6 @@ Most settings are in the web app, under *Admin > Server Settings*. What the prog
 | `FRACTAL_TOKEN`, `FRACTAL_TOKEN_FILE` | `--token`, `--token-file` | required | Registration or enrollment token. |
 | `FRACTAL_MAX_TASKS` | `--max-tasks` | `1` | Tasks run at once. |
 | `FRACTAL_WORK_DIR` | `--work-dir` | `~/.cache/fractal-worker`, on Windows `%LOCALAPPDATA%\fractal-worker` | Downloads and work in progress. |
-| `FRACTAL_CACHE_SIZE` | `--cache-size` | 50 GiB, in bytes | Downloaded sources kept. |
 | `FRACTAL_MODELS_DIR` | `--models-dir` | `<work dir>/models` | whisper.cpp models. |
 | `FRACTAL_DOWNLOAD_MODELS` | `--download-models` | on | Off never downloads a model. |
 | `FRACTAL_NAME` | `--name` | host name | Name of a pool's worker. |
@@ -225,7 +224,7 @@ VAAPI has been tested on AMD. NVENC and Quick Sync have not been tried on real h
 
 ## Workers on other machines
 
-A worker is `fractal worker`, running anywhere that can reach the server over HTTP. It shares no disk with the server: it downloads the source, works on it and uploads the result. The server runs a worker of its own as well, which *Server Settings > Workers* turns off.
+A worker is `fractal worker`, running anywhere that can reach the server over HTTP. It shares no disk with the server: it downloads the source, works on it and uploads the result. It downloads a source once for all the tasks that read it, and the server gives it those tasks first, even ahead of jobs of a higher priority. The source is removed once nothing is reading it and another has to be downloaded, so the work directory needs room for one source for each of `--max-tasks`, and for what is being made. The server runs a worker of its own as well, which *Server Settings > Workers* turns off.
 
 **One machine** (a GPU box, say): *Jobs > Workers > Add worker*, and copy the registration token.
 

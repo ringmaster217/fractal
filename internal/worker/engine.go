@@ -42,11 +42,17 @@ type Engine struct {
 	reported *fractalv1.WorkerCapabilities
 
 	mu    sync.Mutex
-	tasks map[string]context.CancelCauseFunc // by lease
+	tasks map[string]running // by lease
 	done  sync.WaitGroup
 
 	finishing  chan struct{} // closed by Finish
 	finishOnce sync.Once
+}
+
+// running is a task in hand.
+type running struct {
+	cancel context.CancelCauseFunc
+	source string // the source_id of its input
 }
 
 // New returns an engine.
@@ -57,7 +63,7 @@ func New(opts Options) *Engine {
 	}
 	return &Engine{
 		transport: opts.Transport, registration: opts.Registration, handlers: opts.Handlers, tools: opts.Tools,
-		log: log, tasks: map[string]context.CancelCauseFunc{}, finishing: make(chan struct{}),
+		log: log, tasks: map[string]running{}, finishing: make(chan struct{}),
 	}
 }
 
@@ -192,6 +198,8 @@ func (e *Engine) session(ctx context.Context, reg *fractalv1.RegisterWorkerRespo
 		out, err := e.transport.Lease(asking, &fractalv1.LeaseTaskRequest{
 			MaxTasks: 1, Wait: durationpb.New(reg.LeasePollTimeout.AsDuration()),
 			AcceptTypes: slices.Sorted(maps.Keys(e.handlers)),
+			// A task just started may not have asked for its source yet.
+			HeldSourceIds: e.sources(),
 		})
 		switch {
 		case asking.Err() != nil:
@@ -245,8 +253,8 @@ func (e *Engine) session(ctx context.Context, reg *fractalv1.RegisterWorkerRespo
 
 func (e *Engine) stopTasks(why error) {
 	e.mu.Lock()
-	for _, cancel := range e.tasks {
-		cancel(why)
+	for _, t := range e.tasks {
+		t.cancel(why)
 	}
 	e.mu.Unlock()
 	e.done.Wait()
@@ -256,6 +264,20 @@ func (e *Engine) leases() []string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return slices.Sorted(maps.Keys(e.tasks))
+}
+
+// sources are those of the tasks in hand.
+func (e *Engine) sources() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var out []string
+	for _, t := range e.tasks {
+		if t.source != "" {
+			out = append(out, t.source)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 func (e *Engine) heartbeats(ctx context.Context, reg *fractalv1.RegisterWorkerResponse, lose context.CancelCauseFunc) {
@@ -294,7 +316,7 @@ func (e *Engine) heartbeats(ctx context.Context, reg *fractalv1.RegisterWorkerRe
 func (e *Engine) start(parent context.Context, lease *fractalv1.TaskLease, term time.Duration) {
 	ctx, cancel := context.WithCancelCause(parent)
 	e.mu.Lock()
-	e.tasks[lease.Id] = cancel
+	e.tasks[lease.Id] = running{cancel: cancel, source: lease.Input.GetSourceId()}
 	e.mu.Unlock()
 	e.done.Go(func() {
 		defer func() {

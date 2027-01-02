@@ -258,7 +258,7 @@ Each list method has its own filterable fields, and any other name is `INVALID_A
 
 ### 2.7 Ordering
 
-`orderBy`, comma-separated, optional ` desc`. Defaults: catalog by `sort_title` / `season_number` / `episode_number`; jobs by `priority desc, create_time asc` (the actual dispatch order); watch states by `last_played_time desc`.
+`orderBy`, comma-separated, optional ` desc`. Defaults: catalog by `sort_title` / `season_number` / `episode_number`; jobs by `priority desc, create_time asc` (the dispatch order, which the pins and held sources of §9.6.2 take precedence over); watch states by `last_played_time desc`.
 
 `asc` is accepted too. A field the method cannot sort by, or one named twice, is `INVALID_ARGUMENT`. Ties are broken by ID, ascending. Unset values sort first ascending and last descending. Rows inserted while a client pages through a list never cause other rows to be repeated or missed; a row whose sort value changes between pages may be.
 
@@ -3509,7 +3509,7 @@ For ephemeral enrollment, the pool's `max_workers` is enforced at registration w
 
 A session lapses after three heartbeat intervals of silence: a persistent worker then shows `OFFLINE`, and an ephemeral one is deleted once `registration_ttl` has passed, its leases counting as attempts. The server does not hold the time it was itself down against a worker. A worker token lasts `auth.workerTokenLifetime`; a heartbeat hands out a new one when less than half of that remains, and the old one stays valid until it would have expired, so a lost response does not cut the worker off. `:deregister` returns anything still held to the queue without consuming an attempt.
 
-**Leasing** is pull-based with long-polling, and fills each request by walking the three dispatch tiers defined in §9.6.2 — the worker's own pinned backlog, then unpinned work, then unclaimed tasks on jobs pinned to someone else:
+**Leasing** is pull-based with long-polling. It fills each request with the tasks whose source the worker already holds, and otherwise by walking the three dispatch tiers defined in §9.6.2 — the worker's own pinned backlog, then unpinned work, then unclaimed tasks on jobs pinned to someone else:
 
 ```proto
 message TaskLease {
@@ -3517,6 +3517,7 @@ message TaskLease {
     string url = 1;
     int64 size_bytes = 2;
     string source_path = 3; // informational only; never open it
+    string source_id = 4; // opaque; tasks with the same one read the same bytes
   }
   message Output {
     string upload_url_prefix = 1;
@@ -3537,7 +3538,8 @@ message TaskLease {
 
 ```json
 POST /v1/workers/w_e7d9f4x2:leaseTask
-{ "maxTasks": 1, "wait": "30s", "acceptTypes": ["RENDITION", "TRANSCRIPTION"] }
+{ "maxTasks": 1, "wait": "30s", "acceptTypes": ["RENDITION", "TRANSCRIPTION"],
+  "heldSourceIds": ["m_8c1f.58201948160.1754300000000000"] }
 ```
 
 Returns up to `maxTasks` leases (one if unset, at most 16), or an empty list after `wait` elapses; `wait` is capped at `leasePollTimeout`, and without it the call does not wait. Pull-based dispatch is chosen over push because it needs no inbound connectivity to the worker, it makes capacity self-regulating (a saturated worker simply stops asking), and it degrades correctly during a scale-up storm: fifty starting pods poll, they do not stampede a scheduler that has to track fifty sockets.
@@ -3554,7 +3556,8 @@ Returns up to `maxTasks` leases (one if unset, at most 16), or an empty list aft
     "input": {
       "url": "/v1/transcodeJobs/j_4kd82m/tasks/t_a1/input",
       "sizeBytes": "58201948160",
-      "sourcePath": "/mnt/media/movies/Arrival (2016)/Arrival.2016.2160p.mkv"
+      "sourcePath": "/mnt/media/movies/Arrival (2016)/Arrival.2016.2160p.mkv",
+      "sourceId": "m_8c1f.58201948160.1754300000000000"
     },
     "output": {
       "uploadUrlPrefix": "/v1/transcodeJobs/j_4kd82m/tasks/t_a1/output/",
@@ -3567,6 +3570,8 @@ Returns up to `maxTasks` leases (one if unset, at most 16), or an empty list aft
 ```
 
 `input.sourcePath` is informational only — useful for logging and display — and must never be treated as a locally accessible filesystem path. The worker's only sanctioned way to read source bytes is `input.url` (§9.7, §10.5). `dispatchTier` mirrors what is stored on the task afterward as `TranscodeTask.dispatch_tier`.
+
+`input.sourceId` is an opaque name for the bytes of the source: tasks with the same one, whatever their jobs, read the same file, and a file that a scan finds changed gets a new one. `heldSourceIds` lists the sources a worker has on disk, wholly or in part, or is about to fetch for a task it holds; their tasks are given first (§9.6.2). It takes at most 64 IDs of at most 200 bytes, and an ID the server does not know is ignored.
 
 **Lease lifecycle.** A lease expires at `leaseExpireTime` unless extended. `:extend` doubles as the progress report:
 
@@ -3615,7 +3620,9 @@ There is no filesystem-reachability check. Since every remote worker reaches eve
 
 A `TranscodeJob` is pinned to a worker automatically, by the scheduler, the moment the first task belonging to that job is leased — never by a client, and there is no method that sets or requests one. Pinning exists specifically because there is no shared filesystem: once a worker has pulled a job's multi-gigabyte source to run one task, the server prefers to keep that job's remaining tasks — other renditions, the transcription task — on the same worker, so they reuse the local copy instead of each independently re-downloading the source. Because pinning is discovered from where the source already landed rather than decided in advance, there is nothing for a client to get right or wrong: it is a pure optimization, invisible unless you go looking at `pinned_worker_id`. A pin is also only ever a preference, never a lock — an idle worker may still help finish a pinned job it doesn't own, at the cost of paying for its own redundant download.
 
-Every call to `:leaseTask` fills up to `maxTasks` by walking three tiers in order, applying eligibility (§9.6.1) within each and, within a tier, ordering by `priority desc, create_time asc` — the same order used for job dispatch generally:
+A pin is of one job, but several jobs may read one file. So before anything else, the server gives a worker the tasks whose source it says it holds (`heldSourceIds`, §9.5), whatever their job's pin or priority: a worker finishes what is queued for its file before it downloads another, even one with a job of a higher priority. Eligibility and the caps apply to these tasks as to any other, and they are ordered among themselves as below. The built-in worker reads sources in place, holds none, and so takes the queue in the order below alone.
+
+Otherwise, every call to `:leaseTask` fills up to `maxTasks` by walking three tiers in order, applying eligibility (§9.6.1) within each and, within a tier, ordering by `priority desc, create_time asc` — the same order used for job dispatch generally:
 
 | Tier | Candidate tasks |
 |---|---|
@@ -3647,7 +3654,7 @@ Every remote worker reads source media and writes rendition and transcript outpu
 
 This is a deliberate simplification, not an omission. A shared-filesystem mode requires the server and every remote worker to agree on mount points, permissions, and path syntax, and to tolerate a worker's writes becoming visible mid-transcode to anything else reading the same directory — the library scanner in particular, which would otherwise need to be taught to ignore in-progress renditions. That is exactly the class of bug that is easy to introduce and hard to reproduce, because it depends on two independently configured, independently operated systems staying in sync. Requiring HTTP for every remote worker removes the category entirely: the server is the sole writer of its own storage locations, and a worker's only view of media is the byte stream the API hands it — nothing to mismap, nothing to race.
 
-The cost is explicit and accepted: source media is transferred once per worker that touches a job, and a worker's local disk temporarily holds a copy of whatever it is currently processing. Pinning (§9.6.2) exists to bound this cost — a worker servicing every task of a job downloads the source once and may reuse its own local copy across those tasks. Nothing in the API coordinates or verifies that reuse; it is purely an implementation detail of the worker, never a resource the server tracks or manages.
+The cost is explicit and accepted: source media is transferred once per worker that touches a job, and a worker's local disk temporarily holds a copy of whatever it is currently processing. Pinning and held sources (§9.6.2) exist to bound this cost — a worker downloads a source once and reuses its own local copy for every task that reads it. The copy is the worker's own: the server only learns of it from `heldSourceIds` when asked for work, and never tracks or manages it as a resource.
 
 **The built-in worker is the one exception**, and it sits outside this concern rather than violating it: when `WorkerSettings.enable_builtin_worker` is `true`, the server runs a worker in its own process, and that worker reads and writes storage-location paths directly on the same disk the server itself uses. There is no second system to coordinate with, so there is nothing to get out of sync. It still registers, leases, extends, and completes tasks through the exact same worker-plane methods as any remote worker; it is visible in `ListWorkers` with `is_builtin_worker: true`; and it participates in pinning and tiering identically. Its ID is `w_builtin`, which no other worker may take, and it needs no token. It follows `WorkerSettings` as they change: turning it off releases what it holds.
 
@@ -3781,7 +3788,7 @@ POST /v1/transcodeJobs/{job}/tasks/{task}/output/{path=**}
 POST /v1/transcodeJobs/{job}/tasks/{task}/output:finalize
 ```
 
-`input` streams the source file with full range support, so a worker resumes an interrupted download rather than restarting a 58 GB transfer. A worker may cache its downloaded input locally and reuse it across the tasks of one job — exactly what pinning (§9.6.2) is meant to make worthwhile — but that cache is the worker's own private concern; the server neither knows about it nor coordinates it. `POST` to `output/{path}` uploads one output file, is idempotent per path, and accepts `Content-MD5` for integrity. Uploads land in a per-attempt staging prefix; `:finalize` atomically promotes the staged set into place and is what makes a lease expiry mid-upload harmless — a requeued attempt cannot leave half-written segments where a player might find them.
+`input` streams the source file with full range support, so a worker resumes an interrupted download rather than restarting a 58 GB transfer. A worker keeps a downloaded input for the other tasks with the same `input.sourceId`, of this job or another: it downloads it once, even for tasks that run together, and removes it once no task is reading it and another source has to be downloaded. It names what it keeps in `heldSourceIds` so that those tasks come to it first (§9.6.2). An `input.url` works only while its lease does, so a download cut short with its task is carried on under another task's URL. `POST` to `output/{path}` uploads one output file, is idempotent per path, and accepts `Content-MD5` for integrity. Uploads land in a per-attempt staging prefix; `:finalize` atomically promotes the staged set into place and is what makes a lease expiry mid-upload harmless — a requeued attempt cannot leave half-written segments where a player might find them.
 
 Both are gated on lease liveness: once a lease expires or is released, further I/O for that task returns `ABORTED`, and a worker that lost its lease cannot corrupt the output of the worker that replaced it. A task that does not exist is `NOT_FOUND`.
 

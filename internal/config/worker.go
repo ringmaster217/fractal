@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 )
 
@@ -20,7 +19,6 @@ type Worker struct {
 	Name           string
 	MaxTasks       int
 	WorkDir        string // absolute
-	CacheSize      int64  // of downloaded sources, in bytes
 	ModelsDir      string // absolute
 	DownloadModels bool   // fetch a whisper.cpp model that is not there
 	Takeover       bool
@@ -39,7 +37,7 @@ type Worker struct {
 // of the server.
 func ParseWorker(args []string, lookupEnv func(string) (string, bool), out io.Writer) (Worker, error) {
 	cfg := Worker{
-		MaxTasks: 1, CacheSize: 50 << 30, FFmpegPath: "ffmpeg", FFprobePath: "ffprobe", WhisperCLIPath: "whisper-cli",
+		MaxTasks: 1, FFmpegPath: "ffmpeg", FFprobePath: "ffprobe", WhisperCLIPath: "whisper-cli",
 		FpcalcPath: "fpcalc", LogLevel: slog.LevelInfo, LogFormat: "text", AutoUpdate: true,
 		DownloadModels: true,
 	}
@@ -58,7 +56,6 @@ func ParseWorker(args []string, lookupEnv func(string) (string, bool), out io.Wr
 	define("max-tasks", "`number` of tasks run at once", &countValue{&cfg.MaxTasks})
 	define("work-dir", "`directory` for downloads and work in progress (default $XDG_CACHE_HOME/fractal-worker or ~/.cache/fractal-worker; %LOCALAPPDATA%\\fractal-worker on Windows)",
 		&stringValue{&cfg.WorkDir, checkNotEmpty})
-	define("cache-size", "most `bytes` of downloaded sources to keep", &sizeValue{&cfg.CacheSize})
 	define("models-dir", "`directory` of whisper.cpp models (default <work-dir>/models)", &stringValue{&cfg.ModelsDir, checkNotEmpty})
 	fs.BoolVar(&cfg.DownloadModels, "download-models", cfg.DownloadModels,
 		"fetch a whisper.cpp model that is not there from Hugging Face (env "+envName("download-models")+")")
@@ -156,22 +153,3 @@ type secretValue struct{ dst *string }
 func (v *secretValue) String() string { return "" }
 
 func (v *secretValue) Set(s string) error { *v.dst = strings.TrimSpace(s); return nil }
-
-// sizeValue is a number of bytes.
-type sizeValue struct{ dst *int64 }
-
-func (v *sizeValue) String() string {
-	if v.dst == nil {
-		return ""
-	}
-	return strconv.FormatInt(*v.dst, 10)
-}
-
-func (v *sizeValue) Set(s string) error {
-	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil || n < 0 {
-		return errors.New("must be a number of bytes")
-	}
-	*v.dst = n
-	return nil
-}
