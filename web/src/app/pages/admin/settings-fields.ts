@@ -44,6 +44,9 @@ export interface Field {
 
 export interface Section {
   title?: string;
+  hint?: string;
+  /** Where what the section chooses from is managed, which needs TRANSCODE_MANAGE. */
+  link?: { path: string; label: string };
   fields: Field[];
 }
 
@@ -118,18 +121,25 @@ export const TABS: SettingsTab[] = [
     label: 'Transcoding',
     sections: [
       {
-        title: 'Jobs',
+        title: 'Default profiles',
+        hint: 'Used by a job when no profiles are chosen for it. Disabled profiles are left out.',
+        link: { path: '/jobs/profiles', label: 'Manage transcode profiles' },
         fields: [
           {
             path: 'transcoding.defaultProfileIds',
-            label: 'Video profiles of a new job',
+            label: 'Default video profiles',
             kind: 'videoProfiles',
           },
           {
             path: 'transcoding.defaultAudioProfileIds',
-            label: 'Audio profiles of every job',
+            label: 'Default audio profiles',
             kind: 'audioProfiles',
           },
+        ],
+      },
+      {
+        title: 'Jobs',
+        fields: [
           {
             path: 'transcoding.includeTrickplayByDefault',
             label: 'Make preview thumbnails',

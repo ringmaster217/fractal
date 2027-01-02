@@ -41,6 +41,16 @@
           @if (section.title) {
             <h2 class="text-[13px] font-semibold">{{ section.title }}</h2>
           }
+          @if (section.hint) {
+            <p class="text-xs text-muted">
+              {{ section.hint }}
+              @if (section.link && mayTranscode) {
+                <a class="rounded text-accent-fg underline" [routerLink]="section.link.path">{{
+                  section.link.label
+                }}</a>
+              }
+            </p>
+          }
           @for (field of section.fields; track field.path) {
             <div class="field" [attr.data-field]="field.path">
               @switch (field.kind) {
